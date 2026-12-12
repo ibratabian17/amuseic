@@ -485,7 +485,6 @@ pub fn compute_gap_dots_origin_x(
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WrapWordInput {

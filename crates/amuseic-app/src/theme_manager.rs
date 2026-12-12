@@ -347,10 +347,10 @@ fn normalize_disabled_feature(raw: &str) -> Option<&'static str> {
 
 fn push_disabled_features(raw: &str, out: &mut Vec<String>) {
     for part in raw.split(|c: char| c == ',' || c.is_whitespace()) {
-        if let Some(canon) = normalize_disabled_feature(part) {
-            if !out.iter().any(|existing| existing == canon) {
-                out.push(canon.to_owned());
-            }
+        if let Some(canon) = normalize_disabled_feature(part)
+            && !out.iter().any(|existing| existing == canon)
+        {
+            out.push(canon.to_owned());
         }
     }
 }
@@ -983,16 +983,16 @@ fn parse_color_mix(inner: &str) -> Option<String> {
         let mut color = None;
         let mut pct = None;
         for t in tokens {
-            if let Some(p) = t.strip_suffix('%') {
-                if let Ok(v) = p.trim().parse::<f64>() {
-                    pct = Some((v / 100.0).clamp(0.0, 1.0));
-                    continue;
-                }
+            if let Some(p) = t.strip_suffix('%')
+                && let Ok(v) = p.trim().parse::<f64>()
+            {
+                pct = Some((v / 100.0).clamp(0.0, 1.0));
+                continue;
             }
-            if color.is_none() {
-                if let Some(c) = normalize_css_color(&t) {
-                    color = Some(c);
-                }
+            if color.is_none()
+                && let Some(c) = normalize_css_color(&t)
+            {
+                color = Some(c);
             }
         }
         Some((color?, pct))
@@ -1235,7 +1235,7 @@ fn normalize_css_color(raw: &str) -> Option<String> {
         .or_else(|| lower.strip_prefix("rgb(").and_then(|v| v.strip_suffix(')')))
     {
         let parts: Vec<&str> = inner
-            .split(|c| c == ',' || c == '/' || c == ' ')
+            .split([',', '/', ' '])
             .map(str::trim)
             .filter(|p| !p.is_empty())
             .collect();
@@ -1269,7 +1269,7 @@ fn normalize_css_color(raw: &str) -> Option<String> {
         .or_else(|| lower.strip_prefix("hsl(").and_then(|v| v.strip_suffix(')')))
     {
         let parts: Vec<&str> = inner
-            .split(|c| c == ',' || c == '/' || c == ' ')
+            .split([',', '/', ' '])
             .map(str::trim)
             .filter(|p| !p.is_empty())
             .collect();
@@ -1303,7 +1303,7 @@ fn normalize_css_color(raw: &str) -> Option<String> {
 
     if let Some(inner) = lower.strip_prefix("hwb(").and_then(|v| v.strip_suffix(')')) {
         let parts: Vec<&str> = inner
-            .split(|c| c == ',' || c == '/' || c == ' ')
+            .split([',', '/', ' '])
             .map(str::trim)
             .filter(|p| !p.is_empty())
             .collect();
@@ -1340,7 +1340,7 @@ fn normalize_css_color(raw: &str) -> Option<String> {
         .and_then(|v| v.strip_suffix(')'))
     {
         let parts: Vec<&str> = inner
-            .split(|c| c == ',' || c == '/' || c == ' ')
+            .split([',', '/', ' '])
             .map(str::trim)
             .filter(|p| !p.is_empty())
             .collect();
@@ -1367,7 +1367,7 @@ fn normalize_css_color(raw: &str) -> Option<String> {
         .and_then(|v| v.strip_suffix(')'))
     {
         let parts: Vec<&str> = inner
-            .split(|c| c == ',' || c == '/' || c == ' ')
+            .split([',', '/', ' '])
             .map(str::trim)
             .filter(|p| !p.is_empty())
             .collect();
@@ -1663,15 +1663,14 @@ fn parse_linear_gradient(raw: &str) -> Option<Value> {
             "to top left" | "to left top" => 315.0,
             _ => 180.0,
         };
-    } else if first_lower.ends_with("deg")
+    } else if (first_lower.ends_with("deg")
         || first_lower.ends_with("rad")
         || first_lower.ends_with("turn")
-        || first_lower.ends_with("grad")
+        || first_lower.ends_with("grad"))
+        && let Some(a) = parse_angle_deg(&first_lower)
     {
-        if let Some(a) = parse_angle_deg(&first_lower) {
-            angle = ((a % 360.0) + 360.0) % 360.0;
-            stop_start = 1;
-        }
+        angle = ((a % 360.0) + 360.0) % 360.0;
+        stop_start = 1;
     }
 
     let stop_args = &args[stop_start..];
@@ -1688,16 +1687,16 @@ fn parse_linear_gradient(raw: &str) -> Option<Value> {
         let mut color = None;
         let mut pos = None;
         for t in toks {
-            if let Some(pct) = t.strip_suffix('%') {
-                if let Ok(v) = pct.trim().parse::<f64>() {
-                    pos = Some((v / 100.0).clamp(0.0, 1.0));
-                    continue;
-                }
+            if let Some(pct) = t.strip_suffix('%')
+                && let Ok(v) = pct.trim().parse::<f64>()
+            {
+                pos = Some((v / 100.0).clamp(0.0, 1.0));
+                continue;
             }
-            if color.is_none() {
-                if let Some(c) = normalize_css_color(&t) {
-                    color = Some(c);
-                }
+            if color.is_none()
+                && let Some(c) = normalize_css_color(&t)
+            {
+                color = Some(c);
             }
         }
         if let Some(c) = color {
@@ -2053,14 +2052,14 @@ fn parse_selector_chain(selector: &str, forced_mode: Option<&str>) -> Option<Sel
             if let Some((k, v)) = attr.split_once("!=") {
                 let key = k.trim().to_ascii_lowercase();
                 let val = unquote(v);
-                if key == "config" {
-                    if let Some((ck, cv)) = val.split_once(':') {
-                        configs.push(ConfigMatcher::Neq(
-                            ck.trim().to_owned(),
-                            cv.trim().to_ascii_lowercase(),
-                        ));
-                        specificity += 10;
-                    }
+                if key == "config"
+                    && let Some((ck, cv)) = val.split_once(':')
+                {
+                    configs.push(ConfigMatcher::Neq(
+                        ck.trim().to_owned(),
+                        cv.trim().to_ascii_lowercase(),
+                    ));
+                    specificity += 10;
                 }
             } else if let Some((k, v)) = attr.split_once('=') {
                 let key = k.trim().to_ascii_lowercase();
@@ -2068,14 +2067,14 @@ fn parse_selector_chain(selector: &str, forced_mode: Option<&str>) -> Option<Sel
                 if key == "mode" {
                     mode = Some(val.to_ascii_lowercase());
                     specificity += 10;
-                } else if key == "config" {
-                    if let Some((ck, cv)) = val.split_once(':') {
-                        configs.push(ConfigMatcher::Eq(
-                            ck.trim().to_owned(),
-                            cv.trim().to_ascii_lowercase(),
-                        ));
-                        specificity += 10;
-                    }
+                } else if key == "config"
+                    && let Some((ck, cv)) = val.split_once(':')
+                {
+                    configs.push(ConfigMatcher::Eq(
+                        ck.trim().to_owned(),
+                        cv.trim().to_ascii_lowercase(),
+                    ));
+                    specificity += 10;
                 }
             }
             i = (end + 1).min(bytes.len());
@@ -2574,17 +2573,17 @@ fn parse_filter_list(raw: &str, prefix: &str, out: &mut Map<String, Value>) {
         out.insert(format!("{prefix}Contrast"), json!(1.0));
         return;
     }
-    if let Some(idx) = lower.find("blur(") {
-        if let Some(end) = lower[idx + 5..].find(')') {
-            let arg = lower[idx + 5..idx + 5 + end].trim();
-            if let Some(val) = parse_px_or_number(arg) {
-                let norm = if arg.ends_with("px") {
-                    (val / 24.0).clamp(0.0, 1.0)
-                } else {
-                    val.clamp(0.0, 1.0)
-                };
-                out.insert(format!("{prefix}Blur"), json!(norm));
-            }
+    if let Some(idx) = lower.find("blur(")
+        && let Some(end) = lower[idx + 5..].find(')')
+    {
+        let arg = lower[idx + 5..idx + 5 + end].trim();
+        if let Some(val) = parse_px_or_number(arg) {
+            let norm = if arg.ends_with("px") {
+                (val / 24.0).clamp(0.0, 1.0)
+            } else {
+                val.clamp(0.0, 1.0)
+            };
+            out.insert(format!("{prefix}Blur"), json!(norm));
         }
     }
     for (fn_name, key_suffix) in [
@@ -3038,11 +3037,11 @@ fn apply_component_declaration(
         }
         "transition" => {
             for tok in split_top_level_args(v, ' ') {
-                if tok.ends_with("ms") || tok.ends_with('s') {
-                    if let Some(ms) = parse_duration_ms(&tok) {
-                        comp_map.insert("transitionDuration".to_owned(), json!(ms));
-                        break;
-                    }
+                if (tok.ends_with("ms") || tok.ends_with('s'))
+                    && let Some(ms) = parse_duration_ms(&tok)
+                {
+                    comp_map.insert("transitionDuration".to_owned(), json!(ms));
+                    break;
                 }
             }
         }
@@ -3102,10 +3101,10 @@ fn collect_component_styles(
             if chain.is_root {
                 continue;
             }
-            if let Some(m) = chain.mode.as_deref() {
-                if m != mode_name {
-                    continue;
-                }
+            if let Some(m) = chain.mode.as_deref()
+                && m != mode_name
+            {
+                continue;
             }
             if !configs_match(&chain.configs, active_cfg) {
                 continue;
@@ -3169,7 +3168,7 @@ fn collect_component_styles(
         }
     }
 
-    compiled.sort_by(|a, b| (b.0, b.1, b.2).cmp(&(a.0, a.1, a.2)));
+    compiled.sort_by_key(|c| std::cmp::Reverse((c.0, c.1, c.2)));
     compiled.into_iter().map(|(_, _, _, v)| v).collect()
 }
 
@@ -3231,15 +3230,15 @@ fn build_layout_from_styles(rules: &[Value]) -> Map<String, Value> {
         }
     }
     for sp_key in ["UpNextDrawer", "LyricsDrawer", "SidePanel"] {
-        if !layout.contains_key("sidePanelDock") {
-            if let Some(v) = top_level_prop_from_rules(rules, sp_key, "dock") {
-                layout.insert("sidePanelDock".to_owned(), v);
-            }
+        if !layout.contains_key("sidePanelDock")
+            && let Some(v) = top_level_prop_from_rules(rules, sp_key, "dock")
+        {
+            layout.insert("sidePanelDock".to_owned(), v);
         }
-        if !layout.contains_key("sidePanelWidth") {
-            if let Some(v) = top_level_prop_from_rules(rules, sp_key, "width") {
-                layout.insert("sidePanelWidth".to_owned(), v);
-            }
+        if !layout.contains_key("sidePanelWidth")
+            && let Some(v) = top_level_prop_from_rules(rules, sp_key, "width")
+        {
+            layout.insert("sidePanelWidth".to_owned(), v);
         }
     }
     for (prop, key) in [("fontFamily", "fontFamily"), ("fontScale", "fontScale")] {
@@ -3272,10 +3271,10 @@ fn scan_theme_slots(theme_dir: &Path) -> Map<String, Value> {
         .collect();
     files.sort();
     for p in files {
-        if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
-            if !stem.is_empty() {
-                slots.insert(stem.to_owned(), Value::String(path_to_file_url(&p)));
-            }
+        if let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+            && !stem.is_empty()
+        {
+            slots.insert(stem.to_owned(), Value::String(path_to_file_url(&p)));
         }
     }
     slots
@@ -3300,12 +3299,12 @@ fn register_theme_fonts(theme_dir: &Path) -> Vec<String> {
         if !matches!(ext.as_str(), "ttf" | "otf" | "ttc") {
             continue;
         }
-        if let Some(path_str) = path.to_str() {
-            if let Ok(cstr) = CString::new(path_str) {
-                let res = unsafe { amuseic_register_font_file(cstr.as_ptr()) };
-                if res >= 0 {
-                    loaded.push(path_str.to_owned());
-                }
+        if let Some(path_str) = path.to_str()
+            && let Ok(cstr) = CString::new(path_str)
+        {
+            let res = unsafe { amuseic_register_font_file(cstr.as_ptr()) };
+            if res >= 0 {
+                loaded.push(path_str.to_owned());
             }
         }
     }
@@ -3456,34 +3455,34 @@ pub fn list_themes_json() -> String {
         None,
     )];
 
-    if let Some(dir) = themes_dir_path() {
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            let mut user_dirs: Vec<(String, PathBuf)> = entries
-                .flatten()
-                .filter_map(|e| {
-                    let p = e.path();
-                    if !p.is_dir() {
-                        return None;
-                    }
-                    let id = e.file_name().to_string_lossy().to_string();
-                    if id.is_empty() || id.starts_with('.') || id == "default" {
-                        return None;
-                    }
-                    if p.join("theme.css").is_file()
-                        || p.join("slots").is_dir()
-                        || p.join("qml").is_dir()
-                    {
-                        Some((id, p))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            user_dirs.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-            for (id, p) in user_dirs {
-                let css = std::fs::read_to_string(p.join("theme.css")).unwrap_or_default();
-                summaries.push(build_summary_from_css(&id, &css, false, Some(&p)));
-            }
+    if let Some(dir) = themes_dir_path()
+        && let Ok(entries) = std::fs::read_dir(&dir)
+    {
+        let mut user_dirs: Vec<(String, PathBuf)> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if !p.is_dir() {
+                    return None;
+                }
+                let id = e.file_name().to_string_lossy().to_string();
+                if id.is_empty() || id.starts_with('.') || id == "default" {
+                    return None;
+                }
+                if p.join("theme.css").is_file()
+                    || p.join("slots").is_dir()
+                    || p.join("qml").is_dir()
+                {
+                    Some((id, p))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        user_dirs.sort_by_key(|a| a.0.to_lowercase());
+        for (id, p) in user_dirs {
+            let css = std::fs::read_to_string(p.join("theme.css")).unwrap_or_default();
+            summaries.push(build_summary_from_css(&id, &css, false, Some(&p)));
         }
     }
 
@@ -3576,7 +3575,7 @@ pub fn load_theme_json(theme_id: &str, config_overrides_json: &str) -> String {
         .iter()
         .map(|d| (d.code.clone(), d.selector.clone(), d.message.clone()))
         .collect();
-    for d in dark_diags.into_iter().chain(light_diags.into_iter()) {
+    for d in dark_diags.into_iter().chain(light_diags) {
         let key = (d.code.clone(), d.selector.clone(), d.message.clone());
         if seen_diag_keys.insert(key) {
             diagnostics.push(d);
@@ -3705,15 +3704,15 @@ pub fn reset_active_theme_to_default() {
     let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
         return;
     };
-    if let Some(obj) = val.as_object_mut() {
-        if obj.get("activeThemeId").and_then(|v| v.as_str()) != Some("default") {
-            obj.insert(
-                "activeThemeId".to_owned(),
-                Value::String("default".to_owned()),
-            );
-            if let Ok(serialized) = serde_json::to_string_pretty(&val) {
-                let _ = std::fs::write(&path, serialized);
-            }
+    if let Some(obj) = val.as_object_mut()
+        && obj.get("activeThemeId").and_then(|v| v.as_str()) != Some("default")
+    {
+        obj.insert(
+            "activeThemeId".to_owned(),
+            Value::String("default".to_owned()),
+        );
+        if let Ok(serialized) = serde_json::to_string_pretty(&val) {
+            let _ = std::fs::write(&path, serialized);
         }
     }
 }
@@ -4172,12 +4171,10 @@ pub async fn install_github_theme(repo_spec: &str) -> Result<String, String> {
                     .header("Accept", "application/vnd.github+json")
                     .send()
                     .await
+                    && r.status().is_success()
+                    && let Ok(Value::Array(arr)) = r.json::<Value>().await
                 {
-                    if r.status().is_success() {
-                        if let Ok(Value::Array(arr)) = r.json::<Value>().await {
-                            dirs_queue.push((rel, arr));
-                        }
-                    }
+                    dirs_queue.push((rel, arr));
                 }
             }
         }

@@ -54,3 +54,6 @@ cc = "1"
 rand = "0.8"
 rcgen = "0.13"
 rsa = { version = "0.9", features = ["sha2", "pem"] }
+
+[lints]
+workspace = true

@@ -5,8 +5,8 @@
 //! back to the pure-Rust software decoder.
 
 use crate::traits::PlaybackError;
-use windows::Win32::Media::MediaFoundation::*;
 use std::sync::OnceLock;
+use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
 };
@@ -46,7 +46,9 @@ impl MfDolbyDecoder {
             impl Drop for ComGuard {
                 fn drop(&mut self) {
                     if self.0 {
-                        unsafe { CoUninitialize(); }
+                        unsafe {
+                            CoUninitialize();
+                        }
                     }
                 }
             }
@@ -167,8 +169,8 @@ impl MfDolbyDecoder {
 
             let mut out = Vec::new();
             loop {
-                let out_buf = MFCreateMemoryBuffer(self.out_buf_size)
-                    .map_err(|e| err(format!("{e}")))?;
+                let out_buf =
+                    MFCreateMemoryBuffer(self.out_buf_size).map_err(|e| err(format!("{e}")))?;
                 let out_sample = MFCreateSample().map_err(|e| err(format!("{e}")))?;
                 out_sample
                     .AddBuffer(&out_buf)
@@ -213,7 +215,8 @@ impl MfDolbyDecoder {
                             let _ = t.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2);
                             let _ = t.SetUINT32(&MF_MT_AUDIO_CHANNEL_MASK, 0x3);
                             let _ = t.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 8);
-                            let _ = t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, self.sample_rate * 8);
+                            let _ = t
+                                .SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, self.sample_rate * 8);
                             let _ = t.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, self.sample_rate);
                             if self.mft.SetOutputType(0, &t, 0).is_ok() {
                                 renegotiated = true;

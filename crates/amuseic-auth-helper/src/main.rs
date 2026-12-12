@@ -277,7 +277,7 @@ fn main() {
 
     let builder = WebViewBuilder::new()
         .with_url(&authorize_url)
-        .with_initialization_script(&init_script(&dev_token))
+        .with_initialization_script(init_script(&dev_token))
         .with_ipc_handler(move |req| {
             let Ok(msg) = serde_json::from_str::<IpcMessage>(req.body()) else {
                 return;

@@ -16,10 +16,22 @@ fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let cpp_dir = manifest_dir.join("cpp");
     let sdk_dir = manifest_dir.join("../../vendor/apple-auth");
-    println!("cargo:rerun-if-changed={}", cpp_dir.join("CMakeLists.txt").display());
-    println!("cargo:rerun-if-changed={}", sdk_dir.join("include/apple_auth/client_c_api.h").display());
-    println!("cargo:rerun-if-changed={}", sdk_dir.join("src/client/apple_plist.cpp").display());
-    println!("cargo:rerun-if-changed={}", sdk_dir.join("src/client/store.cpp").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        cpp_dir.join("CMakeLists.txt").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        sdk_dir.join("include/apple_auth/client_c_api.h").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        sdk_dir.join("src/client/apple_plist.cpp").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        sdk_dir.join("src/client/store.cpp").display()
+    );
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let build_dir = out_dir.join("cmake-build");
@@ -38,15 +50,15 @@ fn main() {
         format!("-DCMAKE_INSTALL_PREFIX={}", install_dir.display()),
         format!("-DCMAKE_BUILD_TYPE={profile}"),
     ];
-    if let Ok(arch) = env::var("CARGO_CFG_TARGET_ARCH") {
-        if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-            let osx_arch = match arch.as_str() {
-                "aarch64" => "arm64",
-                "x86_64" => "x86_64",
-                other => other,
-            };
-            configure_args.push(format!("-DCMAKE_OSX_ARCHITECTURES={osx_arch}"));
-        }
+    if let Ok(arch) = env::var("CARGO_CFG_TARGET_ARCH")
+        && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+    {
+        let osx_arch = match arch.as_str() {
+            "aarch64" => "arm64",
+            "x86_64" => "x86_64",
+            other => other,
+        };
+        configure_args.push(format!("-DCMAKE_OSX_ARCHITECTURES={osx_arch}"));
     }
     let configure_refs: Vec<&str> = configure_args.iter().map(String::as_str).collect();
     run_cmake(&configure_refs);

@@ -161,7 +161,7 @@ impl qobject::AppBridge {
     pub fn window_chrome_mode(&self) -> QString {
         #[cfg(target_os = "macos")]
         {
-            return QString::from("macos");
+            QString::from("macos")
         }
         #[cfg(not(target_os = "macos"))]
         {

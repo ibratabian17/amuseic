@@ -200,12 +200,11 @@ pub fn segment_need_split(text: &str) -> Vec<String> {
 }
 
 pub fn get_font_size_px(font: &str) -> f64 {
-    if let Some(caps) = re_font_size().captures(font) {
-        if let Some(m) = caps.get(1) {
-            if let Ok(v) = m.as_str().parse::<f64>() {
-                return v;
-            }
-        }
+    if let Some(caps) = re_font_size().captures(font)
+        && let Some(m) = caps.get(1)
+        && let Ok(v) = m.as_str().parse::<f64>()
+    {
+        return v;
     }
     16.0
 }
@@ -213,21 +212,24 @@ pub fn get_font_size_px(font: &str) -> f64 {
 pub fn parse_sweep_gradient_width_px(raw: &str, font_size_px: f64) -> f64 {
     let trimmed = raw.trim();
     if let Some(em_str) = trimmed.strip_suffix("em") {
-        if let Ok(v) = em_str.trim().parse::<f64>() {
-            if v.is_finite() && v > 0.0 {
-                return v * font_size_px;
-            }
-        }
-    } else if let Some(px_str) = trimmed.strip_suffix("px") {
-        if let Ok(v) = px_str.trim().parse::<f64>() {
-            if v.is_finite() && v > 0.0 {
-                return v;
-            }
-        }
-    } else if let Ok(v) = trimmed.parse::<f64>() {
-        if v.is_finite() && v > 0.0 {
+        if let Ok(v) = em_str.trim().parse::<f64>()
+            && v.is_finite()
+            && v > 0.0
+        {
             return v * font_size_px;
         }
+    } else if let Some(px_str) = trimmed.strip_suffix("px") {
+        if let Ok(v) = px_str.trim().parse::<f64>()
+            && v.is_finite()
+            && v > 0.0
+        {
+            return v;
+        }
+    } else if let Ok(v) = trimmed.parse::<f64>()
+        && v.is_finite()
+        && v > 0.0
+    {
+        return v * font_size_px;
     }
     0.88 * font_size_px
 }

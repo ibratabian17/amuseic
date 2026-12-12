@@ -63,10 +63,10 @@ impl From<reqwest::Error> for ApiError {
 /// URL at all, so callers pass the URL they requested.
 pub fn http_error_detail(err: &reqwest::Error, url: Option<&str>) -> String {
     let mut detail = err.to_string();
-    if err.url().is_none() {
-        if let Some(u) = url.filter(|u| !u.is_empty()) {
-            detail.push_str(&format!(" for url ({u})"));
-        }
+    if err.url().is_none()
+        && let Some(u) = url.filter(|u| !u.is_empty())
+    {
+        detail.push_str(&format!(" for url ({u})"));
     }
     let mut causes: Vec<String> = Vec::new();
     let mut src = std::error::Error::source(err);
@@ -358,12 +358,12 @@ impl AmpClient {
             if let Some(tok) = self.dev_token.read().await.as_ref() {
                 return Ok(tok.clone());
             }
-            if let Ok(env_tok) = std::env::var("AMUSEIC_DEVELOPER_TOKEN") {
-                if !env_tok.trim().is_empty() {
-                    let tok = env_tok.trim().to_owned();
-                    *self.dev_token.write().await = Some(tok.clone());
-                    return Ok(tok);
-                }
+            if let Ok(env_tok) = std::env::var("AMUSEIC_DEVELOPER_TOKEN")
+                && !env_tok.trim().is_empty()
+            {
+                let tok = env_tok.trim().to_owned();
+                *self.dev_token.write().await = Some(tok.clone());
+                return Ok(tok);
             }
             if let Some(cached) = read_cached_dev_token() {
                 *self.dev_token.write().await = Some(cached.clone());
@@ -558,11 +558,11 @@ impl AmpClient {
                 if has_ut && !refreshed_user_token {
                     refreshed_user_token = true;
                     let renewer = self.user_token_renewer.read().await.clone();
-                    if let Some(renew_fn) = renewer {
-                        if let Some(new_ut) = (renew_fn)().await {
-                            self.set_renewed_user_token(new_ut).await;
-                            continue;
-                        }
+                    if let Some(renew_fn) = renewer
+                        && let Some(new_ut) = (renew_fn)().await
+                    {
+                        self.set_renewed_user_token(new_ut).await;
+                        continue;
                     }
                 }
                 if !refreshed_dev_token && self.base_url == AMP_API_BASE {
@@ -570,13 +570,13 @@ impl AmpClient {
                     let _ = self.developer_token(true).await;
                     continue;
                 }
-                if !refreshed_dev_token {
-                    if let Some(renew_fn) = self.dev_token_renewer.read().await.clone() {
-                        refreshed_dev_token = true;
-                        if let Some(new_dev) = (renew_fn)().await {
-                            self.set_developer_token(Some(new_dev)).await;
-                            continue;
-                        }
+                if !refreshed_dev_token
+                    && let Some(renew_fn) = self.dev_token_renewer.read().await.clone()
+                {
+                    refreshed_dev_token = true;
+                    if let Some(new_dev) = (renew_fn)().await {
+                        self.set_developer_token(Some(new_dev)).await;
+                        continue;
                     }
                 }
             }
@@ -1340,10 +1340,7 @@ mod tests {
             "changing the user token must invalidate cached library pages"
         );
 
-        client
-            .post_json("/v1/me/library", &q, None)
-            .await
-            .unwrap();
+        client.post_json("/v1/me/library", &q, None).await.unwrap();
         client.get_json(path, &q).await.unwrap();
         assert_eq!(
             gets.load(Ordering::SeqCst),

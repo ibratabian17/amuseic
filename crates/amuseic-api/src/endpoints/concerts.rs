@@ -365,10 +365,9 @@ pub async fn fetch_concerts_page(
                         if let Some(aid) = res
                             .pointer("/relationships/artists/data/0/id")
                             .and_then(Value::as_str)
+                            && !seen_artists.insert(aid.to_owned())
                         {
-                            if !seen_artists.insert(aid.to_owned()) {
-                                continue;
-                            }
+                            continue;
                         }
                         let l = concert_lockup_from_value(res, &mapper);
                         if !l.title.is_empty() {
@@ -387,7 +386,7 @@ pub async fn fetch_concerts_page(
                 }
             }
         }
-        shelves.sort_by(|a, b| b.items.len().cmp(&a.items.len()));
+        shelves.sort_by_key(|s| std::cmp::Reverse(s.items.len()));
         return Ok(PageData {
             title: "Concerts".into(),
             concert_geo_hash: String::new(),

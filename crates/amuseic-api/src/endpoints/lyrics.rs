@@ -92,22 +92,21 @@ fn pick_localized_ttml(attrs: &Value, lang: &str) -> Option<String> {
         return None;
     }
 
-    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.0));
     let mut best = candidates[0].1.clone();
 
     for tag in ["transliterations", "translations"] {
         let open_needle = format!("<{tag}");
-        if !best.contains(&open_needle) {
-            if let Some(block) = candidates
+        if !best.contains(&open_needle)
+            && let Some(block) = candidates
                 .iter()
                 .skip(1)
                 .find_map(|(_, xml)| extract_xml_section(xml, tag))
-            {
-                if let Some(ins) = best.find("</iTunesMetadata>") {
-                    best.insert_str(ins, block);
-                } else if let Some(ins) = best.find("</metadata>") {
-                    best.insert_str(ins, &format!("<iTunesMetadata>{block}</iTunesMetadata>"));
-                }
+        {
+            if let Some(ins) = best.find("</iTunesMetadata>") {
+                best.insert_str(ins, block);
+            } else if let Some(ins) = best.find("</metadata>") {
+                best.insert_str(ins, &format!("<iTunesMetadata>{block}</iTunesMetadata>"));
             }
         }
     }
@@ -116,18 +115,18 @@ fn pick_localized_ttml(attrs: &Value, lang: &str) -> Option<String> {
 }
 
 pub(super) fn extract_ttml_from_lyrics_response(body: &Value, lang: &str) -> Option<String> {
-    if let Some(attrs) = body.pointer("/data/0/attributes") {
-        if let Some(t) = pick_localized_ttml(attrs, lang) {
-            return Some(t);
-        }
+    if let Some(attrs) = body.pointer("/data/0/attributes")
+        && let Some(t) = pick_localized_ttml(attrs, lang)
+    {
+        return Some(t);
     }
     let mapper = ResourceMapper::from_response(body);
     for rtype in ["syllable-lyrics", "lyrics"] {
         for v in mapper.resources_for_type(rtype) {
-            if let Some(attrs) = v.get("attributes") {
-                if let Some(t) = pick_localized_ttml(attrs, lang) {
-                    return Some(t);
-                }
+            if let Some(attrs) = v.get("attributes")
+                && let Some(t) = pick_localized_ttml(attrs, lang)
+            {
+                return Some(t);
             }
         }
     }
@@ -144,13 +143,14 @@ fn derive_lyrics_script_param(lang: &str) -> String {
         .filter(|p| !p.is_empty())
         .collect();
     let base = parts.first().copied().unwrap_or("en").to_ascii_lowercase();
-    if let Some(&sc) = parts.get(1) {
-        if sc.len() == 4 && sc.chars().all(|c| c.is_ascii_alphabetic()) {
-            let mut chars = sc.chars();
-            let cap = chars.next().unwrap().to_ascii_uppercase().to_string()
-                + &chars.as_str().to_ascii_lowercase();
-            return format!("{base}-{cap}");
-        }
+    if let Some(&sc) = parts.get(1)
+        && sc.len() == 4
+        && sc.chars().all(|c| c.is_ascii_alphabetic())
+    {
+        let mut chars = sc.chars();
+        let cap = chars.next().unwrap().to_ascii_uppercase().to_string()
+            + &chars.as_str().to_ascii_lowercase();
+        return format!("{base}-{cap}");
     }
     let script = match base.as_str() {
         "ja" => "Jpan",
@@ -200,8 +200,7 @@ pub async fn fetch_song_lyrics(
         if let Ok(lib_body) = client
             .get_json(&format!("/v1/me/library/songs/{catalog_id}"), &q)
             .await
-        {
-            if let Some(cid) = lib_body
+            && let Some(cid) = lib_body
                 .pointer("/data/0/relationships/catalog/data/0/id")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
@@ -212,9 +211,8 @@ pub async fn fetch_song_lyrics(
                         .and_then(|s| s.get("id").and_then(Value::as_str))
                         .map(str::to_owned)
                 })
-            {
-                catalog_id = cid;
-            }
+        {
+            catalog_id = cid;
         }
     }
 
@@ -231,14 +229,13 @@ pub async fn fetch_song_lyrics(
             &q,
         )
         .await
+        && let Some(ttml) = extract_ttml_from_lyrics_response(&syl, lang)
     {
-        if let Some(ttml) = extract_ttml_from_lyrics_response(&syl, lang) {
-            return Ok(SongLyricsPayload {
-                song_id: catalog_id,
-                ttml,
-                is_syllable_synced: true,
-            });
-        }
+        return Ok(SongLyricsPayload {
+            song_id: catalog_id,
+            ttml,
+            is_syllable_synced: true,
+        });
     }
 
     let lyr = client
@@ -253,7 +250,6 @@ pub async fn fetch_song_lyrics(
         is_syllable_synced: false,
     })
 }
-
 
 pub(super) fn parse_lyrics_snippet_response(
     body: &Value,
@@ -351,4 +347,3 @@ pub async fn fetch_lyrics_snippet(
         .await?;
     Ok(parse_lyrics_snippet_response(&body, song_id, ts_ms, te_ms))
 }
-

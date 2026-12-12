@@ -87,7 +87,8 @@ pub(super) fn spawn_sing_worker(shared: Arc<SharedAudio>) {
                         }
 
                         if pipe.pcm_44100.len() < 2 && pipe.eof {
-                            let out_rate = shared.out_sample_rate.load(Ordering::Relaxed).max(8_000);
+                            let out_rate =
+                                shared.out_sample_rate.load(Ordering::Relaxed).max(8_000);
                             if !prev_tail_inst.is_empty() {
                                 resamp_inst.process_interleaved(
                                     &prev_tail_inst,
@@ -179,7 +180,9 @@ pub(super) fn spawn_sing_worker(shared: Arc<SharedAudio>) {
                 let (voc_44100, inst_44100) = match shared.sing.separate_chunk_44100(&chunk) {
                     Ok((v, i)) => (v, i),
                     Err(err) => {
-                        eprintln!("[amuseic-sing] separation error (passing original audio): {err}");
+                        eprintln!(
+                            "[amuseic-sing] separation error (passing original audio): {err}"
+                        );
                         (vec![0.0f32; chunk.len()], chunk)
                     }
                 };
@@ -228,8 +231,7 @@ pub(super) fn spawn_sing_worker(shared: Arc<SharedAudio>) {
                 prev_tail_inst.clear();
                 prev_tail_voc.clear();
                 if keep_tail_frames > 0 {
-                    prev_tail_inst
-                        .extend_from_slice(&inst_44100[body_end * 2..chunk_frames * 2]);
+                    prev_tail_inst.extend_from_slice(&inst_44100[body_end * 2..chunk_frames * 2]);
                     prev_tail_voc.extend_from_slice(&voc_44100[body_end * 2..chunk_frames * 2]);
                 }
 
@@ -259,12 +261,7 @@ pub(super) fn spawn_sing_worker(shared: Arc<SharedAudio>) {
                     continue;
                 }
 
-                shared.push_separated_batched(
-                    &out_inst,
-                    &out_voc,
-                    epoch_for_chunk,
-                    &mut batch_buf,
-                );
+                shared.push_separated_batched(&out_inst, &out_voc, epoch_for_chunk, &mut batch_buf);
                 if shared.sing_epoch.load(Ordering::SeqCst) == epoch_for_chunk {
                     shared.seeking.store(false, Ordering::SeqCst);
                     if is_final {
@@ -274,4 +271,3 @@ pub(super) fn spawn_sing_worker(shared: Arc<SharedAudio>) {
             }
         });
 }
-

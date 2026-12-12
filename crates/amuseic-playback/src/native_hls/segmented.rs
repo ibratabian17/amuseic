@@ -53,7 +53,6 @@ fn segment_index_for_slice(segs: &[PreparedSegment], target_ms: u64) -> (usize, 
 }
 
 impl SegmentedStreamState {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         http: Client,
         init_plain: Vec<u8>,
@@ -94,7 +93,10 @@ impl SegmentedStreamState {
 
     pub(super) fn active_segment_count(&self, use_fallback: bool) -> usize {
         if use_fallback {
-            self.fallback.as_ref().map(|f| f.segments.len()).unwrap_or(0)
+            self.fallback
+                .as_ref()
+                .map(|f| f.segments.len())
+                .unwrap_or(0)
         } else {
             self.segment_count()
         }
@@ -158,10 +160,10 @@ impl SegmentedStreamState {
     }
 
     pub(super) async fn get_segment(&self, idx: usize) -> Result<Arc<Vec<u8>>, PlaybackError> {
-        if let Ok(cache) = self.cache.lock() {
-            if let Some(hit) = cache.get(&idx) {
-                return Ok(Arc::clone(hit));
-            }
+        if let Ok(cache) = self.cache.lock()
+            && let Some(hit) = cache.get(&idx)
+        {
+            return Ok(Arc::clone(hit));
         }
         let seg = self
             .segments
@@ -179,12 +181,11 @@ impl SegmentedStreamState {
         .await?;
         let arc = Arc::new(decrypted);
         if let Ok(mut cache) = self.cache.lock() {
-            if cache.len() >= 24 {
-                if let Some(&evict_key) = cache.keys().min() {
-                    if evict_key != idx {
-                        cache.remove(&evict_key);
-                    }
-                }
+            if cache.len() >= 24
+                && let Some(&evict_key) = cache.keys().min()
+                && evict_key != idx
+            {
+                cache.remove(&evict_key);
             }
             cache.insert(idx, Arc::clone(&arc));
         }
@@ -196,15 +197,14 @@ impl SegmentedStreamState {
         fb: &SegmentedFallbackState,
         idx: usize,
     ) -> Result<Arc<Vec<u8>>, PlaybackError> {
-        if let Ok(cache) = fb.cache.lock() {
-            if let Some(hit) = cache.get(&idx) {
-                return Ok(Arc::clone(hit));
-            }
+        if let Ok(cache) = fb.cache.lock()
+            && let Some(hit) = cache.get(&idx)
+        {
+            return Ok(Arc::clone(hit));
         }
-        let seg = fb
-            .segments
-            .get(idx)
-            .ok_or_else(|| PlaybackError::Io(format!("fallback segment index {idx} out of bounds")))?;
+        let seg = fb.segments.get(idx).ok_or_else(|| {
+            PlaybackError::Io(format!("fallback segment index {idx} out of bounds"))
+        })?;
         let decrypted = fetch_and_decrypt_hls_segment(
             &self.http,
             seg,
@@ -215,19 +215,21 @@ impl SegmentedStreamState {
         .await?;
         let arc = Arc::new(decrypted);
         if let Ok(mut cache) = fb.cache.lock() {
-            if cache.len() >= 24 {
-                if let Some(&evict_key) = cache.keys().min() {
-                    if evict_key != idx {
-                        cache.remove(&evict_key);
-                    }
-                }
+            if cache.len() >= 24
+                && let Some(&evict_key) = cache.keys().min()
+                && evict_key != idx
+            {
+                cache.remove(&evict_key);
             }
             cache.insert(idx, Arc::clone(&arc));
         }
         Ok(arc)
     }
 
-    pub(super) async fn get_fallback_segment_by_idx(&self, idx: usize) -> Result<Arc<Vec<u8>>, PlaybackError> {
+    pub(super) async fn get_fallback_segment_by_idx(
+        &self,
+        idx: usize,
+    ) -> Result<Arc<Vec<u8>>, PlaybackError> {
         let fb = self
             .fallback
             .as_ref()
@@ -275,7 +277,9 @@ impl SegmentedStreamState {
                     .ok()
                     .and_then(|s| s.get(idx).map(|x| x.start_ms))
                     .unwrap_or(0);
-                let prev_cutoff = self.drm_cutoff_ms.fetch_min(seg_start_ms, Ordering::Relaxed);
+                let prev_cutoff = self
+                    .drm_cutoff_ms
+                    .fetch_min(seg_start_ms, Ordering::Relaxed);
                 if prev_cutoff == u64::MAX {
                     eprintln!(
                         "[amuseic-drm] ALAC DRM reached at {}ms (seg {}); continuing on {:?}",
@@ -283,34 +287,30 @@ impl SegmentedStreamState {
                     );
                 }
                 let switch_ms = if intra_seek_ms == 0 {
-                    exact_pos_us
-                        .map(|us| us / 1000)
-                        .unwrap_or(seg_start_ms)
+                    exact_pos_us.map(|us| us / 1000).unwrap_or(seg_start_ms)
                 } else {
                     seg_start_ms.saturating_add(intra_seek_ms)
                 };
                 let (mut fb_idx, fb_intra_ms) = segment_index_for_slice(&fb.segments, switch_ms);
                 let mut seg_bytes = self.get_fallback_segment(fb, fb_idx).await?;
                 let mut exact_skip_src_frames = None;
-                if let Some(pos_us) = exact_pos_us.filter(|_| intra_seek_ms == 0) {
-                    if let Some((timescale, elst_media_time, mut seg_tfdt)) =
+                if let Some(pos_us) = exact_pos_us.filter(|_| intra_seek_ms == 0)
+                    && let Some((timescale, elst_media_time, mut seg_tfdt)) =
                         crate::cenc::extract_fmp4_timing(&fb.init_plain, &seg_bytes)
-                    {
-                        let target_media_samples =
-                            ((u128::from(pos_us) * u128::from(timescale)) / 1_000_000) as u64
-                                + elst_media_time;
-                        if target_media_samples < seg_tfdt && fb_idx > 0 {
-                            fb_idx -= 1;
-                            seg_bytes = self.get_fallback_segment(fb, fb_idx).await?;
-                            if let Some((_, _, prev_tfdt)) =
-                                crate::cenc::extract_fmp4_timing(&fb.init_plain, &seg_bytes)
-                            {
-                                seg_tfdt = prev_tfdt;
-                            }
+                {
+                    let target_media_samples = ((u128::from(pos_us) * u128::from(timescale))
+                        / 1_000_000) as u64
+                        + elst_media_time;
+                    if target_media_samples < seg_tfdt && fb_idx > 0 {
+                        fb_idx -= 1;
+                        seg_bytes = self.get_fallback_segment(fb, fb_idx).await?;
+                        if let Some((_, _, prev_tfdt)) =
+                            crate::cenc::extract_fmp4_timing(&fb.init_plain, &seg_bytes)
+                        {
+                            seg_tfdt = prev_tfdt;
                         }
-                        exact_skip_src_frames =
-                            Some(target_media_samples.saturating_sub(seg_tfdt));
                     }
+                    exact_skip_src_frames = Some(target_media_samples.saturating_sub(seg_tfdt));
                 }
                 Ok(FetchedHlsSegment {
                     init_plain: Arc::clone(&fb.init_plain),
@@ -349,17 +349,17 @@ impl SegmentedStreamState {
                 }
                 return;
             }
-            if let Err(PlaybackError::DrmRequired(_)) = self.get_segment(idx).await {
-                if let Some(ref fb) = self.fallback {
-                    self.drm_cutoff_ms.fetch_min(start_ms, Ordering::Relaxed);
-                    let (fb_idx, _) = segment_index_for_slice(&fb.segments, start_ms);
-                    if fb_idx > 0 {
-                        let _ = self.get_fallback_segment(fb, fb_idx - 1).await;
-                    }
-                    let _ = self.get_fallback_segment(fb, fb_idx).await;
-                    if fb_idx + 1 < fb.segments.len() {
-                        let _ = self.get_fallback_segment(fb, fb_idx + 1).await;
-                    }
+            if let Err(PlaybackError::DrmRequired(_)) = self.get_segment(idx).await
+                && let Some(ref fb) = self.fallback
+            {
+                self.drm_cutoff_ms.fetch_min(start_ms, Ordering::Relaxed);
+                let (fb_idx, _) = segment_index_for_slice(&fb.segments, start_ms);
+                if fb_idx > 0 {
+                    let _ = self.get_fallback_segment(fb, fb_idx - 1).await;
+                }
+                let _ = self.get_fallback_segment(fb, fb_idx).await;
+                if fb_idx + 1 < fb.segments.len() {
+                    let _ = self.get_fallback_segment(fb, fb_idx + 1).await;
                 }
             }
         }
@@ -397,4 +397,3 @@ pub(super) enum ActiveDecodeSource {
         http: Client,
     },
 }
-

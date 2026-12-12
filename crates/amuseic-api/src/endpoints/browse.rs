@@ -33,31 +33,30 @@ pub async fn fetch_radio_page(
 ) -> Result<PageData, ApiError> {
     let body = fetch_grouping(client, sf, lang, "radio").await?;
     let mut shelves = parse_grouping_shelves(&body);
-    if client.has_user_token().await {
-        if let Ok(recent_body) =
+    if client.has_user_token().await
+        && let Ok(recent_body) =
             crate::extended_endpoints::fetch_recent_radio_stations(client, lang).await
-        {
-            let mapper = ResourceMapper::from_response(&recent_body);
-            let items: Vec<LockupItem> = extract_data_identifiers(&recent_body)
-                .into_iter()
-                .filter_map(|ident| {
-                    let res = mapper.resource(&ident.id, &ident.resource_type)?;
-                    Some(lockup_from_value(res))
-                })
-                .collect();
-            if !items.is_empty() {
-                shelves.insert(
-                    0,
-                    ShelfSection {
-                        id: "radio-recently-played".into(),
-                        title: "Recently Played".into(),
-                        kind: "lockup".into(),
-                        items,
-                        tracks: Vec::new(),
-                        ..Default::default()
-                    },
-                );
-            }
+    {
+        let mapper = ResourceMapper::from_response(&recent_body);
+        let items: Vec<LockupItem> = extract_data_identifiers(&recent_body)
+            .into_iter()
+            .filter_map(|ident| {
+                let res = mapper.resource(&ident.id, &ident.resource_type)?;
+                Some(lockup_from_value(res))
+            })
+            .collect();
+        if !items.is_empty() {
+            shelves.insert(
+                0,
+                ShelfSection {
+                    id: "radio-recently-played".into(),
+                    title: "Recently Played".into(),
+                    kind: "lockup".into(),
+                    items,
+                    tracks: Vec::new(),
+                    ..Default::default()
+                },
+            );
         }
     }
     Ok(PageData {
@@ -155,35 +154,33 @@ pub async fn fetch_curator(
 
     let mut shelves = parse_grouping_shelves(&body);
 
-    if shelves.is_empty() {
-        if let Some(gid) = curator
+    if shelves.is_empty()
+        && let Some(gid) = curator
             .and_then(|c| c.pointer("/relationships/grouping/data/0/id"))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-        {
-            if let Ok(gp) = fetch_grouping_by_id(client, sf, lang, gid).await {
-                shelves = gp.shelves;
-            }
-        }
+        && let Ok(gp) = fetch_grouping_by_id(client, sf, lang, gid).await
+    {
+        shelves = gp.shelves;
     }
 
-    if shelves.is_empty() {
-        if let Some(c) = curator {
-            let playlists: Vec<LockupItem> = mapper
-                .related(c, "playlists")
-                .into_iter()
-                .map(lockup_from_value)
-                .filter(|l| !l.title.is_empty())
-                .collect();
-            if !playlists.is_empty() {
-                shelves.push(ShelfSection {
-                    id: format!("curator-playlists-{id}"),
-                    title: "Playlists".into(),
-                    kind: "lockup".into(),
-                    items: playlists,
-                    ..Default::default()
-                });
-            }
+    if shelves.is_empty()
+        && let Some(c) = curator
+    {
+        let playlists: Vec<LockupItem> = mapper
+            .related(c, "playlists")
+            .into_iter()
+            .map(lockup_from_value)
+            .filter(|l| !l.title.is_empty())
+            .collect();
+        if !playlists.is_empty() {
+            shelves.push(ShelfSection {
+                id: format!("curator-playlists-{id}"),
+                title: "Playlists".into(),
+                kind: "lockup".into(),
+                items: playlists,
+                ..Default::default()
+            });
         }
     }
 
@@ -408,20 +405,20 @@ fn enrich_station_lockup(mapper: &ResourceMapper, res: &Value, lockup: &mut Lock
     if lockup.kind != "stations" {
         return;
     }
-    if lockup.subtitle.is_empty() {
-        if let Some(show) = mapper.related(res, "radio-show").into_iter().next() {
-            let name = attr_str(show, "name");
-            if !name.is_empty() && name != lockup.title {
-                lockup.subtitle = name;
-            }
+    if lockup.subtitle.is_empty()
+        && let Some(show) = mapper.related(res, "radio-show").into_iter().next()
+    {
+        let name = attr_str(show, "name");
+        if !name.is_empty() && name != lockup.title {
+            lockup.subtitle = name;
         }
     }
-    if lockup.subtitle.is_empty() {
-        if let Some(ev) = mapper.related(res, "events").into_iter().next() {
-            let name = attr_str(ev, "name");
-            if !name.is_empty() && name != lockup.title {
-                lockup.subtitle = name;
-            }
+    if lockup.subtitle.is_empty()
+        && let Some(ev) = mapper.related(res, "events").into_iter().next()
+    {
+        let name = attr_str(ev, "name");
+        if !name.is_empty() && name != lockup.title {
+            lockup.subtitle = name;
         }
     }
 }
@@ -1136,10 +1133,10 @@ pub fn parse_recommendations_page(body: &Value) -> PageData {
                 if l.bg_color.is_empty() {
                     l.bg_color = format_bg_hex(item);
                 }
-                if l.bg_color.is_empty() {
-                    if let Some(c) = cat {
-                        l.bg_color = format_bg_hex(c);
-                    }
+                if l.bg_color.is_empty()
+                    && let Some(c) = cat
+                {
+                    l.bg_color = format_bg_hex(c);
                 }
 
                 if l.subtitle.is_empty() {
@@ -1188,10 +1185,10 @@ pub fn parse_recommendations_page(body: &Value) -> PageData {
                         .or_else(|| cat.and_then(|c| hero_card_artwork_from_value(c, 960, 540)))
                         .unwrap_or_else(|| (l.artwork_url.clone(), false));
                     l.hero_artwork_url = hero_url;
-                    if l.description.is_empty() {
-                        if let Some(c) = cat {
-                            l.description = lockup_from_value(c).description;
-                        }
+                    if l.description.is_empty()
+                        && let Some(c) = cat
+                    {
+                        l.description = lockup_from_value(c).description;
                     }
                     let v_keys: &[&str] = if is_22_9 {
                         &["motionWideVideo21x9", "motionMediumVideo16x9"]
@@ -1385,13 +1382,12 @@ pub fn parse_recommendations_page(body: &Value) -> PageData {
                     } else {
                         l.aspect_ratio = "chin".into();
                         l.video_url = square_video.unwrap_or_default();
-                        if l.bg_color.is_empty() {
-                            if let Some(bg) = square_video_obj
+                        if l.bg_color.is_empty()
+                            && let Some(bg) = square_video_obj
                                 .and_then(|o| o.pointer("/previewFrame/bgColor"))
                                 .and_then(Value::as_str)
-                            {
-                                l.bg_color = norm_hex(bg);
-                            }
+                        {
+                            l.bg_color = norm_hex(bg);
                         }
                         l.show_legibility_gradient = true;
                     }
@@ -1478,12 +1474,12 @@ pub fn parse_recommendations_page(body: &Value) -> PageData {
                 .is_some_and(|s| !s.is_empty());
 
         let mut see_all_route = shelf_see_all_route(rec);
-        if see_all_route.is_empty() {
-            if let Some(pres) = primary_res {
-                let p_route = lockup_from_value(pres).route_path;
-                if !p_route.is_empty() {
-                    see_all_route = p_route;
-                }
+        if see_all_route.is_empty()
+            && let Some(pres) = primary_res
+        {
+            let p_route = lockup_from_value(pres).route_path;
+            if !p_route.is_empty() {
+                see_all_route = p_route;
             }
         }
         if see_all_route.is_empty()
@@ -1547,19 +1543,17 @@ pub async fn fetch_home_upsell(
                 .pointer("/attributes/title")
                 .or_else(|| item.pointer("/attributes/headline"))
                 .and_then(Value::as_str)
+                && !title.is_empty()
             {
-                if !title.is_empty() {
-                    page.editorial_notes = title.to_owned();
-                }
+                page.editorial_notes = title.to_owned();
             }
             if let Some(sub) = item
                 .pointer("/attributes/subtitle")
                 .or_else(|| item.pointer("/attributes/body"))
                 .and_then(Value::as_str)
+                && !sub.is_empty()
             {
-                if !sub.is_empty() {
-                    page.subtitle = sub.to_owned();
-                }
+                page.subtitle = sub.to_owned();
             }
             let art = artwork_from_value(item, 600);
             if !art.is_empty() && page.hero_artwork_url.is_empty() {
@@ -1904,28 +1898,28 @@ pub async fn fetch_multiroom_page(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Browse".into());
     let mut shelves = parse_grouping_shelves(&body);
-    if shelves.is_empty() {
-        if let Some(root) = mr {
-            for child in mapper.related(root, "tabs") {
-                let items: Vec<LockupItem> = mapper
-                    .related(child, "contents")
-                    .into_iter()
-                    .map(lockup_from_value)
-                    .filter(|l| !l.title.is_empty())
-                    .collect();
-                if !items.is_empty() {
-                    shelves.push(ShelfSection {
-                        id: child
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        title: attr_str(child, "name"),
-                        kind: "lockup".into(),
-                        items,
-                        ..Default::default()
-                    });
-                }
+    if shelves.is_empty()
+        && let Some(root) = mr
+    {
+        for child in mapper.related(root, "tabs") {
+            let items: Vec<LockupItem> = mapper
+                .related(child, "contents")
+                .into_iter()
+                .map(lockup_from_value)
+                .filter(|l| !l.title.is_empty())
+                .collect();
+            if !items.is_empty() {
+                shelves.push(ShelfSection {
+                    id: child
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned(),
+                    title: attr_str(child, "name"),
+                    kind: "lockup".into(),
+                    items,
+                    ..Default::default()
+                });
             }
         }
     }
@@ -1981,10 +1975,10 @@ pub async fn fetch_charts_page(
         }
 
         for group_key in keys {
-            if let Some(want) = kind_filter {
-                if group_key != want {
-                    continue;
-                }
+            if let Some(want) = kind_filter
+                && group_key != want
+            {
+                continue;
             }
             let Some(arr) = results.get(group_key).and_then(Value::as_array) else {
                 continue;

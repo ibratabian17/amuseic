@@ -8,8 +8,7 @@ pub const DEFAULT_PLAY_ACTIVITY_URL: &str =
     "https://universal-activity-service.itunes.apple.com/play";
 const APPLE_MUSIC_WEB_BUILD_VERSION: &str =
     "AppleMusic/1.0 macOS/10.15.7 model/MacIntel build/2646.4.0-external";
-const APPLE_MUSIC_WEB_USER_AGENT: &str =
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+const APPLE_MUSIC_WEB_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
@@ -258,9 +257,7 @@ fn build_ids(
         || trimmed.starts_with("st.")
         || trimmed.starts_with("ra.");
     if is_radio {
-        let stripped = trimmed
-            .trim_start_matches("st.")
-            .trim_start_matches("ra.");
+        let stripped = trimmed.trim_start_matches("st.").trim_start_matches("ra.");
         if let Ok(num) = stripped.parse::<i64>() {
             ids.insert("radio-adam-id".into(), Value::Number(num.into()));
         } else {
@@ -308,14 +305,14 @@ fn local_utc_offset_seconds() -> i64 {
     *OFFSET.get_or_init(|| {
         #[cfg(unix)]
         {
-            if let Ok(out) = std::process::Command::new("date").arg("+%z").output() {
-                if let Ok(raw) = std::str::from_utf8(&out.stdout) {
-                    let t = raw.trim();
-                    if t.len() == 5 {
-                        let sign: i64 = if t.starts_with('-') { -1 } else { 1 };
-                        if let (Ok(h), Ok(m)) = (t[1..3].parse::<i64>(), t[3..5].parse::<i64>()) {
-                            return sign * (h * 3600 + m * 60);
-                        }
+            if let Ok(out) = std::process::Command::new("date").arg("+%z").output()
+                && let Ok(raw) = std::str::from_utf8(&out.stdout)
+            {
+                let t = raw.trim();
+                if t.len() == 5 {
+                    let sign: i64 = if t.starts_with('-') { -1 } else { 1 };
+                    if let (Ok(h), Ok(m)) = (t[1..3].parse::<i64>(), t[3..5].parse::<i64>()) {
+                        return sign * (h * 3600 + m * 60);
                     }
                 }
             }
@@ -325,7 +322,6 @@ fn local_utc_offset_seconds() -> i64 {
 }
 
 impl PlayActivityRecord {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         event_type: PlayActivityEventType,
         item_id: &str,
@@ -419,10 +415,10 @@ impl PlayActivityRecord {
     }
 
     pub fn with_catalog_id(mut self, catalog_id: Option<&str>) -> Self {
-        if let Some(cid) = catalog_id.map(str::trim).filter(|s| !s.is_empty()) {
-            if let Some(map) = self.ids.as_object_mut() {
-                map.insert("subscription-adam-id".into(), Value::String(cid.to_owned()));
-            }
+        if let Some(cid) = catalog_id.map(str::trim).filter(|s| !s.is_empty())
+            && let Some(map) = self.ids.as_object_mut()
+        {
+            map.insert("subscription-adam-id".into(), Value::String(cid.to_owned()));
         }
         self
     }
@@ -464,7 +460,6 @@ impl PlayActivityRecord {
         self
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn new_lyric_display(
         song_id: &str,
         item_type: &str,

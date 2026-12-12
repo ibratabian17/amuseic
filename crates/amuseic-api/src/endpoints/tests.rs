@@ -1005,9 +1005,8 @@ async fn fetch_library_songs_requests_full_pages_when_cursor_omits_limit() {
                     "resources": { "library-songs": resources }
                 });
                 if end < TOTAL {
-                    body["next"] = serde_json::json!(format!(
-                        "/v1/me/library/songs?l=en-us&offset={end}"
-                    ));
+                    body["next"] =
+                        serde_json::json!(format!("/v1/me/library/songs?l=en-us&offset={end}"));
                 }
                 let body_bytes = serde_json::to_vec(&body).unwrap();
                 let resp = format!(
@@ -1075,7 +1074,11 @@ async fn fetch_library_artists_fetches_every_page_with_the_original_query() {
                     .and_then(|s| s.split(['&', ' ']).next())
                     .and_then(|s| s.parse::<usize>().ok())
                     .unwrap_or(0);
-                let limit = if first.contains("limit=100") { 100 } else { DEFAULT_PAGE };
+                let limit = if first.contains("limit=100") {
+                    100
+                } else {
+                    DEFAULT_PAGE
+                };
                 let end = (offset + limit).min(TOTAL);
                 let mut data = Vec::new();
                 let mut resources = serde_json::Map::new();
@@ -1097,9 +1100,8 @@ async fn fetch_library_artists_fetches_every_page_with_the_original_query() {
                     "meta": { "total": TOTAL }
                 });
                 if end < TOTAL {
-                    body["next"] = serde_json::json!(format!(
-                        "/v1/me/library/artists?l=en-us&offset={end}"
-                    ));
+                    body["next"] =
+                        serde_json::json!(format!("/v1/me/library/artists?l=en-us&offset={end}"));
                 }
                 let body_bytes = serde_json::to_vec(&body).unwrap();
                 let resp = format!(
@@ -1123,7 +1125,10 @@ async fn fetch_library_artists_fetches_every_page_with_the_original_query() {
     .unwrap();
 
     assert_eq!(page.shelves[0].items.len(), TOTAL);
-    assert_eq!(page.shelves[0].items[TOTAL - 1].title, format!("Artist {}", TOTAL - 1));
+    assert_eq!(
+        page.shelves[0].items[TOTAL - 1].title,
+        format!("Artist {}", TOTAL - 1)
+    );
     for req in requests.lock().unwrap().iter() {
         for kept in ["limit=100", "include=catalog", "sort=name"] {
             assert!(req.contains(kept), "page request dropped {kept}: {req}");
@@ -1959,7 +1964,9 @@ async fn library_song_snapshot_reloads_after_token_and_mutation() {
 
     fetch_library_songs(&client, "en-us", None).await.unwrap();
     assert_eq!(songs_gets.load(Ordering::SeqCst), 2);
-    fetch_library_search(&client, "en-us", "alpha").await.unwrap();
+    fetch_library_search(&client, "en-us", "alpha")
+        .await
+        .unwrap();
     assert_eq!(
         songs_gets.load(Ordering::SeqCst),
         2,
@@ -1967,7 +1974,9 @@ async fn library_song_snapshot_reloads_after_token_and_mutation() {
     );
 
     client.set_user_token(Some("user-b".into())).await;
-    fetch_library_search(&client, "en-us", "alpha").await.unwrap();
+    fetch_library_search(&client, "en-us", "alpha")
+        .await
+        .unwrap();
     assert_eq!(
         songs_gets.load(Ordering::SeqCst),
         4,
@@ -1982,7 +1991,9 @@ async fn library_song_snapshot_reloads_after_token_and_mutation() {
         )
         .await
         .unwrap();
-    fetch_library_search(&client, "en-us", "alpha").await.unwrap();
+    fetch_library_search(&client, "en-us", "alpha")
+        .await
+        .unwrap();
     assert_eq!(
         songs_gets.load(Ordering::SeqCst),
         6,
@@ -2083,19 +2094,23 @@ async fn library_song_snapshot_skips_no_store_pages() {
     fetch_library_songs(&client, "en-us", None).await.unwrap();
     assert_eq!(songs_gets.load(Ordering::SeqCst), 2);
 
-    fetch_library_search(&client, "en-us", "alpha").await.unwrap();
+    fetch_library_search(&client, "en-us", "alpha")
+        .await
+        .unwrap();
     assert_eq!(
         songs_gets.load(Ordering::SeqCst),
         4,
         "no-store pages must not populate a reusable snapshot"
     );
-    fetch_library_search(&client, "en-us", "beta").await.unwrap();
+    fetch_library_search(&client, "en-us", "beta")
+        .await
+        .unwrap();
     assert_eq!(songs_gets.load(Ordering::SeqCst), 6);
 }
 
 #[tokio::test]
 async fn fetch_library_search_rejects_pending_old_account_and_reloads_new_account() {
-    use tokio::sync::{oneshot, Mutex};
+    use tokio::sync::{Mutex, oneshot};
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -2251,8 +2266,7 @@ async fn fetch_song_credits_requests_credits_and_hydrates_relationship() {
         "expected music-videos in include=: {line}"
     );
     assert!(
-        page.editorial_notes.contains("Max Martin")
-            && page.editorial_notes.contains("Producer"),
+        page.editorial_notes.contains("Max Martin") && page.editorial_notes.contains("Producer"),
         "expected hydrated credits in editorial_notes, got {:?}",
         page.editorial_notes
     );
@@ -2880,10 +2894,7 @@ async fn library_songs_page_retries_transient_500() {
     );
 }
 
-async fn spawn_songs_total_mock(
-    track_count: usize,
-    reported_total: u64,
-) -> std::net::SocketAddr {
+async fn spawn_songs_total_mock(track_count: usize, reported_total: u64) -> std::net::SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {

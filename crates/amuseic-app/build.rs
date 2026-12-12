@@ -34,10 +34,10 @@ fn host_tool_name(tool: &str) -> String {
 }
 
 fn find_qt_tool(tool: &str, env_override: &str) -> PathBuf {
-    if let Ok(p) = std::env::var(env_override) {
-        if !p.trim().is_empty() {
-            return PathBuf::from(p);
-        }
+    if let Ok(p) = std::env::var(env_override)
+        && !p.trim().is_empty()
+    {
+        return PathBuf::from(p);
     }
     let tool_exe = host_tool_name(tool);
     for key in ["QT_HOST_BINS", "QT_HOST_LIBEXECS"] {
@@ -147,7 +147,10 @@ fn bake_shader(qsb: &Path, src: &Path, dst: &Path) {
 }
 
 fn is_newer_or_equal(dst: &Path, src: &Path) -> bool {
-    match (dst.metadata().and_then(|m| m.modified()), src.metadata().and_then(|m| m.modified())) {
+    match (
+        dst.metadata().and_then(|m| m.modified()),
+        src.metadata().and_then(|m| m.modified()),
+    ) {
         (Ok(d), Ok(s)) => d >= s,
         _ => false,
     }
@@ -204,7 +207,10 @@ fn main() {
                 svg = svg.replacen("<svg ", "<svg fill=\"#ffffff\" ", 1);
             }
             let dest = processed_icons_dir.join(name.as_ref());
-            if std::fs::read_to_string(&dest).map(|existing| existing != svg).unwrap_or(true) {
+            if std::fs::read_to_string(&dest)
+                .map(|existing| existing != svg)
+                .unwrap_or(true)
+            {
                 std::fs::write(&dest, svg).expect("write processed svg");
             }
             qrc.push_str(&format!(

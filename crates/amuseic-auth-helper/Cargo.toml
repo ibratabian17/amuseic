@@ -11,3 +11,6 @@ serde_json.workspace = true
 tao.workspace = true
 url.workspace = true
 wry.workspace = true
+
+[lints]
+workspace = true

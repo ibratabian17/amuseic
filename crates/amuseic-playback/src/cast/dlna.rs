@@ -113,7 +113,12 @@ impl DlnaSession {
         Ok(session)
     }
 
-    pub async fn load_media(&self, stream_url: &str, protocol_info: &str, meta: &CastTrackMetadata) -> Result<(), String> {
+    pub async fn load_media(
+        &self,
+        stream_url: &str,
+        protocol_info: &str,
+        meta: &CastTrackMetadata,
+    ) -> Result<(), String> {
         let didl = build_didl_lite(stream_url, protocol_info, meta);
         let body = format!(
             "<InstanceID>0</InstanceID>\

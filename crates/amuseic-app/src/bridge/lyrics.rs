@@ -228,10 +228,7 @@ fn apply_parsed_lyrics(
     apply_prepared_lyrics(qobj, prep);
 }
 
-fn apply_prepared_lyrics(
-    mut qobj: Pin<&mut qobject::LyricsBridge>,
-    prep: PreparedLyricsPayload,
-) {
+fn apply_prepared_lyrics(mut qobj: Pin<&mut qobject::LyricsBridge>, prep: PreparedLyricsPayload) {
     let song_id = prep.song_id;
     let provider = prep.provider;
     let parsed = prep.parsed;
@@ -549,14 +546,13 @@ impl qobject::LyricsBridge {
                             )
                             .await
                         {
-                            if ext_parsed.songwriters.is_empty() {
-                                if let Ok(writers) =
+                            if ext_parsed.songwriters.is_empty()
+                                && let Ok(writers) =
                                     endpoints::fetch_song_songwriters(&client, &sf, &lang, &sid)
                                         .await
                                 {
                                     ext_parsed.songwriters = writers;
                                 }
-                            }
                             LyricsOutcome::Found {
                                 song_id: sid.clone(),
                                 provider: prov,
@@ -615,8 +611,8 @@ impl qobject::LyricsBridge {
                                                 &mut ext_parsed,
                                                 &apple_parsed.songwriters,
                                             );
-                                            if ext_parsed.songwriters.is_empty() {
-                                                if let Ok(writers) =
+                                            if ext_parsed.songwriters.is_empty()
+                                                && let Ok(writers) =
                                                     endpoints::fetch_song_songwriters(
                                                         &client, &sf, &lang, &sid,
                                                     )
@@ -624,7 +620,6 @@ impl qobject::LyricsBridge {
                                                 {
                                                     ext_parsed.songwriters = writers;
                                                 }
-                                            }
                                             LyricsOutcome::Found {
                                                 song_id: payload.song_id,
                                                 provider: prov,
@@ -688,15 +683,14 @@ impl qobject::LyricsBridge {
                                     None
                                 };
                                 if let Some((prov, mut ext_parsed)) = fetched_ext {
-                                    if ext_parsed.songwriters.is_empty() {
-                                        if let Ok(writers) = endpoints::fetch_song_songwriters(
+                                    if ext_parsed.songwriters.is_empty()
+                                        && let Ok(writers) = endpoints::fetch_song_songwriters(
                                             &client, &sf, &lang, &sid,
                                         )
                                         .await
                                         {
                                             ext_parsed.songwriters = writers;
                                         }
-                                    }
                                     ext_outcome = Some(LyricsOutcome::Found {
                                         song_id: sid.clone(),
                                         provider: prov,
@@ -723,8 +717,8 @@ impl qobject::LyricsBridge {
                         parsed,
                     } => {
                         let offline_mgr = Arc::clone(shared_controller().offline_storage());
-                        if offline_mgr.is_track_downloaded(&sid, &song_id) {
-                            if let Ok(parsed_json) = serde_json::to_string(&parsed) {
+                        if offline_mgr.is_track_downloaded(&sid, &song_id)
+                            && let Ok(parsed_json) = serde_json::to_string(&parsed) {
                                 let tid_c = sid.clone();
                                 let cid_c = song_id.clone();
                                 let prov_c = provider.clone();
@@ -738,7 +732,6 @@ impl qobject::LyricsBridge {
                                     );
                                 });
                             }
-                        }
                         LyricsOutcome::Found {
                             song_id,
                             provider,
@@ -890,12 +883,14 @@ impl qobject::LyricsBridge {
         let cfg = crate::external_lyrics::LyricsConfig::from_json(&config_json.to_string());
         let custom_url = cfg.custom_kpoe_url.clone();
         self.as_mut().rust_mut().lyrics_config = cfg;
-        self.as_mut().set_custom_kpoe_url(QString::from(&custom_url));
+        self.as_mut()
+            .set_custom_kpoe_url(QString::from(&custom_url));
     }
 
     pub fn clear_lyrics_cache(self: Pin<&mut Self>) {
         shared_runtime().spawn(async {
-            let _ = tokio::task::spawn_blocking(crate::external_lyrics::clear_all_lyrics_caches).await;
+            let _ =
+                tokio::task::spawn_blocking(crate::external_lyrics::clear_all_lyrics_caches).await;
         });
     }
 
@@ -1168,36 +1163,37 @@ impl qobject::LyricsBridge {
         rust.drawer_open = open;
         if open && !was_open {
             let rust_ref = &mut *rust;
-            if let Some(parsed) = rust_ref.engine.as_ref().map(|e| e.parsed()) {
-                if !parsed.lines.is_empty() && !sid.is_empty() {
-                    let ev = rust_ref
-                        .tracker
-                        .start(&sid, parsed, show_tr, show_tl, now_epoch_ms());
-                    spawn_lyric_telemetry(
-                        ev.lyric_id,
-                        ev.language,
-                        ev.display_type,
-                        ev.display_translation,
-                        ev.display_transliteration,
-                        ev.duration_ms,
-                    );
-                }
-            }
-        } else if !open && was_open {
-            if let Some(stop_ev) = rust.tracker.stop(now_epoch_ms()) {
+            if let Some(parsed) = rust_ref.engine.as_ref().map(|e| e.parsed())
+                && !parsed.lines.is_empty()
+                && !sid.is_empty()
+            {
+                let ev = rust_ref
+                    .tracker
+                    .start(&sid, parsed, show_tr, show_tl, now_epoch_ms());
                 spawn_lyric_telemetry(
-                    stop_ev.lyric_id,
-                    stop_ev.language,
-                    stop_ev.display_type,
-                    stop_ev.display_translation,
-                    stop_ev.display_transliteration,
-                    stop_ev.duration_ms,
+                    ev.lyric_id,
+                    ev.language,
+                    ev.display_type,
+                    ev.display_translation,
+                    ev.display_transliteration,
+                    ev.duration_ms,
                 );
             }
+        } else if !open
+            && was_open
+            && let Some(stop_ev) = rust.tracker.stop(now_epoch_ms())
+        {
+            spawn_lyric_telemetry(
+                stop_ev.lyric_id,
+                stop_ev.language,
+                stop_ev.display_type,
+                stop_ev.display_translation,
+                stop_ev.display_transliteration,
+                stop_ev.duration_ms,
+            );
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn fetch_snippet(
         mut self: Pin<&mut Self>,
         song_id: &QString,
@@ -1295,4 +1291,3 @@ impl qobject::LyricsBridge {
         }
     }
 }
-

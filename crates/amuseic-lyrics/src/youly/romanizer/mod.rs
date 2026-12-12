@@ -50,24 +50,24 @@ pub fn romanize_text(input: &str) -> String {
 
         if let Some(hira) = japanese::to_hiragana(c) {
             if hira == 'っ' {
-                if let Some(&next_c) = chars.get(i + 1) {
-                    if let Some(next_hira) = japanese::to_hiragana(next_c) {
-                        let next_rom = japanese::kana_digraph_or_single(
-                            next_hira,
-                            chars.get(i + 2).and_then(|&x| japanese::to_hiragana(x)),
-                        )
-                        .0;
-                        if let Some(first_ch) = next_rom.chars().next() {
-                            if first_ch.is_ascii_alphabetic() {
-                                if next_rom.starts_with("ch") {
-                                    out.push('t');
-                                } else {
-                                    out.push(first_ch);
-                                }
-                                i += 1;
-                                continue;
-                            }
+                if let Some(&next_c) = chars.get(i + 1)
+                    && let Some(next_hira) = japanese::to_hiragana(next_c)
+                {
+                    let next_rom = japanese::kana_digraph_or_single(
+                        next_hira,
+                        chars.get(i + 2).and_then(|&x| japanese::to_hiragana(x)),
+                    )
+                    .0;
+                    if let Some(first_ch) = next_rom.chars().next()
+                        && first_ch.is_ascii_alphabetic()
+                    {
+                        if next_rom.starts_with("ch") {
+                            out.push('t');
+                        } else {
+                            out.push(first_ch);
                         }
+                        i += 1;
+                        continue;
                     }
                 }
                 out.push(c);
@@ -195,22 +195,21 @@ fn romanize_line(line: &mut LyricLine) -> bool {
             }
         }
     }
-    if let Some(ref mut bg) = line.bg {
-        if bg.transliteration.is_empty()
-            && bg.transliteration_text.is_none()
-            && needs_romanization(&bg.content)
-        {
-            if !bg.words.is_empty() {
-                let (rw, rt) = romanize_words(&bg.words);
-                bg.transliteration = rw;
-                bg.transliteration_text = rt;
+    if let Some(ref mut bg) = line.bg
+        && bg.transliteration.is_empty()
+        && bg.transliteration_text.is_none()
+        && needs_romanization(&bg.content)
+    {
+        if !bg.words.is_empty() {
+            let (rw, rt) = romanize_words(&bg.words);
+            bg.transliteration = rw;
+            bg.transliteration_text = rt;
+            any = true;
+        } else {
+            let rom = romanize_text(&bg.content);
+            if !rom.trim().is_empty() && rom != bg.content {
+                bg.transliteration_text = Some(rom.trim().to_owned());
                 any = true;
-            } else {
-                let rom = romanize_text(&bg.content);
-                if !rom.trim().is_empty() && rom != bg.content {
-                    bg.transliteration_text = Some(rom.trim().to_owned());
-                    any = true;
-                }
             }
         }
     }

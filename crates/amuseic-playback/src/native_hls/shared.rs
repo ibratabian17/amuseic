@@ -155,7 +155,10 @@ impl SharedAudio {
 
     pub(super) fn clear_samples(&self) {
         self.ring_epoch.fetch_add(1, Ordering::SeqCst);
-        let new_sing_epoch = self.sing_epoch.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let new_sing_epoch = self
+            .sing_epoch
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1);
         self.active_ring().clear();
         self.ring_frames.store(0, Ordering::Release);
         if let Ok(mut pipe) = self.sing_pipe.lock() {
@@ -177,16 +180,26 @@ impl SharedAudio {
         self.next_crossfade_start_ms.store(0, Ordering::SeqCst);
         self.next_crossfade_curve.store(0, Ordering::SeqCst);
         self.active_crossfade_curve.store(0, Ordering::SeqCst);
-        self.next_cf_out_exp.store(1.0f32.to_bits(), Ordering::SeqCst);
-        self.next_cf_in_exp.store(1.0f32.to_bits(), Ordering::SeqCst);
-        self.next_cf_in_fade_ratio.store(1.0f32.to_bits(), Ordering::SeqCst);
-        self.next_cf_bass_swap.store(0.75f32.to_bits(), Ordering::SeqCst);
-        self.next_cf_rel_gain.store(1.0f32.to_bits(), Ordering::SeqCst);
-        self.active_cf_out_exp.store(1.0f32.to_bits(), Ordering::SeqCst);
-        self.active_cf_in_exp.store(1.0f32.to_bits(), Ordering::SeqCst);
-        self.active_cf_in_fade_ratio.store(1.0f32.to_bits(), Ordering::SeqCst);
-        self.active_cf_bass_swap.store(0.75f32.to_bits(), Ordering::SeqCst);
-        self.active_cf_rel_gain.store(1.0f32.to_bits(), Ordering::SeqCst);
+        self.next_cf_out_exp
+            .store(1.0f32.to_bits(), Ordering::SeqCst);
+        self.next_cf_in_exp
+            .store(1.0f32.to_bits(), Ordering::SeqCst);
+        self.next_cf_in_fade_ratio
+            .store(1.0f32.to_bits(), Ordering::SeqCst);
+        self.next_cf_bass_swap
+            .store(0.75f32.to_bits(), Ordering::SeqCst);
+        self.next_cf_rel_gain
+            .store(1.0f32.to_bits(), Ordering::SeqCst);
+        self.active_cf_out_exp
+            .store(1.0f32.to_bits(), Ordering::SeqCst);
+        self.active_cf_in_exp
+            .store(1.0f32.to_bits(), Ordering::SeqCst);
+        self.active_cf_in_fade_ratio
+            .store(1.0f32.to_bits(), Ordering::SeqCst);
+        self.active_cf_bass_swap
+            .store(0.75f32.to_bits(), Ordering::SeqCst);
+        self.active_cf_rel_gain
+            .store(1.0f32.to_bits(), Ordering::SeqCst);
         self.next_allow_tail_overlap.store(false, Ordering::SeqCst);
         self.next_elapsed_frames.store(0, Ordering::SeqCst);
         self.next_trimmed_frames.store(0, Ordering::SeqCst);
@@ -214,10 +227,10 @@ impl SharedAudio {
     pub(super) fn signal_decode_eof(&self) {
         if self.sing.is_enabled() {
             let cur_epoch = self.sing_epoch.load(Ordering::SeqCst);
-            if let Ok(mut pipe) = self.sing_pipe.lock() {
-                if pipe.epoch == cur_epoch {
-                    pipe.eof = true;
-                }
+            if let Ok(mut pipe) = self.sing_pipe.lock()
+                && pipe.epoch == cur_epoch
+            {
+                pipe.eof = true;
             }
             self.sing_pipe_cv.notify_all();
         } else {
@@ -323,15 +336,18 @@ impl SharedAudio {
         }
     }
 
-    pub(super) fn wait_for_decoder_space(&self, out_rate: u32, gen_id: u64, local_seek_seq: u64) -> bool {
+    pub(super) fn wait_for_decoder_space(
+        &self,
+        out_rate: u32,
+        gen_id: u64,
+        local_seek_seq: u64,
+    ) -> bool {
         if self.sing.is_enabled() {
             let Ok(mut pipe) = self.sing_pipe.lock() else {
                 return false;
             };
             while pipe.pcm_44100.len() >= SING_MAX_QUEUE_SAMPLES && self.sing.is_enabled() {
-                if !self.is_primary_gen_active(gen_id)
-                    || self.shutdown.load(Ordering::Relaxed)
-                {
+                if !self.is_primary_gen_active(gen_id) || self.shutdown.load(Ordering::Relaxed) {
                     return false;
                 }
                 if self.seek_seq.load(Ordering::SeqCst) != local_seek_seq {
@@ -351,9 +367,7 @@ impl SharedAudio {
         while self.active_ring().len() >= self.max_buffer_frames(out_rate)
             && !self.sing.is_enabled()
         {
-            if !self.is_primary_gen_active(gen_id)
-                || self.shutdown.load(Ordering::Relaxed)
-            {
+            if !self.is_primary_gen_active(gen_id) || self.shutdown.load(Ordering::Relaxed) {
                 return false;
             }
             if self.seek_seq.load(Ordering::SeqCst) != local_seek_seq {
@@ -377,4 +391,3 @@ impl SharedAudio {
         anchor.saturating_add((frames.saturating_mul(1000)) / rate)
     }
 }
-

@@ -225,8 +225,6 @@ pub fn build_streaming_wav_header(sample_rate: u32) -> [u8; 44] {
     hdr
 }
 
-/// Detects the best non-loopback local IPv4 address reachable from the LAN.
-
 /// Live WebM/Matroska video+audio stream buffer fed by the Qt `CastTvEncoder`
 /// when "Cast lyrics & visuals to TV" is enabled.
 pub struct CastVideoTap {
@@ -276,7 +274,11 @@ impl CastVideoTap {
         if !self.header_ready.load(Ordering::Acquire) {
             return None;
         }
-        self.header.lock().ok().map(|h| h.clone()).filter(|h| !h.is_empty())
+        self.header
+            .lock()
+            .ok()
+            .map(|h| h.clone())
+            .filter(|h| !h.is_empty())
     }
 
     pub async fn wait_header(&self, timeout: std::time::Duration) -> Option<Vec<u8>> {
@@ -293,7 +295,12 @@ impl CastVideoTap {
             }
             let now = tokio::time::Instant::now();
             if now >= deadline {
-                return self.header.lock().ok().map(|h| h.clone()).filter(|h| !h.is_empty());
+                return self
+                    .header
+                    .lock()
+                    .ok()
+                    .map(|h| h.clone())
+                    .filter(|h| !h.is_empty());
             }
             let _ = tokio::time::timeout(deadline - now, self.header_notify.notified()).await;
         }
@@ -312,10 +319,7 @@ impl CastVideoTap {
                 let prev_len = h.len();
                 h.extend_from_slice(data);
                 let search_from = prev_len.saturating_sub(3);
-                if let Some(rel) = h[search_from..]
-                    .windows(4)
-                    .position(|w| w == *b"moof")
-                {
+                if let Some(rel) = h[search_from..].windows(4).position(|w| w == *b"moof") {
                     let moof_tag_pos = search_from + rel;
                     let box_start = moof_tag_pos.saturating_sub(4);
                     let tail = h.split_off(box_start);
@@ -346,14 +350,13 @@ impl Default for CastVideoTap {
 
 pub fn detect_lan_ipv4() -> Ipv4Addr {
     for probe in ["8.8.8.8:80", "1.1.1.1:80", "192.168.1.1:80", "10.0.0.1:80"] {
-        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
-            if sock.connect(probe).is_ok() {
-                if let Ok(SocketAddr::V4(v4)) = sock.local_addr() {
-                    let ip = *v4.ip();
-                    if !ip.is_loopback() && !ip.is_unspecified() {
-                        return ip;
-                    }
-                }
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0")
+            && sock.connect(probe).is_ok()
+            && let Ok(SocketAddr::V4(v4)) = sock.local_addr()
+        {
+            let ip = *v4.ip();
+            if !ip.is_loopback() && !ip.is_unspecified() {
+                return ip;
             }
         }
     }
@@ -365,28 +368,28 @@ fn parse_byte_range(req: &str, total_len: usize) -> Option<(usize, usize)> {
         return None;
     }
     for line in req.lines() {
-        if let Some((k, v)) = line.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("Range") {
-                let spec = v.trim().strip_prefix("bytes=")?;
-                let first = spec.split(',').next()?.trim();
-                let (s_str, e_str) = first.split_once('-')?;
-                if s_str.is_empty() {
-                    let suffix = e_str.parse::<usize>().ok()?;
-                    let start = total_len.saturating_sub(suffix);
-                    return Some((start, total_len - 1));
-                }
-                let start = s_str.parse::<usize>().ok()?;
-                if start >= total_len {
-                    return None;
-                }
-                let end = if e_str.is_empty() {
-                    total_len - 1
-                } else {
-                    e_str.parse::<usize>().ok()?.min(total_len - 1)
-                };
-                if end >= start {
-                    return Some((start, end));
-                }
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case("Range")
+        {
+            let spec = v.trim().strip_prefix("bytes=")?;
+            let first = spec.split(',').next()?.trim();
+            let (s_str, e_str) = first.split_once('-')?;
+            if s_str.is_empty() {
+                let suffix = e_str.parse::<usize>().ok()?;
+                let start = total_len.saturating_sub(suffix);
+                return Some((start, total_len - 1));
+            }
+            let start = s_str.parse::<usize>().ok()?;
+            if start >= total_len {
+                return None;
+            }
+            let end = if e_str.is_empty() {
+                total_len - 1
+            } else {
+                e_str.parse::<usize>().ok()?.min(total_len - 1)
+            };
+            if end >= start {
+                return Some((start, end));
             }
         }
     }
@@ -436,7 +439,7 @@ fn build_unencrypted_hls_playlist(durations_ms: &[u64], is_live: bool) -> String
         .iter()
         .copied()
         .max()
-        .map(|ms| ((ms + 999) / 1000).max(1))
+        .map(|ms| ms.div_ceil(1000).max(1))
         .unwrap_or(6);
     let mut m3u8 = format!(
         "#EXTM3U\n\
@@ -468,7 +471,10 @@ pub struct CastAudioServer {
 }
 
 impl CastAudioServer {
-    pub async fn start(tap: Arc<CastAudioTap>, video_tap: Arc<CastVideoTap>) -> Result<Self, String> {
+    pub async fn start(
+        tap: Arc<CastAudioTap>,
+        video_tap: Arc<CastVideoTap>,
+    ) -> Result<Self, String> {
         let listener = TcpListener::bind((IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0))
             .await
             .map_err(|e| format!("failed to bind cast audio server: {e}"))?;
@@ -482,7 +488,12 @@ impl CastAudioServer {
         let proxy_source: Arc<RwLock<Option<CastDirectSource>>> = Arc::new(RwLock::new(None));
         let (pcm_tx, _) = broadcast::channel::<Arc<Vec<u8>>>(128);
 
-        Self::spawn_pcm_pump(Arc::clone(&tap), Arc::clone(&video_tap), pcm_tx.clone(), Arc::clone(&stop));
+        Self::spawn_pcm_pump(
+            Arc::clone(&tap),
+            Arc::clone(&video_tap),
+            pcm_tx.clone(),
+            Arc::clone(&stop),
+        );
 
         let srv_stop = Arc::clone(&stop);
         let srv_stop_notify = Arc::clone(&stop_notify);
@@ -555,8 +566,14 @@ impl CastAudioServer {
                                 content_type,
                                 ..
                             } => {
-                                write_bytes_response(&mut stream, &req, method, content_type, &bytes)
-                                    .await;
+                                write_bytes_response(
+                                    &mut stream,
+                                    &req,
+                                    method,
+                                    content_type,
+                                    &bytes,
+                                )
+                                .await;
                             }
                             CastDirectSource::Hls(hls) => {
                                 if sub == "playlist.m3u8" {
@@ -582,18 +599,18 @@ impl CastAudioServer {
                                     .await;
                                 } else if let Some(seg_part) = sub.strip_prefix("seg/") {
                                     let idx_str = seg_part.strip_suffix(".m4s").unwrap_or(seg_part);
-                                    if let Ok(idx) = idx_str.parse::<usize>() {
-                                        if let Some(seg_bytes) = hls.fetch_segment(idx).await {
-                                            write_bytes_response(
-                                                &mut stream,
-                                                &req,
-                                                method,
-                                                "video/mp4",
-                                                &seg_bytes,
-                                            )
-                                            .await;
-                                            return;
-                                        }
+                                    if let Ok(idx) = idx_str.parse::<usize>()
+                                        && let Some(seg_bytes) = hls.fetch_segment(idx).await
+                                    {
+                                        write_bytes_response(
+                                            &mut stream,
+                                            &req,
+                                            method,
+                                            "video/mp4",
+                                            &seg_bytes,
+                                        )
+                                        .await;
+                                        return;
                                     }
                                     let _ = stream
                                         .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -667,14 +684,9 @@ impl CastAudioServer {
                         if stream.write_all(&hdr).await.is_err() {
                             return;
                         }
-                        while !client_stop.load(Ordering::Relaxed)
-                            && client_video_tap.is_active()
-                        {
-                            match tokio::time::timeout(
-                                std::time::Duration::from_secs(4),
-                                rx.recv(),
-                            )
-                            .await
+                        while !client_stop.load(Ordering::Relaxed) && client_video_tap.is_active() {
+                            match tokio::time::timeout(std::time::Duration::from_secs(4), rx.recv())
+                                .await
                             {
                                 Ok(Ok(chunk)) => {
                                     if stream.write_all(&chunk).await.is_err() {
@@ -717,11 +729,8 @@ impl CastAudioServer {
                         client_tap.add_live_bytes_sent(preroll.len() as u64);
                         let mut rx = client_tx.subscribe();
                         while !client_stop.load(Ordering::Relaxed) {
-                            match tokio::time::timeout(
-                                std::time::Duration::from_secs(2),
-                                rx.recv(),
-                            )
-                            .await
+                            match tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+                                .await
                             {
                                 Ok(Ok(chunk)) => {
                                     if stream.write_all(&chunk).await.is_err() {
@@ -797,7 +806,7 @@ impl CastAudioServer {
                         let _ = tx.send(Arc::new(chunk));
                     }
                     empty_ticks = empty_ticks.saturating_add(1);
-                    if empty_ticks >= 20 && (empty_ticks % 4 == 0) {
+                    if empty_ticks >= 20 && empty_ticks.is_multiple_of(4) {
                         let sr = tap.sample_rate() as usize;
                         let silence_bytes = ((sr * 60) / 1000).max(512) * 4;
                         let _ = tx.send(Arc::new(vec![0u8; silence_bytes]));
@@ -832,71 +841,69 @@ impl CastAudioServer {
             };
         }
 
-        if !force_live_tap {
-            if let Some(src) = self.proxy_source.read().await.clone() {
-                match src {
-                    CastDirectSource::DirectUrl {
+        if !force_live_tap && let Some(src) = self.proxy_source.read().await.clone() {
+            match src {
+                CastDirectSource::DirectUrl {
+                    url,
+                    content_type,
+                    is_live,
+                } => {
+                    let proto_info = format!(
+                        "http-get:*:{content_type}:DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+                    );
+                    return ResolvedCastMedia {
                         url,
                         content_type,
+                        dlna_protocol_info: proto_info,
                         is_live,
-                    } => {
-                        let proto_info = format!(
-                            "http-get:*:{content_type}:DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+                        uses_live_tap: false,
+                    };
+                }
+                CastDirectSource::Progressive {
+                    content_type, ext, ..
+                } => {
+                    let url = format!(
+                        "http://{}:{}/proxy/{token}/audio.{ext}",
+                        self.lan_ip, self.port
+                    );
+                    let proto_info = format!(
+                        "http-get:*:{content_type}:DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+                    );
+                    return ResolvedCastMedia {
+                        url,
+                        content_type: content_type.to_owned(),
+                        dlna_protocol_info: proto_info,
+                        is_live: false,
+                        uses_live_tap: false,
+                    };
+                }
+                CastDirectSource::Hls(hls) => {
+                    let is_live = hls.is_live();
+                    if matches!(protocol, CastProtocol::Chromecast | CastProtocol::AirPlay) {
+                        let url = format!(
+                            "http://{}:{}/proxy/{token}/playlist.m3u8",
+                            self.lan_ip, self.port
                         );
                         return ResolvedCastMedia {
                             url,
-                            content_type,
-                            dlna_protocol_info: proto_info,
+                            content_type: "application/vnd.apple.mpegurl".to_owned(),
+                            dlna_protocol_info: "http-get:*:application/vnd.apple.mpegurl:*"
+                                .to_owned(),
                             is_live,
                             uses_live_tap: false,
                         };
-                    }
-                    CastDirectSource::Progressive {
-                        content_type, ext, ..
-                    } => {
+                    } else {
                         let url = format!(
-                            "http://{}:{}/proxy/{token}/audio.{ext}",
+                            "http://{}:{}/proxy/{token}/audio.m4a",
                             self.lan_ip, self.port
                         );
-                        let proto_info = format!(
-                            "http-get:*:{content_type}:DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
-                        );
                         return ResolvedCastMedia {
-                            url,
-                            content_type: content_type.to_owned(),
-                            dlna_protocol_info: proto_info,
-                            is_live: false,
-                            uses_live_tap: false,
-                        };
-                    }
-                    CastDirectSource::Hls(hls) => {
-                        let is_live = hls.is_live();
-                        if matches!(protocol, CastProtocol::Chromecast | CastProtocol::AirPlay) {
-                            let url = format!(
-                                "http://{}:{}/proxy/{token}/playlist.m3u8",
-                                self.lan_ip, self.port
-                            );
-                            return ResolvedCastMedia {
-                                url,
-                                content_type: "application/vnd.apple.mpegurl".to_owned(),
-                                dlna_protocol_info: "http-get:*:application/vnd.apple.mpegurl:*"
-                                    .to_owned(),
-                                is_live,
-                                uses_live_tap: false,
-                            };
-                        } else {
-                            let url = format!(
-                                "http://{}:{}/proxy/{token}/audio.m4a",
-                                self.lan_ip, self.port
-                            );
-                            return ResolvedCastMedia {
                                 url,
                                 content_type: "audio/mp4".to_owned(),
                                 dlna_protocol_info: "http-get:*:audio/mp4:DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000".to_owned(),
                                 is_live,
                                 uses_live_tap: false,
                             };
-                        }
                     }
                 }
             }

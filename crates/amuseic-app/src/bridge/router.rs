@@ -71,4 +71,3 @@ impl qobject::RouterBridge {
         self.as_mut().set_can_go_forward(fwd);
     }
 }
-

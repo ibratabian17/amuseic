@@ -3,10 +3,9 @@ use crate::ffi::{
     AAUTH_SESSION_STORE, OwnedBuffer, aauth_client, aauth_client_config, aauth_client_create,
     aauth_client_free, aauth_client_options, aauth_client_session_data,
     aauth_client_set_session_data, aauth_client_state, aauth_client_store_headers,
-    aauth_client_store_login, aauth_client_store_request, aauth_http_request,
-    aauth_store_session, aauth_store_session_free, aauth_store_session_from_plist,
-    aauth_store_session_headers, aauth_store_session_info, aauth_store_session_plist,
-    last_error_message,
+    aauth_client_store_login, aauth_client_store_request, aauth_http_request, aauth_store_session,
+    aauth_store_session_free, aauth_store_session_from_plist, aauth_store_session_headers,
+    aauth_store_session_info, aauth_store_session_plist, last_error_message,
 };
 use crate::state_storage::{read_state, remove_state_files, write_state};
 use crate::store_playback::{StorePlayback, TRACK_SYNC};
@@ -19,8 +18,8 @@ use std::collections::HashMap;
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use thiserror::Error;
 
 pub const FPS_URL: &str = "https://play.itunes.apple.com/WebObjects/MZPlay.woa/music/fps";
@@ -175,9 +174,8 @@ impl AppleMusicStore {
             .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
         let mut state = create_client(initial_state.as_deref())?;
         let mut sess_buf = Default::default();
-        let st = unsafe {
-            aauth_client_session_data(state.client, AAUTH_SESSION_STORE, &mut sess_buf)
-        };
+        let st =
+            unsafe { aauth_client_session_data(state.client, AAUTH_SESSION_STORE, &mut sess_buf) };
         let owned = OwnedBuffer(sess_buf);
         if st != AAUTH_OK || owned.as_slice().is_empty() {
             return Ok(false);
@@ -255,28 +253,17 @@ impl AppleMusicStore {
             .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
         if let Some(state) = guard.take() {
             let _ = unsafe {
-                aauth_client_set_session_data(
-                    state.client,
-                    AAUTH_SESSION_STORE,
-                    b"".as_ptr(),
-                    0,
-                )
+                aauth_client_set_session_data(state.client, AAUTH_SESSION_STORE, b"".as_ptr(), 0)
             };
             let _ = checkpoint_state(state.client, std::ptr::null_mut(), &self.state_path);
-        } else if let Ok(Some(bytes)) = read_state(&self.state_path) {
-            if !bytes.is_empty() {
-                if let Ok(state) = create_client(Some(&bytes)) {
-                    let _ = unsafe {
-                        aauth_client_set_session_data(
-                            state.client,
-                            AAUTH_SESSION_STORE,
-                            b"".as_ptr(),
-                            0,
-                        )
-                    };
-                    let _ = checkpoint_state(state.client, std::ptr::null_mut(), &self.state_path);
-                }
-            }
+        } else if let Ok(Some(bytes)) = read_state(&self.state_path)
+            && !bytes.is_empty()
+            && let Ok(state) = create_client(Some(&bytes))
+        {
+            let _ = unsafe {
+                aauth_client_set_session_data(state.client, AAUTH_SESSION_STORE, b"".as_ptr(), 0)
+            };
+            let _ = checkpoint_state(state.client, std::ptr::null_mut(), &self.state_path);
         }
         Ok(())
     }
@@ -287,32 +274,36 @@ impl AppleMusicStore {
             .lock()
             .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
         let mut server_deauth_ok = false;
-        if let Some(state) = guard.take() {
-            if !state.session.is_null() {
-                if let Ok(guid) = session_guid(state.session) {
-                    let mut doc = plist::Dictionary::new();
-                    doc.insert("guid".into(), plist::Value::String(guid));
-                    let mut body_bytes = Vec::new();
-                    if plist::Value::Dictionary(doc).to_writer_xml(&mut body_bytes).is_ok() {
-                        match store_request_json(
-                            state.client,
-                            state.session,
-                            "deauthorizeMachine",
-                            "POST",
-                            &[
-                                ("Content-Type", "application/x-apple-plist"),
-                                ("Accept", "*/*"),
-                            ],
-                            &body_bytes,
-                        ) {
-                            Ok(_) => {
-                                server_deauth_ok = true;
-                                eprintln!("[amuseic-apple-auth] deauthorizeMachine succeeded");
-                            }
-                            Err(err) => {
-                                eprintln!("[amuseic-apple-auth] deauthorizeMachine skipped/declined: {err}");
-                            }
-                        }
+        if let Some(state) = guard.take()
+            && !state.session.is_null()
+            && let Ok(guid) = session_guid(state.session)
+        {
+            let mut doc = plist::Dictionary::new();
+            doc.insert("guid".into(), plist::Value::String(guid));
+            let mut body_bytes = Vec::new();
+            if plist::Value::Dictionary(doc)
+                .to_writer_xml(&mut body_bytes)
+                .is_ok()
+            {
+                match store_request_json(
+                    state.client,
+                    state.session,
+                    "deauthorizeMachine",
+                    "POST",
+                    &[
+                        ("Content-Type", "application/x-apple-plist"),
+                        ("Accept", "*/*"),
+                    ],
+                    &body_bytes,
+                ) {
+                    Ok(_) => {
+                        server_deauth_ok = true;
+                        eprintln!("[amuseic-apple-auth] deauthorizeMachine succeeded");
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "[amuseic-apple-auth] deauthorizeMachine skipped/declined: {err}"
+                        );
                     }
                 }
             }
@@ -322,7 +313,11 @@ impl AppleMusicStore {
         Ok(server_deauth_ok)
     }
 
-    pub fn get_fairplay_key(&self, track_id: &str, key_uri: &str) -> Result<[u8; 16], AppleStoreError> {
+    pub fn get_fairplay_key(
+        &self,
+        track_id: &str,
+        key_uri: &str,
+    ) -> Result<[u8; 16], AppleStoreError> {
         validate_fairplay_request(track_id, key_uri)?;
         let mut guard = self
             .inner
@@ -444,16 +439,20 @@ impl AppleMusicStore {
 
         let (guid, sbsync) = {
             let pb = ensure_playback_identity(state)?;
-            let packet = pb
-                .packet_b64(TRACK_SYNC)
-                .map_err(AppleStoreError::Store)?;
+            let packet = pb.packet_b64(TRACK_SYNC).map_err(AppleStoreError::Store)?;
             (pb.guid.clone(), packet)
         };
 
         let mut doc = plist::Dictionary::new();
-        doc.insert("salableAdamId".into(), plist::Value::String(track_id.to_owned()));
+        doc.insert(
+            "salableAdamId".into(),
+            plist::Value::String(track_id.to_owned()),
+        );
         doc.insert("price".into(), plist::Value::String("0".into()));
-        doc.insert("pricingParameters".into(), plist::Value::String("SUBS".into()));
+        doc.insert(
+            "pricingParameters".into(),
+            plist::Value::String("SUBS".into()),
+        );
         doc.insert("productType".into(), plist::Value::String("S".into()));
         doc.insert("guid".into(), plist::Value::String(guid));
         doc.insert("sbsync".into(), plist::Value::String(sbsync));
@@ -512,10 +511,10 @@ impl AppleMusicStore {
                 continue;
             }
             for key in ["mp-hls-playlist-url", "hls-playlist-url"] {
-                if let Some(url) = song.get(key).and_then(Value::as_str) {
-                    if url.starts_with("https://") {
-                        return Ok(Some(url.to_owned()));
-                    }
+                if let Some(url) = song.get(key).and_then(Value::as_str)
+                    && url.starts_with("https://")
+                {
+                    return Ok(Some(url.to_owned()));
                 }
             }
         }
@@ -723,23 +722,25 @@ fn session_request_fields(
         .and_then(|v| v.as_string())
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
-    if user_agent.is_none() {
-        if let Ok(url_c) = CString::new("https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback") {
-            let mut hdr_buf = Default::default();
-            let st_h = unsafe { aauth_store_session_headers(session, url_c.as_ptr(), &mut hdr_buf) };
-            let hdr_owned = OwnedBuffer(hdr_buf);
-            if st_h == AAUTH_OK {
-                if let Ok(Value::Object(map)) = serde_json::from_slice(hdr_owned.as_slice()) {
-                    user_agent = map
-                        .get("User-Agent")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map(ToOwned::to_owned);
-                }
-            }
+    if user_agent.is_none()
+        && let Ok(url_c) =
+            CString::new("https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback")
+    {
+        let mut hdr_buf = Default::default();
+        let st_h = unsafe { aauth_store_session_headers(session, url_c.as_ptr(), &mut hdr_buf) };
+        let hdr_owned = OwnedBuffer(hdr_buf);
+        if st_h == AAUTH_OK
+            && let Ok(Value::Object(map)) = serde_json::from_slice(hdr_owned.as_slice())
+        {
+            user_agent = map
+                .get("User-Agent")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
         }
     }
-    let guid = guid.ok_or_else(|| AppleStoreError::Store("saved Store session missing guid".into()))?;
+    let guid =
+        guid.ok_or_else(|| AppleStoreError::Store("saved Store session missing guid".into()))?;
     let user_agent = user_agent
         .ok_or_else(|| AppleStoreError::Store("saved Store session missing user_agent".into()))?;
     Ok((guid, user_agent))
@@ -773,8 +774,9 @@ fn ensure_playback_identity(state: &mut InnerState) -> Result<&StorePlayback, Ap
             .account_id
             .as_deref()
             .ok_or(AppleStoreError::NotSignedIn)?;
-        let pb = StorePlayback::from_device(snap_owned.as_slice(), &guid, account_id, &store_headers)
-            .map_err(AppleStoreError::Store)?;
+        let pb =
+            StorePlayback::from_device(snap_owned.as_slice(), &guid, account_id, &store_headers)
+                .map_err(AppleStoreError::Store)?;
         state.playback = Some(pb);
     }
     Ok(state.playback.as_ref().unwrap())

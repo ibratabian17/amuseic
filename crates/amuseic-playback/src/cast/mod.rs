@@ -386,16 +386,16 @@ impl CastManager {
     }
 
     pub fn push_video_frame(&self, rgba: &[u8], width: u32, height: u32) {
-        if let Ok(guard) = self.active_mirroring.lock() {
-            if let Some(ref mir) = *guard {
-                mir.push_rgba_frame(rgba, width, height);
-                return;
-            }
+        if let Ok(guard) = self.active_mirroring.lock()
+            && let Some(ref mir) = *guard
+        {
+            mir.push_rgba_frame(rgba, width, height);
+            return;
         }
-        if let Ok(guard) = self.tv_pipeline.lock() {
-            if let Some(ref pipe) = *guard {
-                pipe.push_rgba_frame(rgba, width, height);
-            }
+        if let Ok(guard) = self.tv_pipeline.lock()
+            && let Some(ref pipe) = *guard
+        {
+            pipe.push_rgba_frame(rgba, width, height);
         }
     }
 
@@ -426,10 +426,10 @@ impl CastManager {
         if let Ok(mut guard) = self.active_mirroring.lock() {
             *guard = None;
         }
-        if let Ok(mut guard) = self.tv_pipeline.lock() {
-            if let Some(pipe) = guard.take() {
-                pipe.stop();
-            }
+        if let Ok(mut guard) = self.tv_pipeline.lock()
+            && let Some(pipe) = guard.take()
+        {
+            pipe.stop();
         }
     }
 
@@ -477,14 +477,14 @@ impl CastManager {
         }
         if self.live_tap_mode.load(Ordering::Relaxed) {
             let sent_ms = self.tap.live_stream_sent_ms();
-            if let Some(played_ms) = remote_ms {
-                if sent_ms > played_ms {
-                    let sample = (sent_ms - played_ms).clamp(300, 10_000);
-                    let prev = self.measured_live_latency_ms.load(Ordering::Relaxed);
-                    let smoothed = (prev * 3 + sample) / 4;
-                    self.measured_live_latency_ms
-                        .store(smoothed, Ordering::Relaxed);
-                }
+            if let Some(played_ms) = remote_ms
+                && sent_ms > played_ms
+            {
+                let sample = (sent_ms - played_ms).clamp(300, 10_000);
+                let prev = self.measured_live_latency_ms.load(Ordering::Relaxed);
+                let smoothed = (prev * 3 + sample) / 4;
+                self.measured_live_latency_ms
+                    .store(smoothed, Ordering::Relaxed);
             }
             let latency = self.measured_live_latency_ms.load(Ordering::Relaxed);
             return local_pos_ms.saturating_sub(latency);
@@ -891,13 +891,14 @@ impl CastManager {
             *last_key = src_key;
             *last_live = desired_live_tap;
         }
-        if proto == CastProtocol::Chromecast && desired_tv_video != was_tv_video {
-            if let Some(dev) = self.active_device.lock().await.clone() {
-                let _ = self
-                    .connect_device(dev, meta, direct_source, force_live_tap, start_pos_ms)
-                    .await;
-                return;
-            }
+        if proto == CastProtocol::Chromecast
+            && desired_tv_video != was_tv_video
+            && let Some(dev) = self.active_device.lock().await.clone()
+        {
+            let _ = self
+                .connect_device(dev, meta, direct_source, force_live_tap, start_pos_ms)
+                .await;
+            return;
         }
         let desired_tv_video = if proto == CastProtocol::Dlna && desired_tv_video {
             self.start_tv_pipeline()

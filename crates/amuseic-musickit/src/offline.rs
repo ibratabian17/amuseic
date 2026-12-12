@@ -7,8 +7,8 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static TMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -79,7 +79,8 @@ fn sha256_hex_prefix(input: &str, bytes_len: usize) -> String {
 
 fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("create dir {}: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("create dir {}: {e}", parent.display()))?;
     }
     let seq = TMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp_name = format!(
@@ -96,7 +97,11 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("write temp {}: {e}", tmp_path.display()))?;
     if let Err(err) = std::fs::rename(&tmp_path, path) {
         let _ = std::fs::remove_file(&tmp_path);
-        return Err(format!("rename {} -> {}: {err}", tmp_path.display(), path.display()));
+        return Err(format!(
+            "rename {} -> {}: {err}",
+            tmp_path.display(),
+            path.display()
+        ));
     }
     Ok(())
 }
@@ -140,38 +145,37 @@ fn derive_keystore_wrap_key(salt: &[u8]) -> [u8; 32] {
 }
 
 fn load_or_create_master_key(save_dir: &Path, allow_keyring: bool) -> Result<[u8; 32], String> {
-    if allow_keyring && use_os_keyring() {
-        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT) {
-            if let Ok(encoded) = entry.get_password() {
-                if let Ok(decoded) = B64.decode(encoded.trim()) {
-                    if decoded.len() == 32 {
-                        let mut key = [0u8; 32];
-                        key.copy_from_slice(&decoded);
-                        return Ok(key);
-                    }
-                }
-            }
-        }
+    if allow_keyring
+        && use_os_keyring()
+        && let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
+        && let Ok(encoded) = entry.get_password()
+        && let Ok(decoded) = B64.decode(encoded.trim())
+        && decoded.len() == 32
+    {
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&decoded);
+        return Ok(key);
     }
 
     let keyfile_path = save_dir.join(".audio_keystore");
-    if let Ok(bytes) = std::fs::read(&keyfile_path) {
-        if bytes.len() >= 32 + 16 && &bytes[..4] == KEYSTORE_MAGIC {
-            let salt = &bytes[4..20];
-            let mut nonce_bytes = [0u8; 12];
-            nonce_bytes.copy_from_slice(&bytes[20..32]);
-            let wrap_key = derive_keystore_wrap_key(salt);
-            if let Ok(unbound) = UnboundKey::new(&AES_256_GCM, &wrap_key) {
-                let aead = LessSafeKey::new(unbound);
-                let nonce = Nonce::assume_unique_for_key(nonce_bytes);
-                let mut buf = bytes[32..].to_vec();
-                if let Ok(plain) = aead.open_in_place(nonce, Aad::from(KEYSTORE_MAGIC), &mut buf) {
-                    if plain.len() == 32 {
-                        let mut key = [0u8; 32];
-                        key.copy_from_slice(plain);
-                        return Ok(key);
-                    }
-                }
+    if let Ok(bytes) = std::fs::read(&keyfile_path)
+        && bytes.len() >= 32 + 16
+        && &bytes[..4] == KEYSTORE_MAGIC
+    {
+        let salt = &bytes[4..20];
+        let mut nonce_bytes = [0u8; 12];
+        nonce_bytes.copy_from_slice(&bytes[20..32]);
+        let wrap_key = derive_keystore_wrap_key(salt);
+        if let Ok(unbound) = UnboundKey::new(&AES_256_GCM, &wrap_key) {
+            let aead = LessSafeKey::new(unbound);
+            let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+            let mut buf = bytes[32..].to_vec();
+            if let Ok(plain) = aead.open_in_place(nonce, Aad::from(KEYSTORE_MAGIC), &mut buf)
+                && plain.len() == 32
+            {
+                let mut key = [0u8; 32];
+                key.copy_from_slice(plain);
+                return Ok(key);
             }
         }
     }
@@ -181,12 +185,12 @@ fn load_or_create_master_key(save_dir: &Path, allow_keyring: bool) -> Result<[u8
     rng.fill(&mut master)
         .map_err(|_| "failed to generate random master encryption key".to_owned())?;
 
-    if allow_keyring && use_os_keyring() {
-        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT) {
-            if entry.set_password(&B64.encode(master)).is_ok() {
-                return Ok(master);
-            }
-        }
+    if allow_keyring
+        && use_os_keyring()
+        && let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
+        && entry.set_password(&B64.encode(master)).is_ok()
+    {
+        return Ok(master);
     }
 
     let mut salt = [0u8; 16];
@@ -457,12 +461,13 @@ impl OfflineStorageManager {
         let _ = std::fs::create_dir_all(&cache_dir);
         let _ = std::fs::create_dir_all(&offline_dir);
 
-        let master_key = load_or_create_master_key(&save_dir, allow_keyring).unwrap_or_else(|err| {
-            tracing::warn!("falling back to ephemeral audio storage key: {err}");
-            let mut fallback = [0u8; 32];
-            let _ = SystemRandom::new().fill(&mut fallback);
-            fallback
-        });
+        let master_key =
+            load_or_create_master_key(&save_dir, allow_keyring).unwrap_or_else(|err| {
+                tracing::warn!("falling back to ephemeral audio storage key: {err}");
+                let mut fallback = [0u8; 32];
+                let _ = SystemRandom::new().fill(&mut fallback);
+                fallback
+            });
 
         let temp_index: TempCacheIndex = std::fs::read_to_string(cache_dir.join("index.json"))
             .ok()
@@ -517,7 +522,10 @@ impl OfflineStorageManager {
     }
 
     pub fn is_cache_enabled(&self) -> bool {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).cache_enabled
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cache_enabled
     }
 
     pub fn record_online_checkin(&self) {
@@ -711,9 +719,7 @@ impl OfflineStorageManager {
         let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
         g.offline_index.last_online_verified_at = now;
         g.offline_index.lease_days = OFFLINE_LEASE_DAYS;
-        g.offline_index
-            .tracks
-            .insert(canonical_id, record.clone());
+        g.offline_index.tracks.insert(canonical_id, record.clone());
         g.last_purged_count = 0;
         self.save_offline_index_locked(&g.offline_index)?;
         Ok(record)
@@ -741,12 +747,8 @@ impl OfflineStorageManager {
         };
 
         let key = temp_cache_key(&canonical_id, audio_quality);
-        let encrypted = encrypt_audio_payload(
-            &self.master_key,
-            PURPOSE_TEMP_CACHE,
-            &key,
-            plaintext_audio,
-        )?;
+        let encrypted =
+            encrypt_audio_payload(&self.master_key, PURPOSE_TEMP_CACHE, &key, plaintext_audio)?;
         if (encrypted.len() as u64) > max_bytes {
             return Ok(());
         }
@@ -852,12 +854,8 @@ impl OfflineStorageManager {
         if let Some((cache_key, file_name, format)) = cache_match {
             let path = self.cache_dir.join(&file_name);
             if let Ok(blob) = std::fs::read(&path) {
-                match decrypt_audio_payload(
-                    &self.master_key,
-                    PURPOSE_TEMP_CACHE,
-                    &cache_key,
-                    &blob,
-                ) {
+                match decrypt_audio_payload(&self.master_key, PURPOSE_TEMP_CACHE, &cache_key, &blob)
+                {
                     Ok(bytes) if !bytes.is_empty() => {
                         return Some(CachedAudioHit {
                             bytes,
@@ -1046,7 +1044,7 @@ impl OfflineStorageManager {
         let _ = self.enforce_offline_lease();
         let g = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut records: Vec<&OfflineTrackRecord> = g.offline_index.tracks.values().collect();
-        records.sort_by(|a, b| b.downloaded_at.cmp(&a.downloaded_at));
+        records.sort_by_key(|r| std::cmp::Reverse(r.downloaded_at));
         records.into_iter().map(|r| r.track.clone()).collect()
     }
 
@@ -1059,22 +1057,21 @@ impl OfflineStorageManager {
         let lease_secs = lease_days.saturating_mul(24 * 60 * 60);
         let last_verified = g.offline_index.last_online_verified_at;
 
-        let (days_remaining, lease_expired) = if g.offline_index.tracks.is_empty() {
-            (lease_days as i64, false)
-        } else if last_verified == 0 {
-            (lease_days as i64, false)
-        } else if now.saturating_add(CLOCK_ROLLBACK_GRACE_SECS) < last_verified {
-            (0, true)
-        } else {
-            let elapsed = now.saturating_sub(last_verified);
-            if elapsed >= lease_secs {
+        let (days_remaining, lease_expired) =
+            if g.offline_index.tracks.is_empty() || last_verified == 0 {
+                (lease_days as i64, false)
+            } else if now.saturating_add(CLOCK_ROLLBACK_GRACE_SECS) < last_verified {
                 (0, true)
             } else {
-                let rem_secs = lease_secs.saturating_sub(elapsed);
-                let rem_days = (rem_secs + 86_399) / 86_400;
-                (rem_days as i64, false)
-            }
-        };
+                let elapsed = now.saturating_sub(last_verified);
+                if elapsed >= lease_secs {
+                    (0, true)
+                } else {
+                    let rem_secs = lease_secs.saturating_sub(elapsed);
+                    let rem_days = rem_secs.div_ceil(86_400);
+                    (rem_days as i64, false)
+                }
+            };
 
         let mut downloaded_ids = Vec::with_capacity(g.offline_index.tracks.len() * 2);
         for (k, rec) in &g.offline_index.tracks {
@@ -1145,15 +1142,15 @@ fn find_offline_record<'a>(
 ) -> Option<(&'a String, &'a OfflineTrackRecord)> {
     let cid = catalog_id.trim();
     let tid = track_id.trim();
-    if !cid.is_empty() {
-        if let Some((k, v)) = tracks.get_key_value(cid) {
-            return Some((k, v));
-        }
+    if !cid.is_empty()
+        && let Some((k, v)) = tracks.get_key_value(cid)
+    {
+        return Some((k, v));
     }
-    if !tid.is_empty() {
-        if let Some((k, v)) = tracks.get_key_value(tid) {
-            return Some((k, v));
-        }
+    if !tid.is_empty()
+        && let Some((k, v)) = tracks.get_key_value(tid)
+    {
+        return Some((k, v));
     }
     tracks.iter().find(|(_, rec)| {
         (!tid.is_empty() && (rec.track.id == tid || rec.track.catalog_id == tid))
@@ -1266,7 +1263,12 @@ mod tests {
 
         let track = sample_track("song-1");
         let rec = mgr
-            .store_offline_download(track, AudioQuality::Lossless, AudioFormat::Alac, b"audio-data")
+            .store_offline_download(
+                track,
+                AudioQuality::Lossless,
+                AudioFormat::Alac,
+                b"audio-data",
+            )
             .expect("store offline");
         assert!(tmp.join("offline_downloads").join(&rec.file_name).exists());
 

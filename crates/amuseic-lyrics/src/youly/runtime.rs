@@ -222,15 +222,13 @@ impl LyricsPlusRuntime {
                     }
                 }
                 for wg in &line.word_groups {
-                    if wg.is_growable {
-                        if let Some(em) = self
+                    if wg.is_growable
+                        && let Some(em) = self
                             .emphasis_runtimes
                             .get_mut(&(line_idx, wg.word_group_idx))
-                        {
-                            if em.triggered {
-                                em.sync(lyric_ms, is_playing, rate, now_ms);
-                            }
-                        }
+                        && em.triggered
+                    {
+                        em.sync(lyric_ms, is_playing, rate, now_ms);
                     }
                 }
             }
@@ -254,7 +252,6 @@ impl LyricsPlusRuntime {
         self.scroll.set_user_scrolled(is_user_scrolling, now_ms);
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn update_current_tick(
         &mut self,
         current_time_sec: f64,
@@ -279,7 +276,6 @@ impl LyricsPlusRuntime {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn run_highlight_tick(
         &mut self,
         raw_media_ms: f64,
@@ -479,10 +475,10 @@ impl LyricsPlusRuntime {
 
         for &idx in &highlight.activating_indices {
             self.mask_finished.remove(&idx);
-            if let Some(anim) = self.mask_animators.get_mut(&idx) {
-                if anim.filling {
-                    anim.cancel_fill(now_ms);
-                }
+            if let Some(anim) = self.mask_animators.get_mut(&idx)
+                && anim.filling
+            {
+                anim.cancel_fill(now_ms);
             }
         }
 
@@ -595,28 +591,29 @@ impl LyricsPlusRuntime {
                 if current_time_ms >= syl.start_time_ms && current_time_ms <= syl.end_time_ms {
                     if !has_highlight {
                         st_entry.state_bits = (st & !SYL_STATE_PRE_HIGHLIGHT) | SYL_STATE_HIGHLIGHT;
-                        if syl.is_growable && is_first_in_word {
-                            if let Some(em) = self
+                        if syl.is_growable
+                            && is_first_in_word
+                            && let Some(em) = self
                                 .emphasis_runtimes
                                 .get_mut(&(line_idx, syl.word_group_idx))
-                            {
-                                em.trigger(current_time_ms, is_playing, rate, now_ms);
-                            }
+                        {
+                            em.trigger(current_time_ms, is_playing, rate, now_ms);
                         }
                     }
                     if has_finished {
                         st_entry.state_bits &= !SYL_STATE_FINISHED;
                     }
-                    if has_highlight && syl.is_growable && is_first_in_word {
-                        if let Some(em) = self
+                    if has_highlight
+                        && syl.is_growable
+                        && is_first_in_word
+                        && let Some(em) = self
                             .emphasis_runtimes
                             .get_mut(&(line_idx, syl.word_group_idx))
-                        {
-                            if em.triggered {
-                                em.sync(current_time_ms, is_playing, rate, now_ms);
-                            } else {
-                                em.trigger(current_time_ms, is_playing, rate, now_ms);
-                            }
+                    {
+                        if em.triggered {
+                            em.sync(current_time_ms, is_playing, rate, now_ms);
+                        } else {
+                            em.trigger(current_time_ms, is_playing, rate, now_ms);
                         }
                     }
                 } else if current_time_ms > syl.end_time_ms {
@@ -624,13 +621,13 @@ impl LyricsPlusRuntime {
                         if !has_highlight {
                             st_entry.state_bits =
                                 (st & !SYL_STATE_PRE_HIGHLIGHT) | SYL_STATE_HIGHLIGHT;
-                            if syl.is_growable && is_first_in_word {
-                                if let Some(em) = self
+                            if syl.is_growable
+                                && is_first_in_word
+                                && let Some(em) = self
                                     .emphasis_runtimes
                                     .get_mut(&(line_idx, syl.word_group_idx))
-                                {
-                                    em.trigger(current_time_ms, is_playing, rate, now_ms);
-                                }
+                            {
+                                em.trigger(current_time_ms, is_playing, rate, now_ms);
                             }
                         }
                         st_entry.state_bits |= SYL_STATE_FINISHED;
@@ -672,16 +669,16 @@ impl LyricsPlusRuntime {
                     .get(syl.word_group_idx)
                     .and_then(|wg| wg.syllable_indices.first())
                     .is_some_and(|&first_si| first_si == syl_idx);
-                if syl.is_growable && is_first_in_word {
-                    if let Some(em) = self
+                if syl.is_growable
+                    && is_first_in_word
+                    && let Some(em) = self
                         .emphasis_runtimes
                         .get_mut(&(line_idx, syl.word_group_idx))
-                    {
-                        if em.is_running(now_ms) {
-                            em.defer_cleanup_and_start_fall(now_ms);
-                        } else {
-                            em.clear();
-                        }
+                {
+                    if em.is_running(now_ms) {
+                        em.defer_cleanup_and_start_fall(now_ms);
+                    } else {
+                        em.clear();
                     }
                 }
             }
@@ -749,16 +746,16 @@ impl LyricsPlusRuntime {
             .get(syl.word_group_idx)
             .and_then(|wg| wg.syllable_indices.first())
             .is_some_and(|&first_si| first_si == syl_idx);
-        if syl.is_growable && is_first_in_word {
-            if let Some(em) = self
+        if syl.is_growable
+            && is_first_in_word
+            && let Some(em) = self
                 .emphasis_runtimes
                 .get_mut(&(line_idx, syl.word_group_idx))
-            {
-                if defer_emphasis && !no_fade && em.is_running(now_ms) {
-                    em.defer_cleanup_and_start_fall(now_ms);
-                } else {
-                    em.clear();
-                }
+        {
+            if defer_emphasis && !no_fade && em.is_running(now_ms) {
+                em.defer_cleanup_and_start_fall(now_ms);
+            } else {
+                em.clear();
             }
         }
 
@@ -918,34 +915,33 @@ impl LyricsPlusRuntime {
         if let Some(pending_translate_y) =
             self.scroll
                 .poll_unlock(now_ms, primary_top, container.scroll_padding_top)
+            && let Some(primary_idx) = self.sync_state.current_primary_active_index
         {
-            if let Some(primary_idx) = self.sync_state.current_primary_active_index {
-                let snapshot = capture_scroll_snapshot(
-                    geoms,
-                    container,
-                    primary_idx,
-                    primary_idx,
-                    visible_indices,
-                    &[],
-                );
-                if let Some(plan) = self.scroll.animate_scroll(
-                    geoms,
-                    &snapshot,
-                    pending_translate_y,
-                    &self.spring_config,
-                    300.0,
-                    self.settings.relax_scroll,
-                    self.settings.lightweight,
-                    false,
-                    false,
-                    self.sync_state.scroll_gap_t,
-                    self.sync_state.last_active_index,
-                    self.sync_state.last_active_group_end_index,
-                    &[],
-                    now_ms,
-                ) {
-                    out.triggered_scroll_plan = Some(plan);
-                }
+            let snapshot = capture_scroll_snapshot(
+                geoms,
+                container,
+                primary_idx,
+                primary_idx,
+                visible_indices,
+                &[],
+            );
+            if let Some(plan) = self.scroll.animate_scroll(
+                geoms,
+                &snapshot,
+                pending_translate_y,
+                &self.spring_config,
+                300.0,
+                self.settings.relax_scroll,
+                self.settings.lightweight,
+                false,
+                false,
+                self.sync_state.scroll_gap_t,
+                self.sync_state.last_active_index,
+                self.sync_state.last_active_group_end_index,
+                &[],
+                now_ms,
+            ) {
+                out.triggered_scroll_plan = Some(plan);
             }
         }
 

@@ -61,7 +61,10 @@ impl fmt::Debug for FairPlayDecryptionMaterial {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ContentKey(_) => f.debug_tuple("ContentKey").field(&"<16 bytes>").finish(),
-            Self::TemariTemplate(_) => f.debug_tuple("TemariTemplate").field(&"<Template>").finish(),
+            Self::TemariTemplate(_) => f
+                .debug_tuple("TemariTemplate")
+                .field(&"<Template>")
+                .finish(),
         }
     }
 }
@@ -224,12 +227,12 @@ impl FairPlayKeyProvider for WrapperKeyProvider {
                 ));
             }
             let cache_key = (req.adam_id.clone(), req.key_uri.clone());
-            if let Ok(guard) = self.cache.lock() {
-                if let Some(cached) = guard.get(&cache_key) {
-                    return Ok(FairPlayDecryptionMaterial::TemariTemplate(Arc::clone(
-                        cached,
-                    )));
-                }
+            if let Ok(guard) = self.cache.lock()
+                && let Some(cached) = guard.get(&cache_key)
+            {
+                return Ok(FairPlayDecryptionMaterial::TemariTemplate(Arc::clone(
+                    cached,
+                )));
             }
 
             let url = if self.abbel_wrapper_endpoint {
@@ -261,10 +264,11 @@ impl FairPlayKeyProvider for WrapperKeyProvider {
             })?;
             let arc = Arc::new(tmpl);
             if let Ok(mut guard) = self.cache.lock() {
-                if guard.len() >= 128 && !guard.contains_key(&cache_key) {
-                    if let Some(evict_key) = guard.keys().next().cloned() {
-                        guard.remove(&evict_key);
-                    }
+                if guard.len() >= 128
+                    && !guard.contains_key(&cache_key)
+                    && let Some(evict_key) = guard.keys().next().cloned()
+                {
+                    guard.remove(&evict_key);
                 }
                 guard.insert(cache_key, Arc::clone(&arc));
             }
@@ -298,10 +302,10 @@ impl KotoneKeyProvider {
         cert_url: &str,
     ) -> Result<Arc<Vec<u8>>, PlaybackError> {
         let cert_url = normalize_cert_url(cert_url);
-        if let Ok(guard) = self.cert_cache.lock() {
-            if let Some(cached) = guard.get(&cert_url) {
-                return Ok(Arc::clone(cached));
-            }
+        if let Ok(guard) = self.cert_cache.lock()
+            && let Some(cached) = guard.get(&cert_url)
+        {
+            return Ok(Arc::clone(cached));
         }
 
         let resp = http
@@ -329,10 +333,11 @@ impl KotoneKeyProvider {
 
         let cert = Arc::new(bytes);
         if let Ok(mut guard) = self.cert_cache.lock() {
-            if guard.len() >= 8 && !guard.contains_key(&cert_url) {
-                if let Some(evict) = guard.keys().next().cloned() {
-                    guard.remove(&evict);
-                }
+            if guard.len() >= 8
+                && !guard.contains_key(&cert_url)
+                && let Some(evict) = guard.keys().next().cloned()
+            {
+                guard.remove(&evict);
             }
             guard.insert(cert_url, Arc::clone(&cert));
         }
@@ -433,10 +438,10 @@ impl FairPlayKeyProvider for KotoneKeyProvider {
                 return Ok(ENHANCED_HLS_PREFETCH_KEY);
             }
             let cache_key = (req.adam_id.clone(), req.key_uri.clone());
-            if let Ok(guard) = self.key_cache.lock() {
-                if let Some(cached) = guard.get(&cache_key) {
-                    return Ok(*cached);
-                }
+            if let Ok(guard) = self.key_cache.lock()
+                && let Some(cached) = guard.get(&cache_key)
+            {
+                return Ok(*cached);
             }
 
             let cert = self.fetch_certificate(http, &req.cert_url).await?;
@@ -445,10 +450,11 @@ impl FairPlayKeyProvider for KotoneKeyProvider {
             let key = challenge.unwrap_license(&license)?;
 
             if let Ok(mut guard) = self.key_cache.lock() {
-                if guard.len() >= KOTONE_KEY_CACHE_LIMIT && !guard.contains_key(&cache_key) {
-                    if let Some(evict) = guard.keys().next().cloned() {
-                        guard.remove(&evict);
-                    }
+                if guard.len() >= KOTONE_KEY_CACHE_LIMIT
+                    && !guard.contains_key(&cache_key)
+                    && let Some(evict) = guard.keys().next().cloned()
+                {
+                    guard.remove(&evict);
                 }
                 guard.insert(cache_key, key);
             }
@@ -479,12 +485,12 @@ impl KotoneChallenge {
             )));
         }
         let content = kotone::ckc::unwrap_ckc(&message, &self.r1, &self.anti_replay_seed, &self.sk)
-            .map_err(|e| {
-                PlaybackError::DrmRequired(format!("FairPlay CKC unwrap failed: {e}"))
-            })?;
-        content.key.as_slice().try_into().map_err(|_| {
-            PlaybackError::DrmRequired("FairPlay content key is not 16 bytes".into())
-        })
+            .map_err(|e| PlaybackError::DrmRequired(format!("FairPlay CKC unwrap failed: {e}")))?;
+        content
+            .key
+            .as_slice()
+            .try_into()
+            .map_err(|_| PlaybackError::DrmRequired("FairPlay content key is not 16 bytes".into()))
     }
 }
 
@@ -496,11 +502,9 @@ fn build_kotone_challenge(
     let adam_id = parse_numeric_adam_id(adam_id)?;
     validate_fairplay_key_uri(key_uri)?;
     let mut rng = kotone::tllv::OsRng;
-    let sk: [u8; 16] = rng
-        .rand_bytes(16)
-        .as_slice()
-        .try_into()
-        .map_err(|_| PlaybackError::DrmRequired("failed to generate FairPlay session key".into()))?;
+    let sk: [u8; 16] = rng.rand_bytes(16).as_slice().try_into().map_err(|_| {
+        PlaybackError::DrmRequired("failed to generate FairPlay session key".into())
+    })?;
     let r1 = rng.rand_bytes(44);
 
     let mut request = kotone::generator::SpcRequest::new(cert_der.to_vec(), key_uri);
@@ -511,22 +515,21 @@ fn build_kotone_challenge(
         .map_err(|e| PlaybackError::DrmRequired(format!("FairPlay SPC generation failed: {e}")))?;
 
     let mut anti_replay_seed = None;
-    for block in kotone::tllv::parse_tllv_stream(&result.tllv).map_err(|e| {
-        PlaybackError::DrmRequired(format!("FairPlay TLLV parse failed: {e}"))
-    })? {
+    for block in kotone::tllv::parse_tllv_stream(&result.tllv)
+        .map_err(|e| PlaybackError::DrmRequired(format!("FairPlay TLLV parse failed: {e}")))?
+    {
         if block.tag == kotone::tllv::TAG_ANTI_REPLAY_SEED {
             if block.value.len() != 16 {
                 return Err(PlaybackError::DrmRequired(
                     "FairPlay anti-replay seed has invalid length".into(),
                 ));
             }
-            anti_replay_seed = Some(
-                block
-                    .value
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| PlaybackError::DrmRequired("invalid anti-replay seed".into()))?,
-            );
+            anti_replay_seed =
+                Some(
+                    block.value.as_slice().try_into().map_err(|_| {
+                        PlaybackError::DrmRequired("invalid anti-replay seed".into())
+                    })?,
+                );
             break;
         }
     }
@@ -544,10 +547,7 @@ fn build_kotone_challenge(
 
 fn parse_numeric_adam_id(raw: &str) -> Result<u64, PlaybackError> {
     let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 20
-        || !trimmed.bytes().all(|b| b.is_ascii_digit())
-    {
+    if trimmed.is_empty() || trimmed.len() > 20 || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
         return Err(PlaybackError::DrmRequired(format!(
             "FairPlay requires a numeric catalog media ID, got '{raw}'"
         )));
@@ -604,9 +604,12 @@ fn normalize_cert_url(raw: &str) -> String {
 }
 
 fn env_flag(name: &str) -> bool {
-    std::env::var(name)
-        .ok()
-        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+    std::env::var(name).ok().is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
 }
 
 fn kotone_disabled_by_env() -> bool {
@@ -673,10 +676,11 @@ impl FairPlayKeyDiskCache {
         let Some(entries) = guard.as_mut() else {
             return;
         };
-        if entries.len() >= FAIRPLAY_DISK_KEY_LIMIT && !entries.contains_key(&map_key) {
-            if let Some(evict) = entries.keys().next().cloned() {
-                entries.remove(&evict);
-            }
+        if entries.len() >= FAIRPLAY_DISK_KEY_LIMIT
+            && !entries.contains_key(&map_key)
+            && let Some(evict) = entries.keys().next().cloned()
+        {
+            entries.remove(&evict);
         }
         entries.insert(map_key, key);
         let _ = save_fairplay_key_cache(path, entries);
@@ -718,8 +722,7 @@ fn save_fairplay_key_cache(
     }
 
     let tmp_path = {
-        let seq =
-            FAIRPLAY_KEY_CACHE_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let seq = FAIRPLAY_KEY_CACHE_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut tmp = path.to_path_buf().into_os_string();
         tmp.push(format!(".tmp.{}.{seq}", std::process::id()));
         PathBuf::from(tmp)
@@ -751,7 +754,7 @@ fn fairplay_key_from_hex(raw: &str) -> Option<[u8; 16]> {
         return None;
     }
     let mut key = [0u8; 16];
-    for (index, pair) in raw.as_bytes().chunks_exact(2).enumerate() {
+    for (index, pair) in raw.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         let high = (pair[0] as char).to_digit(16)?;
         let low = (pair[1] as char).to_digit(16)?;
         key[index] = (high * 16 + low) as u8;
@@ -780,10 +783,11 @@ impl StoreFairPlayProvider {
 
     fn cache_in_memory(&self, cache_key: (String, String), key: [u8; 16]) {
         if let Ok(mut guard) = self.key_cache.lock() {
-            if guard.len() >= KOTONE_KEY_CACHE_LIMIT && !guard.contains_key(&cache_key) {
-                if let Some(evict) = guard.keys().next().cloned() {
-                    guard.remove(&evict);
-                }
+            if guard.len() >= KOTONE_KEY_CACHE_LIMIT
+                && !guard.contains_key(&cache_key)
+                && let Some(evict) = guard.keys().next().cloned()
+            {
+                guard.remove(&evict);
             }
             guard.insert(cache_key, key);
         }
@@ -805,11 +809,11 @@ impl FairPlayKeyProvider for StoreFairPlayProvider {
                 return Ok(ENHANCED_HLS_PREFETCH_KEY);
             }
             let cache_key = (req.adam_id.clone(), req.key_uri.clone());
-            if let Ok(guard) = self.key_cache.lock() {
-                if let Some(cached) = guard.get(&cache_key) {
-                    eprintln!("[amuseic-drm] FairPlay key cache hit (memory)");
-                    return Ok(*cached);
-                }
+            if let Ok(guard) = self.key_cache.lock()
+                && let Some(cached) = guard.get(&cache_key)
+            {
+                eprintln!("[amuseic-drm] FairPlay key cache hit (memory)");
+                return Ok(*cached);
             }
             if let Some(cached) = self.disk.get(&req.adam_id, &req.key_uri) {
                 eprintln!("[amuseic-drm] FairPlay key cache hit (disk)");
@@ -819,10 +823,15 @@ impl FairPlayKeyProvider for StoreFairPlayProvider {
             let store = Arc::clone(&self.store);
             let adam_id = req.adam_id.clone();
             let key_uri = req.key_uri.clone();
-            let key = tokio::task::spawn_blocking(move || store.get_fairplay_key(&adam_id, &key_uri))
-                .await
-                .map_err(|e| PlaybackError::DrmRequired(format!("Store FairPlay task failed: {e}")))?
-                .map_err(|e| PlaybackError::DrmRequired(format!("Store FairPlay key failed: {e}")))?;
+            let key =
+                tokio::task::spawn_blocking(move || store.get_fairplay_key(&adam_id, &key_uri))
+                    .await
+                    .map_err(|e| {
+                        PlaybackError::DrmRequired(format!("Store FairPlay task failed: {e}"))
+                    })?
+                    .map_err(|e| {
+                        PlaybackError::DrmRequired(format!("Store FairPlay key failed: {e}"))
+                    })?;
             eprintln!("[amuseic-drm] FairPlay key fetched (network)");
 
             self.cache_in_memory(cache_key, key);
@@ -883,7 +892,9 @@ impl FairPlayCdmManager {
                     .ok()
                     .and_then(|g| g.clone())
                     .filter(|s| s.is_signed_in())
-                    .map(|s| Arc::new(StoreFairPlayProvider::new(s)) as Arc<dyn FairPlayKeyProvider>);
+                    .map(|s| {
+                        Arc::new(StoreFairPlayProvider::new(s)) as Arc<dyn FairPlayKeyProvider>
+                    });
                 self.set_provider(store_provider.or_else(default_fairplay_provider));
                 Ok(())
             }
@@ -1197,12 +1208,9 @@ mod tests {
     #[test]
     fn kotone_challenge_contains_spc_and_anti_replay_seed() {
         let cert = make_test_certificate();
-        let challenge = build_kotone_challenge(
-            &cert,
-            "1720704575",
-            "skd://itunes.apple.com/p683167073/c23",
-        )
-        .expect("build Kotone challenge");
+        let challenge =
+            build_kotone_challenge(&cert, "1720704575", "skd://itunes.apple.com/p683167073/c23")
+                .expect("build Kotone challenge");
         assert!(!challenge.spc_b64.is_empty());
         assert_eq!(challenge.r1.len(), 44);
         let spc = B64.decode(&challenge.spc_b64).expect("base64 SPC");
@@ -1294,7 +1302,7 @@ mod tests {
         use kotone::ckc::{TAG_ENCRYPTED_CK, TAG_R1};
         use kotone::container::{aes128_cbc_encrypt_nopad, aes128_ecb_encrypt, parse_spc};
         use kotone::session_key::dfunc;
-        use kotone::tllv::{parse_tllv_stream, TAG_ANTI_REPLAY_SEED, TAG_R2, TAG_SESSION_KEY_R1};
+        use kotone::tllv::{TAG_ANTI_REPLAY_SEED, TAG_R2, TAG_SESSION_KEY_R1, parse_tllv_stream};
         use rand::rngs::OsRng as RandOsRng;
         use rsa::RsaPrivateKey;
         use rsa::pkcs8::{EncodePrivateKey, LineEnding};
@@ -1357,9 +1365,14 @@ mod tests {
                     assert_eq!(parsed["keyUri"], "skd://itunes.apple.com/p1/c1");
                     let spc = B64.decode(parsed["spc"].as_str().unwrap()).unwrap();
                     let parsed_spc = parse_spc(&spc, None, None, None, Some(&key)).unwrap();
-                    let blocks = parse_tllv_stream(parsed_spc.plaintext_tllv.as_deref().unwrap()).unwrap();
+                    let blocks =
+                        parse_tllv_stream(parsed_spc.plaintext_tllv.as_deref().unwrap()).unwrap();
                     let r2 = &blocks.iter().find(|b| b.tag == TAG_R2).unwrap().value;
-                    let r1_blob = &blocks.iter().find(|b| b.tag == TAG_SESSION_KEY_R1).unwrap().value;
+                    let r1_blob = &blocks
+                        .iter()
+                        .find(|b| b.tag == TAG_SESSION_KEY_R1)
+                        .unwrap()
+                        .value;
                     let anti_replay = &blocks
                         .iter()
                         .find(|b| b.tag == TAG_ANTI_REPLAY_SEED)
@@ -1377,7 +1390,7 @@ mod tests {
 
                     let mut payload = Vec::new();
                     let mut pack_slab = |tag: u64, val: &[u8]| {
-                        let padded = (val.len() + 15) / 16 * 16;
+                        let padded = val.len().div_ceil(16) * 16;
                         payload.extend_from_slice(&tag.to_be_bytes());
                         payload.extend_from_slice(&(padded as u32).to_be_bytes());
                         payload.extend_from_slice(&(val.len() as u32).to_be_bytes());

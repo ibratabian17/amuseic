@@ -349,9 +349,10 @@ impl LineMaskAnimator {
                 continue;
             }
             let cur = track.live_time_ms(now_ms, self.total_fade_duration);
-            if track.play_state != MaskPlayState::Running {
-                track.play_from(t, rate, now_ms);
-            } else if !cur.is_finite() || (cur - t).abs() > MASK_DRIFT_RESYNC_MS {
+            if track.play_state != MaskPlayState::Running
+                || !cur.is_finite()
+                || (cur - t).abs() > MASK_DRIFT_RESYNC_MS
+            {
                 track.play_from(t, rate, now_ms);
             }
         }
@@ -448,11 +449,11 @@ impl LineMaskAnimator {
     }
 
     pub fn poll_fill_done(&mut self, now_ms: f64) -> bool {
-        if let Some(deadline) = self.fill_deadline_ms {
-            if now_ms >= deadline {
-                self.dispose();
-                return true;
-            }
+        if let Some(deadline) = self.fill_deadline_ms
+            && now_ms >= deadline
+        {
+            self.dispose();
+            return true;
         }
         false
     }
@@ -570,21 +571,22 @@ pub fn split_visual_rows_and_compute_layout(
         for i in 0..m {
             let w = row[i];
             let mut rx = fallback_x;
-            if has_native_coords && w.rtl == row_rtl {
-                if let Some(rl) = w.row_left {
-                    let edge = if row_rtl {
-                        rl + w.padding + w.width
-                    } else {
-                        rl + w.padding
-                    };
-                    let native_x = if row_rtl {
-                        origin_edge - edge
-                    } else {
-                        edge - origin_edge
-                    };
-                    if i == 0 || native_x >= fallback_x - 2.0 {
-                        rx = native_x.max(0.0);
-                    }
+            if has_native_coords
+                && w.rtl == row_rtl
+                && let Some(rl) = w.row_left
+            {
+                let edge = if row_rtl {
+                    rl + w.padding + w.width
+                } else {
+                    rl + w.padding
+                };
+                let native_x = if row_rtl {
+                    origin_edge - edge
+                } else {
+                    edge - origin_edge
+                };
+                if i == 0 || native_x >= fallback_x - 2.0 {
+                    rx = native_x.max(0.0);
                 }
             }
             row_xs[i] = rx;
@@ -630,12 +632,13 @@ pub fn split_visual_rows_and_compute_layout(
             });
         }
 
-        if let Some(last_w) = row.last() {
-            if last_w.is_split_script && !last_w.is_pronunciation {
-                let tail_end = last_w.end_time + SPLIT_RUSH_TAIL_MS;
-                if tail_end > line_end_time {
-                    line_end_time = tail_end;
-                }
+        if let Some(last_w) = row.last()
+            && last_w.is_split_script
+            && !last_w.is_pronunciation
+        {
+            let tail_end = last_w.end_time + SPLIT_RUSH_TAIL_MS;
+            if tail_end > line_end_time {
+                line_end_time = tail_end;
             }
         }
 
@@ -648,12 +651,12 @@ pub fn split_visual_rows_and_compute_layout(
         };
 
         let mut next_row_snap_ms = f64::INFINITY;
-        if r + 1 < row_items.len() && row_keys[r + 1] == row_keys[r] {
-            if let Some(next_first) = row_items[r + 1].first() {
-                if next_first.is_pronunciation || !next_first.is_split_script {
-                    next_row_snap_ms = next_first.start_time;
-                }
-            }
+        if r + 1 < row_items.len()
+            && row_keys[r + 1] == row_keys[r]
+            && let Some(next_first) = row_items[r + 1].first()
+            && (next_first.is_pronunciation || !next_first.is_split_script)
+        {
+            next_row_snap_ms = next_first.start_time;
         }
 
         rows.push(VisualRowLayout {
@@ -1004,17 +1007,16 @@ pub fn build_row_sweep_timeline(
             } else if is_row_end
                 && !piece.is_internal_segment
                 && (!is_split_script || piece.has_wider_wrap)
+                && pad_snap_p > current_line_p + 0.01
             {
-                if pad_snap_p > current_line_p + 0.01 {
-                    current_line_p = pad_snap_p;
-                    push_point(
-                        end_offset,
-                        current_line_p,
-                        &mut times,
-                        &mut positions,
-                        &mut last_time,
-                    );
-                }
+                current_line_p = pad_snap_p;
+                push_point(
+                    end_offset,
+                    current_line_p,
+                    &mut times,
+                    &mut positions,
+                    &mut last_time,
+                );
             }
         }
 

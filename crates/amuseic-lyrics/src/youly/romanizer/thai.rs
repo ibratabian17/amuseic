@@ -185,11 +185,12 @@ fn parse_thai_syllable(chars: &[char], start: usize) -> (String, usize) {
     if i + 1 < len && chars[i] == 'ร' && chars[i + 1] == 'ร' {
         i += 2;
         skip_tones(&mut i);
-        if i < len && !thai_is_followed_by_vowel(chars, i) {
-            if let Some(fc) = thai_final(chars[i]) {
-                i += 1;
-                return (format!("{initial}a{fc}"), i - start);
-            }
+        if i < len
+            && !thai_is_followed_by_vowel(chars, i)
+            && let Some(fc) = thai_final(chars[i])
+        {
+            i += 1;
+            return (format!("{initial}a{fc}"), i - start);
         }
         return (format!("{initial}an"), i - start);
     }

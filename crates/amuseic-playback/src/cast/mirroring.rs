@@ -88,7 +88,7 @@ extern "C" fn macos_h264_on_frame(
         ((ctx.frame_id - 1) & 0xFF) as u8
     };
 
-    let num_chunks = (h264.len() + MAX_VIDEO_CHUNK - 1) / MAX_VIDEO_CHUNK;
+    let num_chunks = h264.len().div_ceil(MAX_VIDEO_CHUNK);
     let max_pkt_id = num_chunks.saturating_sub(1) as u16;
     let mut sent_pkts = Vec::with_capacity(num_chunks);
 
@@ -337,7 +337,6 @@ fn build_rtcp_sr_at(
     pkt
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_cast_rtp_packet(
     pt: u8,
     marker: bool,
@@ -570,37 +569,35 @@ impl RetransmitBuffer {
 
     fn resend(&self, udp: &UdpSocket, truncated_fid: u8, packet_id: u16, bitmask: u8) -> u32 {
         let mut sent = 0u32;
-        if let Ok(q) = self.frames.lock() {
-            if let Some((_, pkts)) = q
+        if let Ok(q) = self.frames.lock()
+            && let Some((_, pkts)) = q
                 .iter()
                 .rev()
                 .find(|(fid, _)| (*fid & 0xFF) as u8 == truncated_fid)
-            {
-                if packet_id == ALL_PACKETS_LOST {
-                    for pkt in pkts {
-                        if udp.send(pkt).is_ok() {
-                            sent += 1;
-                        }
+        {
+            if packet_id == ALL_PACKETS_LOST {
+                for pkt in pkts {
+                    if udp.send(pkt).is_ok() {
+                        sent += 1;
                     }
-                } else {
-                    if let Some(pkt) = pkts.get(packet_id as usize) {
-                        if udp.send(pkt).is_ok() {
-                            sent += 1;
-                        }
+                }
+            } else {
+                if let Some(pkt) = pkts.get(packet_id as usize)
+                    && udp.send(pkt).is_ok()
+                {
+                    sent += 1;
+                }
+                let mut bits = bitmask;
+                let mut pid = packet_id;
+                while bits != 0 {
+                    pid = pid.wrapping_add(1);
+                    if (bits & 1) != 0
+                        && let Some(pkt) = pkts.get(pid as usize)
+                        && udp.send(pkt).is_ok()
+                    {
+                        sent += 1;
                     }
-                    let mut bits = bitmask;
-                    let mut pid = packet_id;
-                    while bits != 0 {
-                        pid = pid.wrapping_add(1);
-                        if (bits & 1) != 0 {
-                            if let Some(pkt) = pkts.get(pid as usize) {
-                                if udp.send(pkt).is_ok() {
-                                    sent += 1;
-                                }
-                            }
-                        }
-                        bits >>= 1;
-                    }
+                    bits >>= 1;
                 }
             }
         }
@@ -773,15 +770,15 @@ impl CastMirroringSession {
                     if let Some(apps) = v.pointer("/status/applications").and_then(|a| a.as_array())
                     {
                         for app in apps {
-                            if app.get("appId").and_then(|a| a.as_str()) == Some(MIRRORING_APP_ID) {
-                                if let (Some(sid), Some(tid)) = (
+                            if app.get("appId").and_then(|a| a.as_str()) == Some(MIRRORING_APP_ID)
+                                && let (Some(sid), Some(tid)) = (
                                     app.get("sessionId").and_then(|s| s.as_str()),
                                     app.get("transportId").and_then(|s| s.as_str()),
-                                ) {
-                                    session_id = sid.to_owned();
-                                    transport_id = tid.to_owned();
-                                    break;
-                                }
+                                )
+                            {
+                                session_id = sid.to_owned();
+                                transport_id = tid.to_owned();
+                                break;
                             }
                         }
                     }
@@ -864,20 +861,19 @@ impl CastMirroringSession {
                 send(RECEIVER_ID, NS_HEARTBEAT, json!({ "type": "PONG" }));
                 continue;
             }
-            if msg.namespace == NS_WEBRTC {
-                if let Ok(v) = serde_json::from_str::<Value>(&msg.payload_utf8) {
-                    if v.get("type").and_then(|t| t.as_str()) == Some("ANSWER") {
-                        if let Some(p) = v.pointer("/answer/udpPort").and_then(|u| u.as_u64()) {
-                            udp_port = p as u16;
-                            eprintln!(
-                                "[amuseic-cast-mirroring] ANSWER accepted, udpPort={udp_port}, raw={v}"
-                            );
-                            break;
-                        }
-                        if v.get("result").and_then(|r| r.as_str()) == Some("error") {
-                            return Err(format!("Chromecast Mirroring ANSWER error: {v}"));
-                        }
-                    }
+            if msg.namespace == NS_WEBRTC
+                && let Ok(v) = serde_json::from_str::<Value>(&msg.payload_utf8)
+                && v.get("type").and_then(|t| t.as_str()) == Some("ANSWER")
+            {
+                if let Some(p) = v.pointer("/answer/udpPort").and_then(|u| u.as_u64()) {
+                    udp_port = p as u16;
+                    eprintln!(
+                        "[amuseic-cast-mirroring] ANSWER accepted, udpPort={udp_port}, raw={v}"
+                    );
+                    break;
+                }
+                if v.get("result").and_then(|r| r.as_str()) == Some("error") {
+                    return Err(format!("Chromecast Mirroring ANSWER error: {v}"));
                 }
             }
         }
@@ -929,7 +925,7 @@ impl CastMirroringSession {
         let udp = Arc::new(udp);
 
         let mut initial_frame = vec![0u8; frame_bytes];
-        for px in initial_frame.chunks_exact_mut(4) {
+        for px in initial_frame.as_chunks_mut::<4>().0 {
             px[0] = 14;
             px[1] = 14;
             px[2] = 20;
@@ -1124,11 +1120,11 @@ impl CastMirroringSession {
 
                     while !v_stop.load(Ordering::Relaxed) {
                         let mut cap_time = Instant::now();
-                        if let Ok(guard) = v_latest.lock() {
-                            if guard.0.len() == frame_bytes {
-                                scratch.copy_from_slice(&guard.0);
-                                cap_time = guard.1;
-                            }
+                        if let Ok(guard) = v_latest.lock()
+                            && guard.0.len() == frame_bytes
+                        {
+                            scratch.copy_from_slice(&guard.0);
+                            cap_time = guard.1;
                         }
                         let now_us = v_start.elapsed().as_micros() as i64;
                         let cap_us = cap_time

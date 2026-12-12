@@ -1051,10 +1051,8 @@ impl qobject::PageModel {
                     changed = true;
                 }
             }
-            if changed {
-                if let Ok(updated) = serde_json::to_string(&tracks) {
-                    self.as_mut().set_tracks_json(QString::from(&updated));
-                }
+            if changed && let Ok(updated) = serde_json::to_string(&tracks) {
+                self.as_mut().set_tracks_json(QString::from(&updated));
             }
         }
         let raw_shelves = self.shelves_json().to_string();
@@ -1069,10 +1067,8 @@ impl qobject::PageModel {
                     }
                 }
             }
-            if changed {
-                if let Ok(updated) = serde_json::to_string(&shelves) {
-                    self.as_mut().set_shelves_json(QString::from(&updated));
-                }
+            if changed && let Ok(updated) = serde_json::to_string(&shelves) {
+                self.as_mut().set_shelves_json(QString::from(&updated));
             }
         }
     }
@@ -1247,33 +1243,33 @@ fn group_downloaded_tracks_into_albums(tracks: &[TrackItem]) -> Vec<LockupItem> 
     }
     let mut albums = Vec::with_capacity(order.len());
     for key in order {
-        if let Some(group) = map.get(&key) {
-            if let Some(first) = group.first() {
-                let title = if !first.album_name.trim().is_empty() {
-                    first.album_name.clone()
-                } else {
-                    first.title.clone()
-                };
-                let subtitle = first.artist_name.clone();
-                let artwork_url = group
-                    .iter()
-                    .find(|t| !t.artwork_url.is_empty())
-                    .map(|t| t.artwork_url.clone())
-                    .unwrap_or_default();
-                let is_explicit = group.iter().any(|t| t.is_explicit);
-                albums.push(LockupItem {
-                    id: key.clone(),
-                    kind: "downloaded-albums".into(),
-                    title,
-                    subtitle,
-                    artwork_url,
-                    route_path: format!("/library/downloaded/album/{key}"),
-                    is_explicit,
-                    aspect_ratio: "1:1".into(),
-                    in_library: true,
-                    ..Default::default()
-                });
-            }
+        if let Some(group) = map.get(&key)
+            && let Some(first) = group.first()
+        {
+            let title = if !first.album_name.trim().is_empty() {
+                first.album_name.clone()
+            } else {
+                first.title.clone()
+            };
+            let subtitle = first.artist_name.clone();
+            let artwork_url = group
+                .iter()
+                .find(|t| !t.artwork_url.is_empty())
+                .map(|t| t.artwork_url.clone())
+                .unwrap_or_default();
+            let is_explicit = group.iter().any(|t| t.is_explicit);
+            albums.push(LockupItem {
+                id: key.clone(),
+                kind: "downloaded-albums".into(),
+                title,
+                subtitle,
+                artwork_url,
+                route_path: format!("/library/downloaded/album/{key}"),
+                is_explicit,
+                aspect_ratio: "1:1".into(),
+                in_library: true,
+                ..Default::default()
+            });
         }
     }
     albums

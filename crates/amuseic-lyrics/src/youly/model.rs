@@ -357,18 +357,19 @@ fn resolve_line_rtl(text: &str, syllabus: &[RawSyllable], word_by_word: bool) ->
                 owned_fallback = first_letter_or_num(text).map(|m| m.to_string());
                 first = owned_fallback.as_deref();
             }
-            if let Some(f) = first {
-                if !f.is_empty() && !is_rtl(f) {
-                    return (false, is_line_bidi);
-                }
+            if let Some(f) = first
+                && !f.is_empty()
+                && !is_rtl(f)
+            {
+                return (false, is_line_bidi);
             }
         }
         (true, is_line_bidi)
     } else {
-        if let Some(first_char) = first_letter_or_num(text) {
-            if !is_rtl(first_char) {
-                return (false, is_line_bidi);
-            }
+        if let Some(first_char) = first_letter_or_num(text)
+            && !is_rtl(first_char)
+        {
+            return (false, is_line_bidi);
         }
         (true, is_line_bidi)
     }
@@ -588,12 +589,11 @@ fn build_word_groups_and_syllables(
             })
         });
     for (i, s) in merged.iter().enumerate() {
-        if !has_per_syllable {
-            roman_by_merged[i] = None;
-        } else if opts.hide_phonetic_dup
-            && roman_by_merged[i]
-                .as_deref()
-                .is_some_and(|r| r.trim() == s.text.trim())
+        if !has_per_syllable
+            || (opts.hide_phonetic_dup
+                && roman_by_merged[i]
+                    .as_deref()
+                    .is_some_and(|r| r.trim() == s.text.trim()))
         {
             roman_by_merged[i] = None;
         }
@@ -685,12 +685,12 @@ fn build_word_groups_and_syllables(
 
     let mut first_main_start = f64::INFINITY;
     for group in &logical_groups {
-        if let Some(&first_idx) = group.first() {
-            if !render[first_idx].is_background {
-                for &i in group {
-                    if render[i].time < first_main_start {
-                        first_main_start = render[i].time;
-                    }
+        if let Some(&first_idx) = group.first()
+            && !render[first_idx].is_background
+        {
+            for &i in group {
+                if render[i].time < first_main_start {
+                    first_main_start = render[i].time;
                 }
             }
         }
@@ -722,22 +722,22 @@ fn build_word_groups_and_syllables(
             for si in group {
                 let oi = syllables[si].orig_syl_idx;
                 if last_orig != Some(oi) {
-                    if syllables[si].is_split_piece {
-                        if let Some(orig) = merged.get(oi) {
-                            let full_text = if orig.is_background {
-                                strip_parens(&orig.text)
-                            } else {
-                                orig.text.clone()
-                            };
-                            let trimmed = full_text.trim();
-                            syllables[si].text = full_text.clone();
-                            syllables[si].start_time_ms = orig.time;
-                            syllables[si].duration_ms = orig.duration;
-                            syllables[si].end_time_ms = orig.time + orig.duration;
-                            syllables[si].syl_char_len = count_graphemes(trimmed);
-                            syllables[si].is_split_piece = false;
-                            syllables[si].orig_piece_count = 1;
-                        }
+                    if syllables[si].is_split_piece
+                        && let Some(orig) = merged.get(oi)
+                    {
+                        let full_text = if orig.is_background {
+                            strip_parens(&orig.text)
+                        } else {
+                            orig.text.clone()
+                        };
+                        let trimmed = full_text.trim();
+                        syllables[si].text = full_text.clone();
+                        syllables[si].start_time_ms = orig.time;
+                        syllables[si].duration_ms = orig.duration;
+                        syllables[si].end_time_ms = orig.time + orig.duration;
+                        syllables[si].syl_char_len = count_graphemes(trimmed);
+                        syllables[si].is_split_piece = false;
+                        syllables[si].orig_piece_count = 1;
                     }
                     deduped.push(si);
                     last_orig = Some(oi);
@@ -846,10 +846,10 @@ fn build_word_groups_and_syllables(
         }
         let mut orig_to_main_pos: HashMap<usize, usize> = HashMap::new();
         for syl in &syllables {
-            if !syl.is_background {
-                if let Some(&pos) = wg_idx_to_main_pos.get(&syl.word_group_idx) {
-                    orig_to_main_pos.entry(syl.orig_syl_idx).or_insert(pos);
-                }
+            if !syl.is_background
+                && let Some(&pos) = wg_idx_to_main_pos.get(&syl.word_group_idx)
+            {
+                orig_to_main_pos.entry(syl.orig_syl_idx).or_insert(pos);
             }
         }
         let translit_fg: Vec<&RawSyllable> =
@@ -1036,15 +1036,15 @@ pub fn assemble_timed_lines_with_options(
             None
         };
         all_timed_lines.push(original_lines[i].clone());
-        if let Some((next_start_sec, next_rtl, next_side)) = next_info {
-            if next_start_sec - cur_end_sec >= GAP_THRESHOLD_SEC {
-                all_timed_lines.push(build_gap_line(
-                    cur_end_sec + GAP_START_OFFSET_SEC,
-                    next_start_sec - GAP_END_LEAD_SEC,
-                    next_rtl,
-                    next_side,
-                ));
-            }
+        if let Some((next_start_sec, next_rtl, next_side)) = next_info
+            && next_start_sec - cur_end_sec >= GAP_THRESHOLD_SEC
+        {
+            all_timed_lines.push(build_gap_line(
+                cur_end_sec + GAP_START_OFFSET_SEC,
+                next_start_sec - GAP_END_LEAD_SEC,
+                next_rtl,
+                next_side,
+            ));
         }
     }
 
@@ -1251,11 +1251,12 @@ pub fn assemble_timed_lines_full(
                 .iter()
                 .map(|l| {
                     let mut cloned = l.clone();
-                    if let Some(ref rom) = l.romanized_text {
-                        if !rom.is_empty() && rom.trim() != l.text.trim() {
-                            cloned.text = rom.clone();
-                            cloned.romanized_text = Some(l.text.clone());
-                        }
+                    if let Some(ref rom) = l.romanized_text
+                        && !rom.is_empty()
+                        && rom.trim() != l.text.trim()
+                    {
+                        cloned.text = rom.clone();
+                        cloned.romanized_text = Some(l.text.clone());
                     }
                     if !cloned.translit_syllabus.is_empty()
                         && cloned.syllabus.iter().all(|s| s.romanized_text.is_none())
@@ -1318,12 +1319,13 @@ pub fn assemble_timed_lines_full(
                         }
                     }
                     for s in &mut cloned.syllabus {
-                        if let Some(ref rom) = s.romanized_text {
-                            if !rom.is_empty() && rom.trim() != s.text.trim() {
-                                let orig = s.text.clone();
-                                s.text = rom.clone();
-                                s.romanized_text = Some(orig);
-                            }
+                        if let Some(ref rom) = s.romanized_text
+                            && !rom.is_empty()
+                            && rom.trim() != s.text.trim()
+                        {
+                            let orig = s.text.clone();
+                            s.text = rom.clone();
+                            s.romanized_text = Some(orig);
                         }
                     }
                     cloned
@@ -1392,10 +1394,10 @@ pub fn render_plain_lyrics(lines: &[(String, Option<usize>)]) -> String {
             full_text.push_str(text);
             full_text.push('\n');
         }
-        if let Some(p) = part_idx {
-            if *p != 0 {
-                current_song_part_index = *p;
-            }
+        if let Some(p) = part_idx
+            && *p != 0
+        {
+            current_song_part_index = *p;
         }
     }
     full_text
@@ -1510,7 +1512,7 @@ mod tests {
             segments: Some(segs),
             word_idx: 0,
         };
-        let pieces = flatten_segments(&[word.clone()]);
+        let pieces = flatten_segments(std::slice::from_ref(&word));
         assert!((pieces[0].row_x.unwrap() - 0.0).abs() < 1e-6);
         assert!((pieces[1].row_x.unwrap() - 16.0).abs() < 1e-6);
         assert!((pieces[2].row_x.unwrap() - 40.0).abs() < 1e-6);

@@ -2,7 +2,6 @@ use crate::client::{AmpClient, AmpHost, AmpResponse, ApiError};
 use crate::query::AmpQuery;
 use serde_json::{Value, json};
 
-
 pub async fn fetch_charts(
     client: &AmpClient,
     sf: &str,
@@ -236,10 +235,11 @@ pub async fn fetch_concerts_hub_with_options(
         .get("data")
         .and_then(Value::as_array)
         .is_some_and(Vec::is_empty);
-    if is_empty && hub_id != "global" {
-        if let Ok(global_body) = client.get_json("/v1/concerts/global/hub", &q).await {
-            return Ok(global_body);
-        }
+    if is_empty
+        && hub_id != "global"
+        && let Ok(global_body) = client.get_json("/v1/concerts/global/hub", &q).await
+    {
+        return Ok(global_body);
     }
     Ok(body)
 }
@@ -322,7 +322,6 @@ pub async fn fetch_next_cursor(
         AmpHost::Edge => client.get_edge_json(next_href, &q).await,
     }
 }
-
 
 pub async fn fetch_me_storefront(client: &AmpClient, lang: &str) -> Result<Value, ApiError> {
     let q = AmpQuery::new(lang).without_format_map();
@@ -483,8 +482,12 @@ pub async fn update_library_playlist(
             Some(json!({ "attributes": attrs })),
         )
         .await?;
-    client.invalidate_cache_containing("/v1/me/library/playlists").await;
-    client.invalidate_cache_containing("/v1/me/library/playlist-folders").await;
+    client
+        .invalidate_cache_containing("/v1/me/library/playlists")
+        .await;
+    client
+        .invalidate_cache_containing("/v1/me/library/playlist-folders")
+        .await;
     Ok(res)
 }
 
@@ -499,7 +502,8 @@ pub async fn fetch_library_playlist_track_ids(
         .without_format_map()
         .param("omit[resource]", "autos");
     let mut out: Vec<(String, String)> = Vec::new();
-    let mut next_path: Option<String> = Some(format!("/v1/me/library/playlists/{playlist_id}/tracks"));
+    let mut next_path: Option<String> =
+        Some(format!("/v1/me/library/playlists/{playlist_id}/tracks"));
     let mut first = true;
     for _ in 0..50 {
         let Some(path) = next_path.take() else {
@@ -553,7 +557,9 @@ pub async fn reorder_library_playlist_tracks(
             Some(json!({ "data": data })),
         )
         .await?;
-    client.invalidate_cache_containing("/v1/me/library/playlists").await;
+    client
+        .invalidate_cache_containing("/v1/me/library/playlists")
+        .await;
     Ok(res)
 }
 
@@ -573,7 +579,9 @@ pub async fn remove_library_playlist_tracks(
             &q,
         )
         .await?;
-    client.invalidate_cache_containing("/v1/me/library/playlists").await;
+    client
+        .invalidate_cache_containing("/v1/me/library/playlists")
+        .await;
     Ok(())
 }
 
@@ -604,7 +612,9 @@ pub async fn create_library_playlist_folder(
     let res = client
         .post_json("/v1/me/library/playlist-folders", &q, Some(body))
         .await?;
-    client.invalidate_cache_containing("/v1/me/library/playlist-folders").await;
+    client
+        .invalidate_cache_containing("/v1/me/library/playlist-folders")
+        .await;
     Ok(res)
 }
 
@@ -625,7 +635,9 @@ pub async fn move_library_playlist_to_folder(
             Some(body),
         )
         .await?;
-    client.invalidate_cache_containing("/v1/me/library/playlist-folders").await;
+    client
+        .invalidate_cache_containing("/v1/me/library/playlist-folders")
+        .await;
     Ok(())
 }
 
@@ -642,7 +654,6 @@ pub async fn fetch_library_import_progress(
         )
         .await
 }
-
 
 pub async fn fetch_me_social_profile(
     client: &AmpClient,
@@ -681,7 +692,9 @@ pub async fn fetch_me_social_profile(
                 Ok(v) => Ok(v),
                 Err(ApiError::BadStatus { status: 400, .. }) => {
                     let bare = AmpQuery::new(lang);
-                    client.get_json_no_cache("/v1/me/social/profile", &bare).await
+                    client
+                        .get_json_no_cache("/v1/me/social/profile", &bare)
+                        .await
                 }
                 Err(e) => Err(e),
             }

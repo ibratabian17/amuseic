@@ -38,10 +38,7 @@ pub(crate) fn load_library_snapshot(
 
 /// On-disk snapshot facts for diagnostics: `(path, saved_at_unix, bytes)`.
 /// `None` when no snapshot file exists for the language and sort.
-pub(crate) fn snapshot_disk_info(
-    lang: &str,
-    sort: Option<&str>,
-) -> Option<(PathBuf, u64, u64)> {
+pub(crate) fn snapshot_disk_info(lang: &str, sort: Option<&str>) -> Option<(PathBuf, u64, u64)> {
     let dir = crate::bridge::state::app_support_dir()?;
     let path = library_snapshot_file(&dir, lang, sort);
     let metadata = std::fs::metadata(&path).ok()?;
@@ -64,7 +61,11 @@ pub(crate) fn clear_library_snapshots() {
         return;
     };
     for entry in entries.flatten() {
-        if entry.file_name().to_string_lossy().starts_with("library-songs-") {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("library-songs-")
+        {
             let _ = std::fs::remove_file(entry.path());
         }
     }

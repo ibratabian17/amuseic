@@ -44,7 +44,7 @@ fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
 }
 
-fn is_empty_str(s: &String) -> bool {
+fn is_empty_str(s: &str) -> bool {
     s.is_empty()
 }
 
@@ -591,7 +591,6 @@ impl YouLyFrameEngine {
         self.prev_scroll_mode.clear();
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn set_measured_geometry_json(
         &mut self,
         words_json: &str,
@@ -615,7 +614,6 @@ impl YouLyFrameEngine {
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn set_measured_geometry(
         &mut self,
         words: Vec<MeasuredWordPayload>,
@@ -720,14 +718,13 @@ impl YouLyFrameEngine {
             for rk in &row_keys {
                 let mut rw = rows_map.remove(rk).unwrap_or_default();
                 rw.sort_by_key(|w| w.word_index);
-                if track != 2 && track != 3 {
-                    if let Some(last_mw) = rw.last() {
-                        if let Some(syl) = line.syllables.get(last_mw.word_index) {
-                            if syl.is_split_script {
-                                track_end = track_end.max(syl.end_time_ms + 500.0);
-                            }
-                        }
-                    }
+                if track != 2
+                    && track != 3
+                    && let Some(last_mw) = rw.last()
+                    && let Some(syl) = line.syllables.get(last_mw.word_index)
+                    && syl.is_split_script
+                {
+                    track_end = track_end.max(syl.end_time_ms + 500.0);
                 }
                 normalize_row_x(&mut rw, line, track);
                 sorted_rows.push(rw);
@@ -745,18 +742,18 @@ impl YouLyFrameEngine {
                 let row_container_w = row_words[0].row_container_width;
 
                 let mut next_row_snap_ms = f64::INFINITY;
-                if let Some(next_row) = sorted_rows.get(r_idx + 1) {
-                    if let Some(first_next) = next_row.first() {
-                        let next_syl = if track == 2 {
-                            line.translit_syllables.get(first_next.word_index)
-                        } else {
-                            line.syllables.get(first_next.word_index)
-                        };
-                        if let Some(ns) = next_syl {
-                            if track == 2 || track == 3 || !ns.is_split_script {
-                                next_row_snap_ms = ns.start_time_ms;
-                            }
-                        }
+                if let Some(next_row) = sorted_rows.get(r_idx + 1)
+                    && let Some(first_next) = next_row.first()
+                {
+                    let next_syl = if track == 2 {
+                        line.translit_syllables.get(first_next.word_index)
+                    } else {
+                        line.syllables.get(first_next.word_index)
+                    };
+                    if let Some(ns) = next_syl
+                        && (track == 2 || track == 3 || !ns.is_split_script)
+                    {
+                        next_row_snap_ms = ns.start_time_ms;
                     }
                 }
 
@@ -888,30 +885,28 @@ impl YouLyFrameEngine {
         self.cached_masks = new_masks;
         self.mask_fade_durations = new_fade_durations;
 
-        if let Some(p_idx) = self.current_primary_idx {
-            if let Some(g) = self.line_geoms.get(p_idx) {
-                let max_scroll = (self.container_geom.scroll_height
-                    - self.container_geom.client_height)
-                    .max(0.0);
-                let target_top =
-                    (g.offset_top - self.container_geom.scroll_padding_top).clamp(0.0, max_scroll);
-                self.active_scroll_plan = Some(ScrollAnimationPlan {
-                    mode: ScrollMode::None,
-                    target_top,
-                    delta: 0.0,
-                    effective_zeta: self.spring_config.zeta,
-                    scroll_duration_ms: 0.0,
-                    spring_easing: None,
-                    scrolling_down: true,
-                    line_anims: Vec::new(),
-                });
-                self.additive_flips.clear();
-                self.bg_sibling_flips.clear();
-            }
+        if let Some(p_idx) = self.current_primary_idx
+            && let Some(g) = self.line_geoms.get(p_idx)
+        {
+            let max_scroll =
+                (self.container_geom.scroll_height - self.container_geom.client_height).max(0.0);
+            let target_top =
+                (g.offset_top - self.container_geom.scroll_padding_top).clamp(0.0, max_scroll);
+            self.active_scroll_plan = Some(ScrollAnimationPlan {
+                mode: ScrollMode::None,
+                target_top,
+                delta: 0.0,
+                effective_zeta: self.spring_config.zeta,
+                scroll_duration_ms: 0.0,
+                spring_easing: None,
+                scrolling_down: true,
+                line_anims: Vec::new(),
+            });
+            self.additive_flips.clear();
+            self.bg_sibling_flips.clear();
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn apply_activation_diff(
         &mut self,
         assembled: &AssembledLyrics,
@@ -1169,7 +1164,6 @@ impl YouLyFrameEngine {
         (shifts_vec, has_gap_shifts, had_expired_gap_close)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn decide_scroll(
         &mut self,
         assembled: &AssembledLyrics,
@@ -1213,10 +1207,8 @@ impl YouLyFrameEngine {
                     trigger_primary = Some(p_idx);
                     self.pending_scroll_primary = None;
                 }
-            } else if !scroll_locked {
-                if let Some(pend) = self.pending_scroll_primary.take() {
-                    trigger_primary = Some(pend);
-                }
+            } else if !scroll_locked && let Some(pend) = self.pending_scroll_primary.take() {
+                trigger_primary = Some(pend);
             }
         }
 
@@ -1380,7 +1372,6 @@ impl YouLyFrameEngine {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn build_result(
         &mut self,
         assembled: &AssembledLyrics,
@@ -1482,175 +1473,65 @@ impl YouLyFrameEngine {
                 };
 
             let mut word_evals = Vec::new();
-            if is_active || deact_st_opt.is_some() {
-                if let Some(masks) = self.cached_masks.get(&i) {
-                    for m in masks {
-                        if !is_active {
-                            let Some(deact_st) = deact_st_opt.as_ref() else {
-                                continue;
-                            };
-                            let elapsed_deact =
-                                (wall_time_ms - deact_st.deactivate_wall_ms).max(0.0);
+            if (is_active || deact_st_opt.is_some())
+                && let Some(masks) = self.cached_masks.get(&i)
+            {
+                for m in masks {
+                    if !is_active {
+                        let Some(deact_st) = deact_st_opt.as_ref() else {
+                            continue;
+                        };
+                        let elapsed_deact = (wall_time_ms - deact_st.deactivate_wall_ms).max(0.0);
 
-                            let (fill_state, fill_mask_x) = if !deact_st.no_fade
-                                && elapsed_deact < FILL_TO_END_DURATION_MS
-                            {
-                                if let Some(&start_t) =
-                                    deact_st.catch_start_t_by_track.get(&m.track)
-                                {
-                                    let frac =
-                                        (elapsed_deact / FILL_TO_END_DURATION_MS).clamp(0.0, 1.0);
-                                    let cur_t = (start_t + (1.0 - start_t) * frac).clamp(0.0, 1.0);
-                                    let st = if cur_t <= m.static_lo {
-                                        0u8
-                                    } else if cur_t >= m.static_hi {
-                                        2u8
-                                    } else {
-                                        1u8
-                                    };
-                                    (st, eval_mask_x_px(&m.frames, cur_t))
+                        let (fill_state, fill_mask_x) = if !deact_st.no_fade
+                            && elapsed_deact < FILL_TO_END_DURATION_MS
+                        {
+                            if let Some(&start_t) = deact_st.catch_start_t_by_track.get(&m.track) {
+                                let frac =
+                                    (elapsed_deact / FILL_TO_END_DURATION_MS).clamp(0.0, 1.0);
+                                let cur_t = (start_t + (1.0 - start_t) * frac).clamp(0.0, 1.0);
+                                let st = if cur_t <= m.static_lo {
+                                    0u8
+                                } else if cur_t >= m.static_hi {
+                                    2u8
                                 } else {
-                                    (0u8, 0.0)
-                                }
+                                    1u8
+                                };
+                                (st, eval_mask_x_px(&m.frames, cur_t))
                             } else {
                                 (0u8, 0.0)
-                            };
-
-                            let drop_lift_em = if !deact_st.no_fade
-                                && (m.track == 0 || m.track == 1)
-                                && !m.is_growable
-                                && elapsed_deact < CSS_SPRING_ELEVATION_DURATION_MS
-                            {
-                                if let Some(&lift0) =
-                                    deact_st.lift_at_deact_by_word.get(&(m.track, m.word_index))
-                                {
-                                    let p = (elapsed_deact / CSS_SPRING_ELEVATION_DURATION_MS)
-                                        .clamp(0.0, 1.0);
-                                    lift0
-                                        * (1.0
-                                            - eval_linear_easing(
-                                                &SPRING_ELEVATION_TIMING_POINTS,
-                                                p,
-                                            ))
-                                } else {
-                                    0.0
-                                }
-                            } else {
-                                0.0
-                            };
-
-                            let char_emphasis = if !is_lightweight
-                                && !deact_st.no_fade
-                                && m.is_growable
-                                && m.word_total_chars > 0
-                                && m.syl_non_space_chars > 0
-                                && word_clock_ms >= m.word_start_ms
-                            {
-                                let elapsed_word_ms = word_clock_ms - m.word_start_ms;
-                                (0..m.syl_non_space_chars)
-                                    .map(|local_ci| {
-                                        let global_ci = m.char_index_offset + local_ci;
-                                        let s = eval_emphasis_at_elapsed_ms(
-                                            m.word_duration_ms,
-                                            m.word_total_chars,
-                                            global_ci,
-                                            elapsed_word_ms,
-                                            CSS_LYRICS_ELEVATION_EM,
-                                        );
-                                        let cur_at_deact_ms =
-                                            deact_st.word_clock_at_deact_ms - m.word_start_ms;
-                                        let fall = eval_emphasis_fall_em_at_snapshot(
-                                            m.word_duration_ms,
-                                            m.word_total_chars,
-                                            global_ci,
-                                            cur_at_deact_ms,
-                                            elapsed_deact,
-                                            CSS_LYRICS_ELEVATION_EM,
-                                        );
-                                        FrameCharEmphasis {
-                                            tx_em: round_milli(s.translate_x_em),
-                                            ty_em: round_milli(s.translate_y_em + fall),
-                                            scale: round_milli(s.scale),
-                                            glow_opacity: round_milli(s.glow_opacity),
-                                        }
-                                    })
-                                    .collect()
-                            } else {
-                                Vec::new()
-                            };
-
-                            let track_catching = !deact_st.no_fade
-                                && elapsed_deact < FILL_TO_END_DURATION_MS
-                                && deact_st.catch_start_t_by_track.contains_key(&m.track);
-                            if track_catching
-                                || fill_state != 0
-                                || drop_lift_em.abs() > 1e-4
-                                || !char_emphasis.is_empty()
-                            {
-                                word_evals.push(FrameWordEval {
-                                    word_index: m.word_index,
-                                    track: m.track,
-                                    state: fill_state,
-                                    mask_pos_x: round_px(fill_mask_x),
-                                    item_width: round_px(m.item_width),
-                                    fade_width: round_px(m.fade_width),
-                                    dim_alpha: CSS_MASK_DIM_ALPHA,
-                                    rtl: m.rtl,
-                                    lift_em: round_milli(drop_lift_em),
-                                    char_emphasis,
-                                });
                             }
-                            continue;
-                        }
-
-                        if !assembled.is_word_by_word {
-                            word_evals.push(FrameWordEval {
-                                word_index: m.word_index,
-                                track: m.track,
-                                state: 2,
-                                mask_pos_x: 0.0,
-                                item_width: m.item_width,
-                                fade_width: m.fade_width,
-                                dim_alpha: CSS_MASK_DIM_ALPHA,
-                                rtl: m.rtl,
-                                lift_em: 0.0,
-                                char_emphasis: Vec::new(),
-                            });
-                            continue;
-                        }
-
-                        let dur = (m.track_end_ms - m.track_start_ms).max(1.0);
-                        let t_norm = ((word_clock_ms - m.track_start_ms) / dur).clamp(0.0, 1.0);
-                        let state = if word_clock_ms <= m.track_start_ms || t_norm <= m.static_lo {
-                            0u8
-                        } else if word_clock_ms >= m.track_end_ms || t_norm >= m.static_hi {
-                            2u8
                         } else {
-                            1u8
+                            (0u8, 0.0)
                         };
-                        let mask_x = eval_mask_x_px(&m.frames, t_norm);
 
-                        let elapsed_syl_ms = word_clock_ms - m.syl_start_ms;
-                        let lift_em = if !is_lightweight
+                        let drop_lift_em = if !deact_st.no_fade
                             && (m.track == 0 || m.track == 1)
                             && !m.is_growable
-                            && elapsed_syl_ms >= 0.0
+                            && elapsed_deact < CSS_SPRING_ELEVATION_DURATION_MS
                         {
-                            let p =
-                                (elapsed_syl_ms / CSS_SPRING_ELEVATION_DURATION_MS).clamp(0.0, 1.0);
-                            CSS_LYRICS_ELEVATION_EM
-                                * eval_linear_easing(&SPRING_ELEVATION_TIMING_POINTS, p)
+                            if let Some(&lift0) =
+                                deact_st.lift_at_deact_by_word.get(&(m.track, m.word_index))
+                            {
+                                let p = (elapsed_deact / CSS_SPRING_ELEVATION_DURATION_MS)
+                                    .clamp(0.0, 1.0);
+                                lift0
+                                    * (1.0 - eval_linear_easing(&SPRING_ELEVATION_TIMING_POINTS, p))
+                            } else {
+                                0.0
+                            }
                         } else {
                             0.0
                         };
 
-                        let elapsed_word_ms = word_clock_ms - m.word_start_ms;
                         let char_emphasis = if !is_lightweight
+                            && !deact_st.no_fade
                             && m.is_growable
                             && m.word_total_chars > 0
                             && m.syl_non_space_chars > 0
-                            && elapsed_word_ms >= 0.0
+                            && word_clock_ms >= m.word_start_ms
                         {
+                            let elapsed_word_ms = word_clock_ms - m.word_start_ms;
                             (0..m.syl_non_space_chars)
                                 .map(|local_ci| {
                                     let global_ci = m.char_index_offset + local_ci;
@@ -1661,9 +1542,19 @@ impl YouLyFrameEngine {
                                         elapsed_word_ms,
                                         CSS_LYRICS_ELEVATION_EM,
                                     );
+                                    let cur_at_deact_ms =
+                                        deact_st.word_clock_at_deact_ms - m.word_start_ms;
+                                    let fall = eval_emphasis_fall_em_at_snapshot(
+                                        m.word_duration_ms,
+                                        m.word_total_chars,
+                                        global_ci,
+                                        cur_at_deact_ms,
+                                        elapsed_deact,
+                                        CSS_LYRICS_ELEVATION_EM,
+                                    );
                                     FrameCharEmphasis {
                                         tx_em: round_milli(s.translate_x_em),
-                                        ty_em: round_milli(s.translate_y_em),
+                                        ty_em: round_milli(s.translate_y_em + fall),
                                         scale: round_milli(s.scale),
                                         glow_opacity: round_milli(s.glow_opacity),
                                     }
@@ -1673,19 +1564,111 @@ impl YouLyFrameEngine {
                             Vec::new()
                         };
 
+                        let track_catching = !deact_st.no_fade
+                            && elapsed_deact < FILL_TO_END_DURATION_MS
+                            && deact_st.catch_start_t_by_track.contains_key(&m.track);
+                        if track_catching
+                            || fill_state != 0
+                            || drop_lift_em.abs() > 1e-4
+                            || !char_emphasis.is_empty()
+                        {
+                            word_evals.push(FrameWordEval {
+                                word_index: m.word_index,
+                                track: m.track,
+                                state: fill_state,
+                                mask_pos_x: round_px(fill_mask_x),
+                                item_width: round_px(m.item_width),
+                                fade_width: round_px(m.fade_width),
+                                dim_alpha: CSS_MASK_DIM_ALPHA,
+                                rtl: m.rtl,
+                                lift_em: round_milli(drop_lift_em),
+                                char_emphasis,
+                            });
+                        }
+                        continue;
+                    }
+
+                    if !assembled.is_word_by_word {
                         word_evals.push(FrameWordEval {
                             word_index: m.word_index,
                             track: m.track,
-                            state,
-                            mask_pos_x: round_px(mask_x),
-                            item_width: round_px(m.item_width),
-                            fade_width: round_px(m.fade_width),
+                            state: 2,
+                            mask_pos_x: 0.0,
+                            item_width: m.item_width,
+                            fade_width: m.fade_width,
                             dim_alpha: CSS_MASK_DIM_ALPHA,
                             rtl: m.rtl,
-                            lift_em: round_milli(lift_em),
-                            char_emphasis,
+                            lift_em: 0.0,
+                            char_emphasis: Vec::new(),
                         });
+                        continue;
                     }
+
+                    let dur = (m.track_end_ms - m.track_start_ms).max(1.0);
+                    let t_norm = ((word_clock_ms - m.track_start_ms) / dur).clamp(0.0, 1.0);
+                    let state = if word_clock_ms <= m.track_start_ms || t_norm <= m.static_lo {
+                        0u8
+                    } else if word_clock_ms >= m.track_end_ms || t_norm >= m.static_hi {
+                        2u8
+                    } else {
+                        1u8
+                    };
+                    let mask_x = eval_mask_x_px(&m.frames, t_norm);
+
+                    let elapsed_syl_ms = word_clock_ms - m.syl_start_ms;
+                    let lift_em = if !is_lightweight
+                        && (m.track == 0 || m.track == 1)
+                        && !m.is_growable
+                        && elapsed_syl_ms >= 0.0
+                    {
+                        let p = (elapsed_syl_ms / CSS_SPRING_ELEVATION_DURATION_MS).clamp(0.0, 1.0);
+                        CSS_LYRICS_ELEVATION_EM
+                            * eval_linear_easing(&SPRING_ELEVATION_TIMING_POINTS, p)
+                    } else {
+                        0.0
+                    };
+
+                    let elapsed_word_ms = word_clock_ms - m.word_start_ms;
+                    let char_emphasis = if !is_lightweight
+                        && m.is_growable
+                        && m.word_total_chars > 0
+                        && m.syl_non_space_chars > 0
+                        && elapsed_word_ms >= 0.0
+                    {
+                        (0..m.syl_non_space_chars)
+                            .map(|local_ci| {
+                                let global_ci = m.char_index_offset + local_ci;
+                                let s = eval_emphasis_at_elapsed_ms(
+                                    m.word_duration_ms,
+                                    m.word_total_chars,
+                                    global_ci,
+                                    elapsed_word_ms,
+                                    CSS_LYRICS_ELEVATION_EM,
+                                );
+                                FrameCharEmphasis {
+                                    tx_em: round_milli(s.translate_x_em),
+                                    ty_em: round_milli(s.translate_y_em),
+                                    scale: round_milli(s.scale),
+                                    glow_opacity: round_milli(s.glow_opacity),
+                                }
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+
+                    word_evals.push(FrameWordEval {
+                        word_index: m.word_index,
+                        track: m.track,
+                        state,
+                        mask_pos_x: round_px(mask_x),
+                        item_width: round_px(m.item_width),
+                        fade_width: round_px(m.fade_width),
+                        dim_alpha: CSS_MASK_DIM_ALPHA,
+                        rtl: m.rtl,
+                        lift_em: round_milli(lift_em),
+                        char_emphasis,
+                    });
                 }
             }
 

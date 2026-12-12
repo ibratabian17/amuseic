@@ -490,7 +490,10 @@ impl Route {
                 kind: None,
                 genre_id: Some(g),
             } => format!("/charts?genreId={}", percent_encode_component(g)),
-            Self::Charts { kind: None, genre_id: None } => "/charts".into(),
+            Self::Charts {
+                kind: None,
+                genre_id: None,
+            } => "/charts".into(),
             Self::Profile { handle } => format!("/profile/{handle}"),
             Self::Credits { id } => format!("/credits/{id}"),
             Self::LyricsSnippet { id, .. } => format!("/lyrics/{id}"),

@@ -228,18 +228,24 @@ mod tests {
     #[test]
     fn bass_lands_in_low_and_treble_in_high() {
         let mut a = LoudnessAnalyzer::new();
-        let low = a.ingest_mono(&sine(80.0, 48_000.0, 16_384, 0.8), 48_000.0).unwrap();
+        let low = a
+            .ingest_mono(&sine(80.0, 48_000.0, 16_384, 0.8), 48_000.0)
+            .unwrap();
         assert!(low.low > low.mid && low.low > low.high, "{low:?}");
 
         let mut b = LoudnessAnalyzer::new();
-        let high = b.ingest_mono(&sine(9_000.0, 48_000.0, 16_384, 0.8), 48_000.0).unwrap();
+        let high = b
+            .ingest_mono(&sine(9_000.0, 48_000.0, 16_384, 0.8), 48_000.0)
+            .unwrap();
         assert!(high.high > high.low && high.high > high.mid, "{high:?}");
     }
 
     #[test]
     fn overall_is_the_050_035_015_mixture() {
         let mut a = LoudnessAnalyzer::new();
-        let l = a.ingest_mono(&sine(200.0, 44_100.0, 16_384, 0.5), 44_100.0).unwrap();
+        let l = a
+            .ingest_mono(&sine(200.0, 44_100.0, 16_384, 0.5), 44_100.0)
+            .unwrap();
         let want = l.low * 0.5 + l.mid * 0.35 + l.high * 0.15;
         assert!((l.overall - want).abs() < 1e-6, "{l:?} want {want}");
     }
@@ -247,7 +253,9 @@ mod tests {
     #[test]
     fn release_is_slow_attack_is_instant() {
         let mut a = LoudnessAnalyzer::new();
-        let loud = a.ingest_mono(&sine(60.0, 48_000.0, 8_192, 0.9), 48_000.0).unwrap();
+        let loud = a
+            .ingest_mono(&sine(60.0, 48_000.0, 8_192, 0.9), 48_000.0)
+            .unwrap();
         // 512 silent frames is one hop: the window still holds most of the tone.
         let after = a.ingest_mono(&vec![0.0; 8_192], 48_000.0).unwrap();
         assert!(after.low < loud.low);
@@ -276,7 +284,12 @@ mod tests {
     fn stale_samples_read_as_silence() {
         clear();
         assert_eq!(latest_fresh(), Lanes::SILENT);
-        publish(Lanes { low: 0.5, mid: 0.25, high: 0.1, overall: 0.4 });
+        publish(Lanes {
+            low: 0.5,
+            mid: 0.25,
+            high: 0.1,
+            overall: 0.4,
+        });
         assert_eq!(latest_fresh().low, 0.5);
         std::thread::sleep(std::time::Duration::from_millis(MAX_SAMPLE_AGE_MS + 60));
         assert_eq!(latest_fresh(), Lanes::SILENT);

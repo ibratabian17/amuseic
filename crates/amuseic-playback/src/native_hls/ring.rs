@@ -61,11 +61,7 @@ impl SpscFrameRing {
         let ft = self.flush_target.load(Ordering::Acquire);
         let raw = w.wrapping_sub(r);
         let after_flush = w.wrapping_sub(ft);
-        if after_flush <= raw {
-            after_flush
-        } else {
-            raw
-        }
+        if after_flush <= raw { after_flush } else { raw }
     }
 
     #[inline]
@@ -120,7 +116,9 @@ impl SpscFrameRing {
                 };
             }
         }
-        self.write_pos.0.store(w.wrapping_add(take), Ordering::Release);
+        self.write_pos
+            .0
+            .store(w.wrapping_add(take), Ordering::Release);
         take
     }
 
@@ -149,7 +147,9 @@ impl SpscFrameRing {
                 std::ptr::copy_nonoverlapping(frames.as_ptr().add(first), base_ptr, rem);
             }
         }
-        self.write_pos.0.store(w.wrapping_add(take), Ordering::Release);
+        self.write_pos
+            .0
+            .store(w.wrapping_add(take), Ordering::Release);
         take
     }
 
@@ -189,7 +189,9 @@ impl SpscFrameRing {
                 std::ptr::copy_nonoverlapping(base_ptr, dst.as_mut_ptr().add(first), rem);
             }
         }
-        self.read_pos.0.store(r.wrapping_add(take), Ordering::Release);
+        self.read_pos
+            .0
+            .store(r.wrapping_add(take), Ordering::Release);
         take
     }
 
@@ -247,4 +249,3 @@ impl SpscFrameRing {
         (sum / ((n * 2) as f64)).sqrt() as f32
     }
 }
-

@@ -372,22 +372,20 @@ impl KeychainWithFallbackStore {
 
 impl CredentialStore for KeychainWithFallbackStore {
     fn get(&self, key: StorageKey) -> Option<String> {
-        if self.use_keychain() {
-            if let Ok(Some(val)) = self.keychain.get_password(&self.service, key.as_str()) {
-                if !val.is_empty() {
-                    return Some(val);
-                }
-            }
+        if self.use_keychain()
+            && let Ok(Some(val)) = self.keychain.get_password(&self.service, key.as_str())
+            && !val.is_empty()
+        {
+            return Some(val);
         }
-        if let Ok(_guard) = self.io_lock.lock() {
-            if let Some(val) = self
+        if let Ok(_guard) = self.io_lock.lock()
+            && let Some(val) = self
                 .read_fallback()
                 .get(key.as_str())
                 .filter(|v| !v.is_empty())
                 .cloned()
-            {
-                return Some(val);
-            }
+        {
+            return Some(val);
         }
         None
     }
@@ -420,7 +418,6 @@ impl CredentialStore for KeychainWithFallbackStore {
         }
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReflectOutcome {
@@ -488,7 +485,6 @@ impl Reflector {
         futures::future::join_all(futs).await
     }
 }
-
 
 #[derive(Debug, Clone)]
 struct SubscriptionCacheEntry {
@@ -877,52 +873,50 @@ impl StoreKit {
             .header("Referer", "https://music.apple.com/")
             .send()
             .await
+            && social_resp.status().is_success()
+            && let Ok(social) = social_resp.json::<Value>().await
         {
-            if social_resp.status().is_success() {
-                if let Ok(social) = social_resp.json::<Value>().await {
-                    let profile_attrs = social
-                        .pointer("/resources/personal-social-profiles/me/attributes")
-                        .or_else(|| {
-                            social
-                                .pointer("/resources/personal-social-profiles")
-                                .and_then(Value::as_object)
-                                .and_then(|m| m.values().next())
-                                .and_then(|v| v.get("attributes"))
-                        })
-                        .or_else(|| {
-                            social
-                                .pointer("/resources/social-profiles")
-                                .and_then(Value::as_object)
-                                .and_then(|m| m.values().next())
-                                .and_then(|v| v.get("attributes"))
-                        });
-                    if let Some(attrs) = profile_attrs {
-                        if let Some(n) = attrs
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                        {
-                            display_name = n.to_owned();
-                        }
-                        if let Some(h) = attrs
-                            .get("handle")
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                        {
-                            handle = h.to_owned();
-                        }
-                        if let Some(art) = attrs.pointer("/artwork/url").and_then(Value::as_str) {
-                            avatar_url = format_artwork_url(
-                                art,
-                                120,
-                                120,
-                                Some("bb"),
-                                None,
-                                ArtworkFormat::Jpeg,
-                                1.0,
-                            );
-                        }
-                    }
+            let profile_attrs = social
+                .pointer("/resources/personal-social-profiles/me/attributes")
+                .or_else(|| {
+                    social
+                        .pointer("/resources/personal-social-profiles")
+                        .and_then(Value::as_object)
+                        .and_then(|m| m.values().next())
+                        .and_then(|v| v.get("attributes"))
+                })
+                .or_else(|| {
+                    social
+                        .pointer("/resources/social-profiles")
+                        .and_then(Value::as_object)
+                        .and_then(|m| m.values().next())
+                        .and_then(|v| v.get("attributes"))
+                });
+            if let Some(attrs) = profile_attrs {
+                if let Some(n) = attrs
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    display_name = n.to_owned();
+                }
+                if let Some(h) = attrs
+                    .get("handle")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    handle = h.to_owned();
+                }
+                if let Some(art) = attrs.pointer("/artwork/url").and_then(Value::as_str) {
+                    avatar_url = format_artwork_url(
+                        art,
+                        120,
+                        120,
+                        Some("bb"),
+                        None,
+                        ArtworkFormat::Jpeg,
+                        1.0,
+                    );
                 }
             }
         }
@@ -944,64 +938,60 @@ impl StoreKit {
             .header("Referer", "https://music.apple.com/")
             .send()
             .await
+            && info_resp.status().is_success()
+            && let Ok(mut info) = info_resp.json::<Value>().await
         {
-            if info_resp.status().is_success() {
-                if let Ok(mut info) = info_resp.json::<Value>().await {
-                    let empty_priv = info
-                        .get("privacyAcknowledgement")
-                        .and_then(Value::as_object)
-                        .is_some_and(|m| m.is_empty());
-                    if empty_priv {
-                        let refresh_url = format!(
-                            "{}/account/web/infoRefresh",
-                            self.endpoints.itunes_buy_base.trim_end_matches('/')
-                        );
-                        match self
-                            .http
-                            .get(&refresh_url)
-                            .header("Authorization", format!("Bearer {dev}"))
-                            .header("Media-User-Token", &ut)
-                            .header("Origin", "https://music.apple.com")
-                            .header("Referer", "https://music.apple.com/")
-                            .send()
-                            .await
-                        {
-                            Ok(ref_resp) if ref_resp.status().is_success() => {
-                                if let Ok(cids) = ref_resp.json::<Value>().await {
-                                    self.apply_cids(&cids).await;
-                                }
-                            }
-                            _ => {
-                            }
-                        }
-                        if let Ok(info2_resp) = self
-                            .http
-                            .get(&info_url)
-                            .header("Authorization", format!("Bearer {dev}"))
-                            .header("Media-User-Token", &ut)
-                            .header("Origin", "https://music.apple.com")
-                            .header("Referer", "https://music.apple.com/")
-                            .send()
-                            .await
-                        {
-                            if let Ok(info2) = info2_resp.json::<Value>().await {
-                                info = info2;
-                            }
+            let empty_priv = info
+                .get("privacyAcknowledgement")
+                .and_then(Value::as_object)
+                .is_some_and(|m| m.is_empty());
+            if empty_priv {
+                let refresh_url = format!(
+                    "{}/account/web/infoRefresh",
+                    self.endpoints.itunes_buy_base.trim_end_matches('/')
+                );
+                match self
+                    .http
+                    .get(&refresh_url)
+                    .header("Authorization", format!("Bearer {dev}"))
+                    .header("Media-User-Token", &ut)
+                    .header("Origin", "https://music.apple.com")
+                    .header("Referer", "https://music.apple.com/")
+                    .send()
+                    .await
+                {
+                    Ok(ref_resp) if ref_resp.status().is_success() => {
+                        if let Ok(cids) = ref_resp.json::<Value>().await {
+                            self.apply_cids(&cids).await;
                         }
                     }
-
-                    is_u13 = info.get("isU13").and_then(Value::as_bool).unwrap_or(false);
-                    parental_controls_enabled = info
-                        .pointer("/parentalControlsData/musicParentalControlsEnabled")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
-                    let gdpr_ver = info
-                        .pointer("/privacyAcknowledgement/com.apple.onboarding.musicappweb")
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0);
-                    needs_gdpr = gdpr_ver < 1;
+                    _ => {}
+                }
+                if let Ok(info2_resp) = self
+                    .http
+                    .get(&info_url)
+                    .header("Authorization", format!("Bearer {dev}"))
+                    .header("Media-User-Token", &ut)
+                    .header("Origin", "https://music.apple.com")
+                    .header("Referer", "https://music.apple.com/")
+                    .send()
+                    .await
+                    && let Ok(info2) = info2_resp.json::<Value>().await
+                {
+                    info = info2;
                 }
             }
+
+            is_u13 = info.get("isU13").and_then(Value::as_bool).unwrap_or(false);
+            parental_controls_enabled = info
+                .pointer("/parentalControlsData/musicParentalControlsEnabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let gdpr_ver = info
+                .pointer("/privacyAcknowledgement/com.apple.onboarding.musicappweb")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            needs_gdpr = gdpr_ver < 1;
         }
 
         let summary = AccountSummary {

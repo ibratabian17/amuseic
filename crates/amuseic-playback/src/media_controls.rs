@@ -142,7 +142,9 @@ impl OsMediaControls {
                     None
                 }
                 Err(_) => {
-                    tracing::warn!("souvlaki panicked during initialization; disabling OS media controls");
+                    tracing::warn!(
+                        "souvlaki panicked during initialization; disabling OS media controls"
+                    );
                     None
                 }
             }

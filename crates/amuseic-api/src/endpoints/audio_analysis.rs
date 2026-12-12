@@ -224,7 +224,8 @@ impl AudioAnalysisPayload {
                 || (span.strength == VocalStrength::Medium
                     && effective_end_ms.saturating_sub(span.end_ms) <= 18_000);
             if is_prominent {
-                last_strong_end = Some(last_strong_end.map_or(span.end_ms, |prev| prev.max(span.end_ms)));
+                last_strong_end =
+                    Some(last_strong_end.map_or(span.end_ms, |prev| prev.max(span.end_ms)));
             }
         }
         let mut vocal_end = last_strong_end?;
@@ -335,7 +336,8 @@ impl AudioAnalysisPayload {
             (false, false)
         };
 
-        if !outro_is_gentle && (outro_instrumental_ms < 2500 || (intro_is_hard && energy_a >= 0.55)) {
+        if !outro_is_gentle && (outro_instrumental_ms < 2500 || (intro_is_hard && energy_a >= 0.55))
+        {
             return AutomaticCrossfadePlan::default();
         }
 
@@ -368,10 +370,10 @@ impl AudioAnalysisPayload {
             2800
         };
 
-        if let Some(intro_voc_ms) = next_vocal_start_ms {
-            if !next_immediate_vocals {
-                target_ms = target_ms.min(intro_voc_ms.saturating_add(400).max(1800));
-            }
+        if let Some(intro_voc_ms) = next_vocal_start_ms
+            && !next_immediate_vocals
+        {
+            target_ms = target_ms.min(intro_voc_ms.saturating_add(400).max(1800));
         }
         target_ms = target_ms.min(outro_instrumental_ms).clamp(1500, 7500);
 
@@ -426,9 +428,18 @@ fn parse_section_metric(attrs: &Value, key: &str) -> SectionMetric {
         };
     }
     SectionMetric {
-        beginning: obj.get("beginning").and_then(Value::as_f64).filter(|v| v.is_finite()),
-        ending: obj.get("ending").and_then(Value::as_f64).filter(|v| v.is_finite()),
-        main: obj.get("main").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        beginning: obj
+            .get("beginning")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite()),
+        ending: obj
+            .get("ending")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite()),
+        main: obj
+            .get("main")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite()),
     }
 }
 
@@ -444,9 +455,18 @@ fn parse_loudness_section(v: Option<&Value>) -> LoudnessSection {
         };
     }
     LoudnessSection {
-        value: obj.get("value").and_then(Value::as_f64).filter(|x| x.is_finite()),
-        peak: obj.get("peak").and_then(Value::as_f64).filter(|x| x.is_finite()),
-        range: obj.get("range").and_then(Value::as_f64).filter(|x| x.is_finite()),
+        value: obj
+            .get("value")
+            .and_then(Value::as_f64)
+            .filter(|x| x.is_finite()),
+        peak: obj
+            .get("peak")
+            .and_then(Value::as_f64)
+            .filter(|x| x.is_finite()),
+        range: obj
+            .get("range")
+            .and_then(Value::as_f64)
+            .filter(|x| x.is_finite()),
     }
 }
 
@@ -466,8 +486,11 @@ fn parse_u64_ms_array(v: Option<&Value>) -> Vec<u64> {
     };
     arr.iter()
         .filter_map(|item| {
-            item.as_u64()
-                .or_else(|| item.as_f64().filter(|x| x.is_finite() && *x >= 0.0).map(|x| x.round() as u64))
+            item.as_u64().or_else(|| {
+                item.as_f64()
+                    .filter(|x| x.is_finite() && *x >= 0.0)
+                    .map(|x| x.round() as u64)
+            })
         })
         .collect()
 }
@@ -494,16 +517,28 @@ pub fn parse_audio_analysis_response(body: &Value, song_id: &str) -> AudioAnalys
         }
     } else if let Some(obj) = bpm_obj {
         AudioBpm {
-            beginning: obj.get("beginning").and_then(Value::as_f64).filter(|v| v.is_finite()),
-            ending: obj.get("ending").and_then(Value::as_f64).filter(|v| v.is_finite()),
-            main: obj.get("main").and_then(Value::as_f64).filter(|v| v.is_finite()),
+            beginning: obj
+                .get("beginning")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite()),
+            ending: obj
+                .get("ending")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite()),
+            main: obj
+                .get("main")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite()),
             percent_deviation: obj
                 .get("percentDeviation")
                 .and_then(Value::as_f64)
                 .filter(|v| v.is_finite()),
         }
     } else {
-        let flat = attrs.get("tempo").and_then(Value::as_f64).filter(|v| v.is_finite());
+        let flat = attrs
+            .get("tempo")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite());
         AudioBpm {
             beginning: flat,
             ending: flat,
@@ -621,8 +656,7 @@ pub async fn fetch_song_audio_analysis(
         if let Ok(lib_body) = client
             .get_json(&format!("/v1/me/library/songs/{catalog_id}"), &q)
             .await
-        {
-            if let Some(cid) = lib_body
+            && let Some(cid) = lib_body
                 .pointer("/data/0/relationships/catalog/data/0/id")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
@@ -633,9 +667,8 @@ pub async fn fetch_song_audio_analysis(
                         .and_then(|s| s.get("id").and_then(Value::as_str))
                         .map(str::to_owned)
                 })
-            {
-                catalog_id = cid;
-            }
+        {
+            catalog_id = cid;
         }
     }
 
@@ -653,7 +686,6 @@ pub async fn fetch_song_audio_analysis(
 
     Ok(parse_audio_analysis_response(&body, &catalog_id))
 }
-
 
 #[cfg(test)]
 mod audio_analysis_tests {
@@ -764,7 +796,10 @@ mod audio_analysis_tests {
         let plan = cur.compute_automatic_crossfade_plan(252_000, Some(&next));
         assert!(plan.duration_ms >= 2000 && plan.duration_ms <= 8000);
         let start = plan.start_at_ms.expect("should compute start_at_ms");
-        assert!(start >= 241_800, "must not clash with outgoing vocals (got {start})");
+        assert!(
+            start >= 241_800,
+            "must not clash with outgoing vocals (got {start})"
+        );
         assert_eq!(plan.curve, CrossfadeCurveHint::EqualPower);
         assert!(plan.in_fade_ratio >= 0.25 && plan.in_fade_ratio <= 1.0);
         assert_eq!(plan.bass_swap, 0.0);
@@ -941,7 +976,12 @@ mod audio_analysis_tests {
         });
         let track = parse_audio_analysis_response(&body, "1878341127");
         assert_eq!(track.first_prominent_vocal_start_ms(), Some(27_300));
-        assert_eq!(track.compute_automatic_crossfade_plan(300_000, None).duration_ms, 0);
+        assert_eq!(
+            track
+                .compute_automatic_crossfade_plan(300_000, None)
+                .duration_ms,
+            0
+        );
 
         let fading_prev = AudioAnalysisPayload {
             song_id: "fading_prev".into(),

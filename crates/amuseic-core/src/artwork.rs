@@ -222,14 +222,11 @@ pub fn format_artwork_url(
         } else {
             out = out.replace("{c}", "bb");
         }
-        if (!base.contains("{c}") && crop.is_some()) || !base.contains("{f}") {
-            if let Some((prefix, last_seg)) = out.rsplit_once('/') {
-                if let Some(rewritten) =
-                    rewrite_concrete_segment(last_seg, w, h, crop, quality, format)
-                {
-                    out = format!("{prefix}/{rewritten}");
-                }
-            }
+        if ((!base.contains("{c}") && crop.is_some()) || !base.contains("{f}"))
+            && let Some((prefix, last_seg)) = out.rsplit_once('/')
+            && let Some(rewritten) = rewrite_concrete_segment(last_seg, w, h, crop, quality, format)
+        {
+            out = format!("{prefix}/{rewritten}");
         }
         apply_quality(&out, quality)
     } else if let Some((prefix, last_seg)) = base.rsplit_once('/') {

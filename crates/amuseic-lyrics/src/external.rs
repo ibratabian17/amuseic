@@ -74,7 +74,11 @@ fn build_translit_words_from_syllabus(
     words: &[LyricWord],
     rom_texts: &[Option<String>],
 ) -> Vec<LyricWord> {
-    if words.is_empty() || !rom_texts.iter().any(|r| r.as_deref().is_some_and(|s| !s.trim().is_empty())) {
+    if words.is_empty()
+        || !rom_texts
+            .iter()
+            .any(|r| r.as_deref().is_some_and(|s| !s.trim().is_empty()))
+    {
         return Vec::new();
     }
     words
@@ -299,28 +303,24 @@ pub fn parse_kpoe_json(json_str: &str, opts: &ParseOptions) -> Option<ParsedLyri
         let mut transliteration = build_translit_words_from_syllabus(&fg_words, &fg_rom_texts);
         let mut bg_transliteration = build_translit_words_from_syllabus(&bg_words, &bg_rom_texts);
 
-        if transliteration.is_empty() {
-            if let Some(tsyl) = item
+        if transliteration.is_empty()
+            && let Some(tsyl) = item
                 .get("transliteration")
                 .and_then(|t| t.get("syllabus"))
                 .and_then(Value::as_array)
-            {
-                if tsyl.len() == fg_words.len() && !fg_words.is_empty() {
-                    let texts: Vec<Option<String>> = tsyl
-                        .iter()
-                        .map(|s| s.get("text").and_then(Value::as_str).map(str::to_owned))
-                        .collect();
-                    transliteration = build_translit_words_from_syllabus(&fg_words, &texts);
-                }
-            }
+            && tsyl.len() == fg_words.len()
+            && !fg_words.is_empty()
+        {
+            let texts: Vec<Option<String>> = tsyl
+                .iter()
+                .map(|s| s.get("text").and_then(Value::as_str).map(str::to_owned))
+                .collect();
+            transliteration = build_translit_words_from_syllabus(&fg_words, &texts);
         }
 
         let transliteration_text = item
             .get("transliteration")
-            .and_then(|t| {
-                t.as_str()
-                    .or_else(|| t.get("text").and_then(Value::as_str))
-            })
+            .and_then(|t| t.as_str().or_else(|| t.get("text").and_then(Value::as_str)))
             .or_else(|| item.get("romanizedText").and_then(Value::as_str))
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -540,10 +540,10 @@ pub fn parse_lrclib_json(json_str: &str, opts: &ParseOptions) -> Option<ParsedLy
         None
     };
 
-    if parsed.is_none() {
-        if let Some(plain) = root.get("plainLyrics").and_then(Value::as_str) {
-            parsed = parse_plain_text(plain, opts);
-        }
+    if parsed.is_none()
+        && let Some(plain) = root.get("plainLyrics").and_then(Value::as_str)
+    {
+        parsed = parse_plain_text(plain, opts);
     }
 
     let mut parsed = parsed?;
@@ -582,10 +582,10 @@ pub fn parse_unison_json(
         _ => parse_plain_text(raw_lyrics, opts)?,
     };
 
-    if parsed.lang.is_empty() {
-        if let Some(lang) = data.get("language").and_then(Value::as_str) {
-            parsed.lang = lang.to_owned();
-        }
+    if parsed.lang.is_empty()
+        && let Some(lang) = data.get("language").and_then(Value::as_str)
+    {
+        parsed.lang = lang.to_owned();
     }
 
     let video_id = data

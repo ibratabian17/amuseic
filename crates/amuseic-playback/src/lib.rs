@@ -18,7 +18,10 @@ pub mod traits;
 pub mod video_server;
 pub mod widevine_cdm;
 
-pub use cast::{CastAudioTap, CastDevice, CastDirectSource, CastManager, CastProtocol, CastRemoteEvent, CastStatus, CastTrackMetadata};
+pub use cast::{
+    CastAudioTap, CastDevice, CastDirectSource, CastManager, CastProtocol, CastRemoteEvent,
+    CastStatus, CastTrackMetadata,
+};
 pub use eac3::Eac3Decoder;
 pub use eq::{EQ_BAND_COUNT, MuseicEqConfig, SharedEqEngine};
 pub use fairplay::{
@@ -31,8 +34,8 @@ pub use sing::{SharedSingEngine, SingBackendMode, SingModeEngine, SingModelKind}
 pub use sound_check::{SOUND_CHECK_TARGET_LUFS, SoundCheckMeter, loudness_db_to_gain};
 pub use traits::{
     AudioFormat, AudioQuality, BackendState, BoxFuture, CrossfadeConfig, CrossfadeCurve,
-    CrossfadeMode, CrossfadePlan, LoadSource,
-    MediaMetadata, PlaybackBackend, PlaybackEvent, PlaybackError, TimedMetadata,
+    CrossfadeMode, CrossfadePlan, LoadSource, MediaMetadata, PlaybackBackend, PlaybackError,
+    PlaybackEvent, TimedMetadata,
 };
 pub use video_server::{LocalHlsServerHandle, SubtitleCue, SubtitleTrack};
 pub use widevine_cdm::{WidevineCdmManager, WvdDeviceInfo};

@@ -135,7 +135,10 @@ pub fn cached_url(url: &str, rt: &Handle) -> String {
     let Some(port) = server_port(rt) else {
         return trimmed.to_owned();
     };
-    format!("http://127.0.0.1:{port}{}", proxy_path_for_upstream(trimmed))
+    format!(
+        "http://127.0.0.1:{port}{}",
+        proxy_path_for_upstream(trimmed)
+    )
 }
 
 pub fn clear_cache() {
@@ -347,8 +350,12 @@ fn rewrite_uri_attributes(line: &str, base_url: &str) -> String {
 fn parse_stream_inf_max_dim(line: &str) -> Option<u32> {
     let pos = line.find("RESOLUTION=")?;
     let rest = &line[pos + 11..];
-    let end = rest.find(|c: char| c == ',' || c.is_whitespace()).unwrap_or(rest.len());
-    let (w_str, h_str) = rest[..end].split_once('x').or_else(|| rest[..end].split_once('X'))?;
+    let end = rest
+        .find(|c: char| c == ',' || c.is_whitespace())
+        .unwrap_or(rest.len());
+    let (w_str, h_str) = rest[..end]
+        .split_once('x')
+        .or_else(|| rest[..end].split_once('X'))?;
     let w = w_str.parse::<u32>().ok()?;
     let h = h_str.parse::<u32>().ok()?;
     Some(w.max(h))
@@ -443,13 +450,12 @@ fn infer_content_type(url: &str, header_ct: Option<&str>) -> String {
 fn open_disk_entry(cache_dir: &Path, key: &str) -> Option<DiskEntry> {
     let path = cache_dir.join(format!("{key}.bin"));
     let meta = std::fs::metadata(&path).ok()?;
-    if let Ok(modified) = meta.modified() {
-        if let Ok(age) = SystemTime::now().duration_since(modified) {
-            if age.as_secs() > DISK_TTL_SECS {
-                let _ = std::fs::remove_file(&path);
-                return None;
-            }
-        }
+    if let Ok(modified) = meta.modified()
+        && let Ok(age) = SystemTime::now().duration_since(modified)
+        && age.as_secs() > DISK_TTL_SECS
+    {
+        let _ = std::fs::remove_file(&path);
+        return None;
     }
     let mut file = std::fs::File::open(&path).ok()?;
     let mut header = [0u8; 6];
@@ -574,11 +580,11 @@ fn prune_disk_cache(cache_dir: &Path) -> u64 {
             }
             continue;
         }
-        if let Ok(age) = now.duration_since(modified) {
-            if age.as_secs() > DISK_TTL_SECS {
-                let _ = std::fs::remove_file(&path);
-                continue;
-            }
+        if let Ok(age) = now.duration_since(modified)
+            && age.as_secs() > DISK_TTL_SECS
+        {
+            let _ = std::fs::remove_file(&path);
+            continue;
         }
         let len = meta.len();
         total = total.saturating_add(len);
@@ -656,10 +662,9 @@ async fn get_or_fetch(state: &Arc<CacheState>, upstream_url: &str) -> Option<Dis
 
         let dir_for_read = state.cache_dir.clone();
         let key_for_read = key.clone();
-        return match tokio::task::spawn_blocking(move || open_disk_entry(&dir_for_read, &key_for_read)).await {
-            Ok(hit) => hit,
-            Err(_) => None,
-        };
+        return tokio::task::spawn_blocking(move || open_disk_entry(&dir_for_read, &key_for_read))
+            .await
+            .unwrap_or_default();
     }
 }
 
@@ -706,7 +711,9 @@ async fn fetch_to_disk(state: &Arc<CacheState>, upstream_url: &str, key: &str) {
                 Ok(Some(chunk)) => body.extend_from_slice(&chunk),
                 Ok(None) => break,
                 Err(e) => {
-                    eprintln!("[amuseic-art-cache] upstream body read failed ({upstream_url}): {e}");
+                    eprintln!(
+                        "[amuseic-art-cache] upstream body read failed ({upstream_url}): {e}"
+                    );
                     return;
                 }
             }
@@ -768,8 +775,9 @@ async fn stream_payload_to_file(
     content_type: &str,
     first_chunk: Option<impl AsRef<[u8]>>,
 ) -> std::io::Result<u64> {
-    let header = encode_disk_header(content_type)
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "content type too long"))?;
+    let header = encode_disk_header(content_type).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "content type too long")
+    })?;
     let mut file = tokio::fs::File::create(tmp_path).await?;
     file.write_all(&header).await?;
     let mut written = header.len() as u64;
@@ -779,10 +787,7 @@ async fn stream_payload_to_file(
         written += bytes.len() as u64;
     }
     loop {
-        let chunk = resp
-            .chunk()
-            .await
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let chunk = resp.chunk().await.map_err(std::io::Error::other)?;
         let Some(chunk) = chunk else {
             break;
         };
@@ -828,7 +833,8 @@ async fn handle_connection(mut sock: tokio::net::TcpStream, state: Arc<CacheStat
     let mut req_buf: Vec<u8> = Vec::with_capacity(2048);
     let mut chunk = [0u8; 2048];
     loop {
-        let Ok(Ok(n)) = tokio::time::timeout(Duration::from_secs(10), sock.read(&mut chunk)).await else {
+        let Ok(Ok(n)) = tokio::time::timeout(Duration::from_secs(10), sock.read(&mut chunk)).await
+        else {
             return;
         };
         if n == 0 {
@@ -859,11 +865,11 @@ async fn handle_connection(mut sock: tokio::net::TcpStream, state: Arc<CacheStat
     let path = raw_path.split('?').next().unwrap_or(raw_path);
     let mut range_hdr: Option<&str> = None;
     for line in lines {
-        if let Some((k, v)) = line.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("range") {
-                range_hdr = Some(v.trim());
-                break;
-            }
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case("range")
+        {
+            range_hdr = Some(v.trim());
+            break;
         }
     }
 
@@ -877,14 +883,18 @@ async fn handle_connection(mut sock: tokio::net::TcpStream, state: Arc<CacheStat
 
     let Some(upstream_url) = upstream_url else {
         let _ = sock
-            .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .write_all(
+                b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
             .await;
         return;
     };
 
     let Some(entry) = get_or_fetch(&state, &upstream_url).await else {
         let _ = sock
-            .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .write_all(
+                b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
             .await;
         return;
     };

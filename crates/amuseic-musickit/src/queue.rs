@@ -138,10 +138,10 @@ impl QueueManager {
             return;
         }
         let pos = index.min(self.items.len());
-        if let Some(cur) = self.current_index {
-            if pos <= cur {
-                self.current_index = Some(cur + new_items.len());
-            }
+        if let Some(cur) = self.current_index
+            && pos <= cur
+        {
+            self.current_index = Some(cur + new_items.len());
         }
         let unshuffled_pos = if pos == 0 {
             0
@@ -164,7 +164,8 @@ impl QueueManager {
             return false;
         }
         let mut item = self.items.remove(from);
-        let target_is_autoplay_zone = to < self.items.len() && self.items[to].is_autoplay
+        let target_is_autoplay_zone = to < self.items.len()
+            && self.items[to].is_autoplay
             && (to == 0 || self.items[to - 1].is_autoplay);
         if item.is_autoplay && !target_is_autoplay_zone {
             item.is_autoplay = false;
@@ -295,12 +296,12 @@ impl QueueManager {
         let current_id = self.current_item().map(|i| i.id.clone());
         match mode {
             PlayerShuffleMode::On => {
-                if self.items.len() > 1 {
-                    if let Some(cur) = self.current_index {
-                        self.items.swap(0, cur);
-                        self.current_index = Some(0);
-                        fisher_yates_shuffle(&mut self.items[1..]);
-                    }
+                if self.items.len() > 1
+                    && let Some(cur) = self.current_index
+                {
+                    self.items.swap(0, cur);
+                    self.current_index = Some(0);
+                    fisher_yates_shuffle(&mut self.items[1..]);
                 }
             }
             PlayerShuffleMode::Off | PlayerShuffleMode::Unknown => {
@@ -319,17 +320,17 @@ impl QueueManager {
     }
 
     pub fn record_current_in_history(&mut self) {
-        if let Some(cur) = self.current_item().cloned() {
-            if self.history.last().map(|h| &h.id) != Some(&cur.id) {
-                self.history.push(cur);
-                if self.history.len() > 100 {
-                    self.history.remove(0);
-                }
+        if let Some(cur) = self.current_item().cloned()
+            && self.history.last().map(|h| &h.id) != Some(&cur.id)
+        {
+            self.history.push(cur);
+            if self.history.len() > 100 {
+                self.history.remove(0);
             }
         }
     }
 
-    pub fn next(&mut self) -> AdvanceOutcome {
+    pub fn advance(&mut self) -> AdvanceOutcome {
         let Some(cur) = self.current_index else {
             return AdvanceOutcome::QueueEnded;
         };
@@ -352,7 +353,7 @@ impl QueueManager {
         if self.repeat_mode == PlayerRepeatMode::One && self.current_index.is_some() {
             return AdvanceOutcome::RepeatCurrent;
         }
-        self.next()
+        self.advance()
     }
 
     pub fn peek_next_item(&self) -> Option<&MediaItem> {
@@ -426,15 +427,15 @@ impl QueueManager {
             self.current_index = Some(start);
         }
         const MAX_PLAYED_PREFIX: usize = 100;
-        if let Some(cur) = self.current_index {
-            if cur > MAX_PLAYED_PREFIX {
-                let trim = cur - MAX_PLAYED_PREFIX;
-                self.items.drain(0..trim);
-                if self.unshuffled_items.len() > trim {
-                    self.unshuffled_items.drain(0..trim);
-                }
-                self.current_index = Some(cur - trim);
+        if let Some(cur) = self.current_index
+            && cur > MAX_PLAYED_PREFIX
+        {
+            let trim = cur - MAX_PLAYED_PREFIX;
+            self.items.drain(0..trim);
+            if self.unshuffled_items.len() > trim {
+                self.unshuffled_items.drain(0..trim);
             }
+            self.current_index = Some(cur - trim);
         }
     }
 }

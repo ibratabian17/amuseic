@@ -91,10 +91,10 @@ pub fn parse_apple_timestamp_ms(time_str: &str, default_val: i64) -> i64 {
 
     if raw.len() > 2 && raw[raw.len() - 2..].eq_ignore_ascii_case("ms") {
         let num_part = &raw[..raw.len() - 2];
-        if let Ok(ms_val) = num_part.parse::<f64>() {
-            if ms_val.is_finite() {
-                return ms_val.trunc() as i64;
-            }
+        if let Ok(ms_val) = num_part.parse::<f64>()
+            && ms_val.is_finite()
+        {
+            return ms_val.trunc() as i64;
         }
     }
 

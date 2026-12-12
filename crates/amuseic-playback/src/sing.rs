@@ -100,6 +100,9 @@ pub const DEMUCS_N_FFT: usize = 4_096;
 pub const DEMUCS_HOP_LENGTH: usize = 1_024;
 pub const DEMUCS_FREQ_BINS: usize = 2_048;
 pub const DEMUCS_SPEC_FRAMES: usize = 336;
+/// Demucs vocal output: spectrogram stem plus left and right time-domain channels.
+type VocalStems = (Vec<f32>, (Vec<f32>, Vec<f32>));
+
 const DEMUCS_PAD_LEFT: usize = 1_536;
 const DEMUCS_PAD_RIGHT: usize = 1_620;
 const DEMUCS_VOCAL_STEM_IDX: usize = 3;
@@ -339,15 +342,15 @@ impl SingModeEngine {
     pub fn ensure_loaded(&self) -> Result<(), PlaybackError> {
         let _load_guard = self.load_lock.lock().unwrap_or_else(|e| e.into_inner());
         #[cfg(target_os = "macos")]
-        if let Ok(g) = self.coreml_model.lock() {
-            if g.is_some() {
-                return Ok(());
-            }
+        if let Ok(g) = self.coreml_model.lock()
+            && g.is_some()
+        {
+            return Ok(());
         }
-        if let Ok(g) = self.session.lock() {
-            if g.is_some() {
-                return Ok(());
-            }
+        if let Ok(g) = self.session.lock()
+            && g.is_some()
+        {
+            return Ok(());
         }
         let path_buf = self
             .model_path
@@ -449,7 +452,7 @@ impl SingModeEngine {
                     .with_static_input_shapes(true)
                     .build();
                 let try_coreml = || -> ort::Result<Session> {
-                    Session::builder(&env)?
+                    Session::builder(env)?
                         .with_optimization_level(
                             ort::session::builder::GraphOptimizationLevel::Level3,
                         )?
@@ -655,15 +658,15 @@ impl SingModeEngine {
     pub fn unload_model(&self) {
         let mut unloaded = false;
         #[cfg(target_os = "macos")]
-        if let Ok(mut g) = self.coreml_model.lock() {
-            if g.take().is_some() {
-                unloaded = true;
-            }
+        if let Ok(mut g) = self.coreml_model.lock()
+            && g.take().is_some()
+        {
+            unloaded = true;
         }
-        if let Ok(mut g) = self.session.lock() {
-            if g.take().is_some() {
-                unloaded = true;
-            }
+        if let Ok(mut g) = self.session.lock()
+            && g.take().is_some()
+        {
+            unloaded = true;
         }
         if let Ok(mut m) = self.mdx_runtime.lock() {
             m.take();
@@ -718,10 +721,10 @@ impl SingModeEngine {
     }
 
     pub fn segment_samples(&self) -> usize {
-        if let Ok(g) = self.mdx_runtime.lock() {
-            if let Some(rt) = g.as_ref() {
-                return rt.segment_samples;
-            }
+        if let Ok(g) = self.mdx_runtime.lock()
+            && let Some(rt) = g.as_ref()
+        {
+            return rt.segment_samples;
         }
         if self.model_kind() == SingModelKind::UvrMdxNet {
             MDX_SEGMENT_SAMPLES
@@ -808,7 +811,7 @@ impl SingModeEngine {
         let spec_data = Self::compute_cac_stft_with(&self.fft_fwd, &self.hann_window, &mut scratch);
 
         #[cfg(target_os = "macos")]
-        let coreml_out: Option<(Vec<f32>, (Vec<f32>, Vec<f32>))> = {
+        let coreml_out: Option<VocalStems> = {
             let guard = self
                 .coreml_model
                 .lock()
@@ -850,7 +853,7 @@ impl SingModeEngine {
             }
         };
         #[cfg(not(target_os = "macos"))]
-        let coreml_out: Option<(Vec<f32>, (Vec<f32>, Vec<f32>))> = None;
+        let coreml_out: Option<VocalStems> = None;
 
         let (vocal_spec, vocal_time) = if let Some(out) = coreml_out {
             out
@@ -1319,7 +1322,13 @@ mod tests {
         let max_err_r = (4_096..MDX_SEGMENT_SAMPLES - 4_096)
             .map(|i| (out_r[i] - scratch.right[i]).abs())
             .fold(0.0f32, f32::max);
-        assert!(max_err_l < 1e-3, "MDX left STFT/ISTFT error too large: {max_err_l}");
-        assert!(max_err_r < 1e-3, "MDX right STFT/ISTFT error too large: {max_err_r}");
+        assert!(
+            max_err_l < 1e-3,
+            "MDX left STFT/ISTFT error too large: {max_err_l}"
+        );
+        assert!(
+            max_err_r < 1e-3,
+            "MDX right STFT/ISTFT error too large: {max_err_r}"
+        );
     }
 }

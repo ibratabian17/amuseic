@@ -144,9 +144,11 @@ pub unsafe extern "C" fn youly_mesh_step(
     input: *const YouLyFrameInput,
     out: *mut YouLyFrameOutput,
 ) {
-    let (Some(state), Some(input), Some(out)) =
-        (unsafe { state.as_mut() }, unsafe { input.as_ref() }, unsafe { out.as_mut() })
-    else {
+    let (Some(state), Some(input), Some(out)) = (
+        unsafe { state.as_mut() },
+        unsafe { input.as_ref() },
+        unsafe { out.as_mut() },
+    ) else {
         return;
     };
     let post = MeshPostParams {
@@ -235,7 +237,11 @@ pub unsafe extern "C" fn youly_audio_energy(out: *mut f64) {
             let level = raw[i].clamp(0.0, 1.0);
             let base = st.base[i] + (level - st.base[i]) * base_alpha;
             st.base[i] = base;
-            let flux = if level > base { (level - base) * 2.2 } else { 0.0 };
+            let flux = if level > base {
+                (level - base) * 2.2
+            } else {
+                0.0
+            };
             let driven = (level * 0.6 + flux).min(1.0);
             let prev = st.env[i];
             let next = if driven > prev {
