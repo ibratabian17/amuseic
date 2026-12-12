@@ -400,6 +400,7 @@ ColumnLayout {
                                             width: 36
                                             height: 36
                                             cornerRadius: 18
+                                            artistPictures: true
                                             sourceUrl: modelData.artwork_url || ""
                                         }
 

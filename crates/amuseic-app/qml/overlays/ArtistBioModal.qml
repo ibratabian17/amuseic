@@ -58,6 +58,7 @@ Rectangle {
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 44
                     circular: true
+                    artistPictures: true
                     sourceUrl: modal.bioArtwork
                 }
 

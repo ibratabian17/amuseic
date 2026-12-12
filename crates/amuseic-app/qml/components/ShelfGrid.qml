@@ -42,6 +42,7 @@ ColumnLayout {
             Layout.preferredWidth: 40
             Layout.preferredHeight: 40
             circular: root.headerArtworkKind === "artists"
+            artistPictures: root.headerArtworkKind === "artists"
             cornerRadius: root.headerArtworkKind === "artists" ? 20 : 6
             sourceUrl: root.headerArtworkUrl
         }

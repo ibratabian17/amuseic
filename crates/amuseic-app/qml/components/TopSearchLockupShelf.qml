@@ -196,6 +196,7 @@ ColumnLayout {
                                 ArtworkImage {
                                     anchors.fill: parent
                                     cornerRadius: card.isArtist ? 30 : 7
+                                    artistPictures: card.isArtist
                                     sourceUrl: modelData.artwork_url || ""
                                     bgColor: modelData.bg_color || ""
                                 }

@@ -25,6 +25,9 @@ Item {
     readonly property string resolvedVideoUrl: root.effectiveVideoUrl.length > 0 ? Theme.cachedVideoUrl(root.effectiveVideoUrl) : ""
     property int cornerRadius: Theme.artworkRadius
     property bool circular: false
+    // True when sourceUrl is an artist portrait, so it lands in the artist
+    // picture cache instead of the much larger cover art cache.
+    property bool artistPictures: false
     property real verticalAlign: 0.5
     property bool videoCover: false
     property bool paused: false
@@ -449,6 +452,7 @@ Item {
         radius: root.effectiveRadius
         verticalAlign: root.effectiveVerticalAlign
         sourceSize: (root._lockedW > 0 && root._lockedH > 0) ? Qt.size(root._lockedW, root._lockedH) : Qt.size(486, 486)
+        artistPictures: root.artistPictures
         source: (root._imageRequested || !root.lazyLoad || root.forceAnimation) ? root.resolvedSourceUrl : ""
         opacity: 0.0
         visible: (roundedImg.ready || opacity > 0.001) && !(videoLoader.active && root._videoOpaque)
