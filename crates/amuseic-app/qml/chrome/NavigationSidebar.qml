@@ -16,6 +16,61 @@ Rectangle {
     property string storefront: "us"
     property var pinsList: []
     property var playlistsList: []
+    property var expandedFolders: ({})
+
+    function isFolderExpanded(folderId) {
+        if (!folderId) return true
+        return expandedFolders[folderId] !== false
+    }
+
+    function toggleFolderExpanded(folderId) {
+        if (!folderId) return
+        const next = Object.assign({}, expandedFolders)
+        next[folderId] = !isFolderExpanded(folderId)
+        expandedFolders = next
+    }
+
+    readonly property var sidebarPlaylistRows: {
+        const src = Array.isArray(playlistsList) ? playlistsList : []
+        const favs = []
+        const folders = []
+        const rootPlaylists = []
+        for (let i = 0; i < src.length; i++) {
+            const it = src[i]
+            if (!it) continue
+            const isFav = !!it.is_favorite_songs
+            if (it.is_folder) folders.push(it)
+            else if (isFav) favs.push(it)
+            else rootPlaylists.push(it)
+        }
+        const out = []
+        function appendFolderTree(folder, depth) {
+            const kids = Array.isArray(folder.children) ? folder.children : []
+            const exp = isFolderExpanded(folder.id || "")
+            out.push({ item: folder, depth: depth, isFav: false, hasChildren: kids.length > 0, expanded: exp })
+            if (exp) {
+                for (let j = 0; j < kids.length; j++) {
+                    const ch = kids[j]
+                    if (!ch) continue
+                    if (ch.is_folder) {
+                        appendFolderTree(ch, depth + 1)
+                    } else {
+                        out.push({ item: ch, depth: depth + 1, isFav: !!ch.is_favorite_songs, hasChildren: false, expanded: false })
+                    }
+                }
+            }
+        }
+        for (let i = 0; i < favs.length; i++) {
+            out.push({ item: favs[i], depth: 0, isFav: true, hasChildren: false, expanded: false })
+        }
+        for (let i = 0; i < folders.length; i++) {
+            appendFolderTree(folders[i], 0)
+        }
+        for (let i = 0; i < rootPlaylists.length; i++) {
+            out.push({ item: rootPlaylists[i], depth: 0, isFav: false, hasChildren: false, expanded: false })
+        }
+        return out
+    }
     property string ambientBgColor: ""
     property bool ambientIsDark: false
     property bool accountMenuOpen: false
@@ -476,23 +531,30 @@ Rectangle {
                 }
 
                 Repeater {
-                    model: root.isAuthenticated ? root.playlistsList : []
+                    model: root.isAuthenticated ? root.sidebarPlaylistRows : []
                     delegate: NavRow {
                         required property var modelData
-                        label: modelData.title || Strings.t("ASE.Web.Music.IXDisplayableKind.playlist.one")
-                        iconSource: modelData.is_folder
+                        readonly property var itemObj: modelData.item || ({})
+                        label: itemObj.title || Strings.t("ASE.Web.Music.IXDisplayableKind.playlist.one")
+                        indentLevel: modelData.depth || 0
+                        isFolder: !!itemObj.is_folder
+                        hasChildren: !!modelData.hasChildren
+                        isExpanded: !!modelData.expanded
+                        artworkUrl: (!itemObj.is_folder && !modelData.isFav) ? (itemObj.artwork_url || "") : ""
+                        iconSource: itemObj.is_folder
                             ? "qrc:/icons/folder.svg"
-                            : "qrc:/icons/library-all-playlists.svg"
-                        routePath: modelData.route_path || "/library/all-playlists/"
-                        contextPayload: modelData.is_folder ? null : {
-                            id: modelData.id || "",
+                            : (modelData.isFav ? "qrc:/icons/favorite.svg" : "qrc:/icons/library-all-playlists.svg")
+                        routePath: itemObj.route_path || "/library/all-playlists/"
+                        onToggleExpand: root.toggleFolderExpanded(itemObj.id || "")
+                        contextPayload: itemObj.is_folder ? null : {
+                            id: itemObj.id || "",
                             kind: "library-playlists",
-                            title: modelData.title || Strings.t("ASE.Web.Music.IXDisplayableKind.playlist.one"),
-                            description: modelData.description || "",
-                            route_path: modelData.route_path || "",
+                            title: itemObj.title || Strings.t("ASE.Web.Music.IXDisplayableKind.playlist.one"),
+                            description: itemObj.description || "",
+                            route_path: itemObj.route_path || "",
                             in_library: true,
-                            can_edit: !!modelData.can_edit,
-                            is_public: !!modelData.is_public
+                            can_edit: !!itemObj.can_edit,
+                            is_public: !!itemObj.is_public
                         }
                     }
                 }
@@ -1227,8 +1289,14 @@ Rectangle {
     component NavRow: Item {
         property string label: ""
         property url iconSource: ""
+        property string artworkUrl: ""
+        property int indentLevel: 0
+        property bool isFolder: false
+        property bool hasChildren: false
+        property bool isExpanded: true
         property string routePath: ""
         property var contextPayload: null
+        signal toggleExpand()
         readonly property bool isSelected: Router.currentPath === routePath
             || (routePath === "/search" && Router.currentPath.startsWith("/search"))
             || (routePath === "/library/artist/all" && Router.currentPath === "/library/artists")
@@ -1252,35 +1320,6 @@ Rectangle {
             }
             Behavior on color { ColorAnimation { duration: 100 } }
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 8
-                spacing: 11
-
-                // @style "NavigationSidebar > .item" kind=icon selected=isSelected
-                SvgIcon {
-                    iconWidth: 20
-                    iconHeight: 20
-                    width: 20
-                    height: 20
-                    source: iconSource
-                    iconColor: Theme.accentColor
-                }
-
-                // @style "NavigationSidebar > .item" kind=text selected=isSelected
-                Text {
-                    Layout.fillWidth: true
-                    text: label
-                    elide: Text.ElideRight
-                    font.family: Typography.fontFamily
-                    font.pixelSize: Typography.bodySize
-                    font.letterSpacing: Typography.letterSpacing
-                    font.weight: isSelected ? Font.DemiBold : Typography.bodyWeight
-                    color: root.fg
-                }
-            }
-
             MouseArea {
                 id: rowMouse
                 anchors.fill: parent
@@ -1295,6 +1334,73 @@ Rectangle {
                     root.accountMenuOpen = false
                     Router.switchRoot(routePath)
                     root.itemActivated()
+                }
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10 + indentLevel * 16
+                anchors.rightMargin: 8
+                spacing: 11
+
+                Item {
+                    visible: isFolder
+                    Layout.preferredWidth: 12
+                    Layout.preferredHeight: 16
+
+                    SvgIcon {
+                        anchors.centerIn: parent
+                        width: 10
+                        height: 10
+                        iconWidth: 10
+                        iconHeight: 6
+                        rotation: isExpanded ? 0 : -90
+                        source: "qrc:/icons/chevron.svg"
+                        iconColor: Theme.systemSecondary
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: toggleExpand()
+                    }
+                }
+
+                Item {
+                    Layout.preferredWidth: 20
+                    Layout.preferredHeight: 20
+
+                    ArtworkImage {
+                        visible: !isFolder && artworkUrl.length > 0
+                        anchors.fill: parent
+                        sourceUrl: artworkUrl
+                        cornerRadius: 4
+                    }
+
+                    // @style "NavigationSidebar > .item" kind=icon selected=isSelected
+                    SvgIcon {
+                        visible: isFolder || artworkUrl.length === 0
+                        anchors.centerIn: parent
+                        iconWidth: 20
+                        iconHeight: 20
+                        width: 20
+                        height: 20
+                        source: iconSource
+                        iconColor: Theme.accentColor
+                    }
+                }
+
+                // @style "NavigationSidebar > .item" kind=text selected=isSelected
+                Text {
+                    Layout.fillWidth: true
+                    text: label
+                    elide: Text.ElideRight
+                    font.family: Typography.fontFamily
+                    font.pixelSize: Typography.bodySize
+                    font.letterSpacing: Typography.letterSpacing
+                    font.weight: isSelected ? Font.DemiBold : Typography.bodyWeight
+                    color: root.fg
                 }
             }
         }

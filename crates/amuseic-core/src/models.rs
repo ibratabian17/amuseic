@@ -41,6 +41,10 @@ pub struct LockupItem {
     pub can_edit: bool,
     #[serde(default)]
     pub is_public: bool,
+    #[serde(default)]
+    pub is_favorite_songs: bool,
+    #[serde(default)]
+    pub children: Vec<LockupItem>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

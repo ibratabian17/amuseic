@@ -470,11 +470,38 @@ pub async fn fetch_library_made_for_you(
     })
 }
 
+fn hydrate_folder_children<'a>(
+    client: &'a AmpClient,
+    lang: &'a str,
+    items: &'a mut [LockupItem],
+    depth: u8,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+    Box::pin(async move {
+        if depth >= 4 {
+            return;
+        }
+        for item in items.iter_mut() {
+            if item.is_folder && !item.id.is_empty() {
+                if let Ok(page) = fetch_library_playlist_folder(client, lang, &item.id).await {
+                    if let Some(shelf) = page.shelves.into_iter().next() {
+                        item.children = shelf.items;
+                        hydrate_folder_children(client, lang, &mut item.children, depth + 1).await;
+                    }
+                }
+            }
+        }
+    })
+}
+
 pub async fn fetch_library_all_playlists(
     client: &AmpClient,
     lang: &str,
 ) -> Result<PageData, ApiError> {
-    fetch_library_playlist_folder(client, lang, "p.playlistsroot").await
+    let mut page = fetch_library_playlist_folder(client, lang, "p.playlistsroot").await?;
+    if let Some(shelf) = page.shelves.first_mut() {
+        hydrate_folder_children(client, lang, &mut shelf.items, 0).await;
+    }
+    Ok(page)
 }
 
 pub async fn fetch_library_playlist_folder(

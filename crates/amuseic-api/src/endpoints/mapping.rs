@@ -522,6 +522,17 @@ pub(super) fn lockup_from_value(v: &Value) -> LockupItem {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
+    let is_favorite_songs = kind == "library-playlists"
+        && v.pointer("/attributes/tags")
+            .and_then(Value::as_array)
+            .is_some_and(|tags| {
+                tags.iter().any(|t| {
+                    matches!(
+                        t.as_str().unwrap_or(""),
+                        "favorites" | "favoritesSongs" | "favorited"
+                    )
+                })
+            });
     let artwork_url = lockup_artwork_from_value(v, &kind);
     LockupItem {
         id,
@@ -562,6 +573,8 @@ pub(super) fn lockup_from_value(v: &Value) -> LockupItem {
             .pointer("/attributes/isPublic")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        is_favorite_songs,
+        children: Vec::new(),
     }
 }
 
