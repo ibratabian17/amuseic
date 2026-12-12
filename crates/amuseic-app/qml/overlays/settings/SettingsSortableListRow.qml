@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../../singletons"
+import "../../components"
 
 // @slot SettingsSortableListRow title=sortRow.title
 ColumnLayout {
@@ -126,12 +127,74 @@ ColumnLayout {
             Menu {
                 id: addMenu
                 y: addBtn.height + 4
+                width: Math.max(addBtn.width, 180)
+                height: Math.min(implicitHeight, 320)
+                padding: 6
+                topPadding: 6
+                bottomPadding: 6
+                leftPadding: 6
+                rightPadding: 6
+
+                background: Rectangle {
+                    id: addMenuBg
+                    // @style-prop ContextMenu borderRadius
+                    radius: 10
+                    // @style-prop ContextMenu background
+                    color: Theme.isDark ? "#eb242428" : "#f2ffffff"
+                    // @style-prop ContextMenu borderWidth
+                    border.width: 1
+                    // @style-prop ContextMenu borderColor
+                    border.color: Theme.glassMaterialInnerStroke
+
+                    // @style ContextMenu kind=shadow keep-radius
+                    RectShadow {
+                        anchors.fill: parent
+                        radius: addMenuBg.radius
+                        offsetY: 6
+                        blur: 20
+                        spread: 0
+                        color: Theme.isDark ? "#66000000" : "#22000000"
+                    }
+                }
+
                 Repeater {
                     model: sortRow.availableToAdd
                     MenuItem {
+                        id: addMenuItem
                         required property var modelData
+                        implicitWidth: Math.max(addMenu.availableWidth, 150)
+                        implicitHeight: 32
+                        padding: 0
+                        leftPadding: 0
+                        rightPadding: 0
+                        topPadding: 0
+                        bottomPadding: 0
                         text: modelData.label
                         onTriggered: sortRow.addItem(modelData.value)
+
+                        background: Rectangle {
+                            // @style-prop "ContextMenu > .item" borderRadius
+                            radius: 6
+                            color: addMenuItem.highlighted
+                                ? Theme.styleColor("ContextMenu > .item:hover", "background", Theme.systemQuinary)
+                                : "transparent"
+                        }
+
+                        contentItem: RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: addMenuItem.text
+                                elide: Text.ElideRight
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.bodySize
+                                color: Theme.styleColor("ContextMenu > .item", "color", Theme.systemPrimary)
+                            }
+                        }
                     }
                 }
             }

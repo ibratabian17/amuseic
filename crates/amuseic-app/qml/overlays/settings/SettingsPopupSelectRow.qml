@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../../singletons"
+import "../../components"
 
 RowLayout {
     id: popRow
@@ -91,14 +92,88 @@ RowLayout {
         Menu {
             id: popMenu
             y: popBtn.height + 4
+            width: Math.max(popBtn.width, 190)
             height: Math.min(implicitHeight, 320)
+            padding: 6
+            topPadding: 6
+            bottomPadding: 6
+            leftPadding: 6
+            rightPadding: 6
+
+            background: Rectangle {
+                id: popMenuBg
+                // @style-prop ContextMenu borderRadius
+                radius: 10
+                // @style-prop ContextMenu background
+                color: Theme.isDark ? "#eb242428" : "#f2ffffff"
+                // @style-prop ContextMenu borderWidth
+                border.width: 1
+                // @style-prop ContextMenu borderColor
+                border.color: Theme.glassMaterialInnerStroke
+
+                // @style ContextMenu kind=shadow keep-radius
+                RectShadow {
+                    anchors.fill: parent
+                    radius: popMenuBg.radius
+                    offsetY: 6
+                    blur: 20
+                    spread: 0
+                    color: Theme.isDark ? "#66000000" : "#22000000"
+                }
+            }
 
             Repeater {
                 model: popRow.options
                 MenuItem {
+                    id: menuItemRoot
                     required property var modelData
+                    readonly property bool isSelected: modelData.value === popRow.currentValue
+                    implicitWidth: Math.max(popMenu.availableWidth, 160)
+                    implicitHeight: 32
+                    padding: 0
+                    leftPadding: 0
+                    rightPadding: 0
+                    topPadding: 0
+                    bottomPadding: 0
                     text: modelData.label
                     onTriggered: popRow.optionSelected(modelData.value)
+
+                    background: Rectangle {
+                        // @style-prop "ContextMenu > .item" borderRadius
+                        radius: 6
+                        color: menuItemRoot.highlighted
+                            ? Theme.styleColor("ContextMenu > .item:hover", "background", Theme.systemQuinary)
+                            : (menuItemRoot.isSelected
+                                ? Theme.styleColor("ContextMenu > .item:selected", "background", Theme.isDark ? "#14ffffff" : "#0c000000")
+                                : "transparent")
+                    }
+
+                    contentItem: RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: menuItemRoot.text
+                            elide: Text.ElideRight
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.bodySize
+                            font.weight: menuItemRoot.isSelected ? Font.DemiBold : Font.Normal
+                            color: Theme.styleColor("ContextMenu > .item", "color", Theme.systemPrimary)
+                        }
+
+                        SvgIcon {
+                            visible: menuItemRoot.isSelected
+                            Layout.preferredWidth: 12
+                            Layout.preferredHeight: 12
+                            iconWidth: 12
+                            iconHeight: 12
+                            source: "qrc:/icons/check.svg"
+                            iconColor: Theme.accentColor
+                        }
+                    }
                 }
             }
         }
