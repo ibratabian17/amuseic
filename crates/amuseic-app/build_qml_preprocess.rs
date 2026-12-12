@@ -1013,7 +1013,7 @@ fn build_slot_loader(d: &Directive, indent: &str, root_is_layout: bool) -> Strin
     )
 }
 
-fn is_visual_qml_child(trimmed: &str) -> bool {
+fn is_visual_qml_child(trimmed: &str, keep_mouse_area: bool) -> bool {
     let Some(before) = trimmed.strip_suffix('{') else {
         return false;
     };
@@ -1025,6 +1025,9 @@ fn is_visual_qml_child(trimmed: &str) -> bool {
         .split(|c: char| c.is_ascii_whitespace() || c == '.')
         .next()
         .unwrap_or(ty);
+    if keep_mouse_area && base == "MouseArea" {
+        return false;
+    }
     !matches!(
         base,
         "Connections"
@@ -1091,6 +1094,11 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
     let root_is_layout = header_trimmed.starts_with("ColumnLayout")
         || header_trimmed.starts_with("RowLayout")
         || header_trimmed.starts_with("GridLayout");
+    let keep_mouse_area = matches!(
+        d.selector.as_str(),
+        "Switch" | "Slider" | "ProgressSlider"
+    ) || d.arg("pressed").is_some()
+        || d.arg("hovered").is_some();
 
     let inner_preprocessed = preprocess_qml(inner);
     let lines: Vec<String> = inner_preprocessed.lines().map(|l| l.to_owned()).collect();
@@ -1121,14 +1129,14 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
         let trimmed = line.trim();
         let (delta, _) = brace_delta(line);
 
-        if depth == 0 && !inserted_loader && trimmed.ends_with('{') && is_visual_qml_child(trimmed)
+        if depth == 0 && !inserted_loader && trimmed.ends_with('{') && is_visual_qml_child(trimmed, keep_mouse_area)
         {
             out_lines.push(build_slot_loader(d, &prop_indent, root_is_layout));
             out_lines.push(String::new());
             inserted_loader = true;
         }
 
-        if depth == 0 && is_visual_qml_child(trimmed) {
+        if depth == 0 && is_visual_qml_child(trimmed, keep_mouse_area) {
             in_hidden_visual = true;
             visual_has_visible = false;
             out_lines.push(line.clone());
