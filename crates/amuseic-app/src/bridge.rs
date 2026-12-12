@@ -195,6 +195,13 @@ pub mod qobject {
         #[qproperty(QString, playlists_json)]
         #[qproperty(bool, max_pins_reached)]
         #[qproperty(i32, library_revision)]
+        #[qproperty(bool, library_sync_active)]
+        #[qproperty(QString, library_sync_stage)]
+        #[qproperty(f64, library_sync_progress)]
+        #[qproperty(i32, library_sync_completed_steps)]
+        #[qproperty(i32, library_sync_total_steps)]
+        #[qproperty(i64, library_sync_last_unix)]
+        #[qproperty(QString, library_sync_error)]
         #[qproperty(QString, social_profile_editor_json)]
         #[qproperty(QString, social_badging_json)]
         #[qproperty(bool, social_busy)]
@@ -363,6 +370,9 @@ pub mod qobject {
 
         #[qinvokable]
         fn clear_max_pins_warning(self: Pin<&mut AuthBridge>);
+
+        #[qinvokable]
+        fn sync_library_now(self: Pin<&mut AuthBridge>);
     }
 
     impl cxx_qt::Threading for AuthBridge {}

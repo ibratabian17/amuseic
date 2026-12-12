@@ -12,9 +12,9 @@ mod social;
 mod tests;
 
 pub use audio_analysis::{
-    AudioAnalysisPayload, AudioBeats, AudioBpm, AudioKey, AudioLoudness, CrossfadeCurveHint,
-    LoudnessSection, MusicalKey, SectionMetric, VocalActivitySpan, VocalStrength,
-    AutomaticCrossfadePlan, fetch_song_audio_analysis, parse_audio_analysis_response,
+    AudioAnalysisPayload, AudioBeats, AudioBpm, AudioKey, AudioLoudness, AutomaticCrossfadePlan,
+    CrossfadeCurveHint, LoudnessSection, MusicalKey, SectionMetric, VocalActivitySpan,
+    VocalStrength, fetch_song_audio_analysis, parse_audio_analysis_response,
 };
 pub use browse::{
     fetch_artist_see_all_page, fetch_charts_page, fetch_curator, fetch_grouping_by_id,
@@ -27,17 +27,16 @@ pub use catalog::{
     fetch_music_video, fetch_playlist, fetch_song_credits, fetch_song_songwriters,
     fetch_song_to_album_page, fetch_station_next_tracks, fetch_track_editorial_video,
 };
-pub use concerts::{
-    fetch_artist_concerts_page, fetch_concert_detail_page, fetch_concerts_page,
-};
+pub use concerts::{fetch_artist_concerts_page, fetch_concert_detail_page, fetch_concerts_page};
 pub use library::{
-    add_to_library, add_to_playlist, create_playlist, delete_from_library, fetch_library_albums,
-    fetch_library_albums_page, fetch_library_album_detail,
-    fetch_library_album_detail_for_storefront, fetch_library_all_playlists, fetch_library_artists,
-    fetch_library_artist_detail, fetch_library_made_for_you, fetch_library_music_videos,
-    fetch_library_playlist_detail,
-    fetch_library_playlist_detail_for_storefront, fetch_library_playlist_folder,
-    fetch_library_recently_added, fetch_library_search, fetch_library_songs,
+    add_to_library, add_to_playlist, create_playlist, delete_from_library,
+    fetch_library_album_detail, fetch_library_album_detail_for_storefront, fetch_library_albums,
+    fetch_library_albums_page, fetch_library_all_playlists, fetch_library_artist_detail,
+    fetch_library_artists, fetch_library_collection_total, fetch_library_made_for_you,
+    fetch_library_music_videos, fetch_library_playlist_detail,
+    fetch_library_playlist_detail_for_storefront, fetch_library_playlist_fingerprints,
+    fetch_library_playlist_folder, fetch_library_recently_added,
+    fetch_library_recently_added_top_ids, fetch_library_search, fetch_library_songs,
     fetch_library_songs_page, fetch_library_songs_window,
     fetch_library_songs_window_for_storefront, fetch_playlist_suggested_songs_shelf,
     library_song_snapshot_total_matches, set_favorite, set_rating, warm_library_song_snapshot,
@@ -52,6 +51,5 @@ pub use search::{
     fetch_track_relations, parse_search_suggestion_items, resolve_artist_id_by_name,
 };
 pub use social::{
-    fetch_resolved_social_badging_map, fetch_social_profile_editor_data,
-    fetch_social_profile_page,
+    fetch_resolved_social_badging_map, fetch_social_profile_editor_data, fetch_social_profile_page,
 };

@@ -547,6 +547,54 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "Přihlaste se pro přístup ke knihovně, osobním mixům, připnutým položkám a doporučením v sekci Pusťte si."
   },
+  "Amuseic.LibrarySync.ActivityTitle": {
+    "description": "Title of the cloud library sync activity popover",
+    "value": "Cloud Library Activity"
+  },
+  "Amuseic.LibrarySync.Error": {
+    "description": "Label shown when library sync encounters an error",
+    "value": "Sync Error"
+  },
+  "Amuseic.LibrarySync.StageAlbums": {
+    "description": "Sync stage label while updating albums",
+    "value": "Updating albums…"
+  },
+  "Amuseic.LibrarySync.StageArtists": {
+    "description": "Sync stage label while updating artists",
+    "value": "Updating artists…"
+  },
+  "Amuseic.LibrarySync.StageChecking": {
+    "description": "Sync stage label while checking for remote library updates",
+    "value": "Checking for updates…"
+  },
+  "Amuseic.LibrarySync.StageMadeForYou": {
+    "description": "Sync stage label while updating Made for You playlists",
+    "value": "Updating Made for You…"
+  },
+  "Amuseic.LibrarySync.StageMusicVideos": {
+    "description": "Sync stage label while updating music videos",
+    "value": "Updating music videos…"
+  },
+  "Amuseic.LibrarySync.StagePlaylists": {
+    "description": "Sync stage label while updating playlists",
+    "value": "Updating playlists…"
+  },
+  "Amuseic.LibrarySync.StageRecentlyAdded": {
+    "description": "Sync stage label while updating recently added items",
+    "value": "Updating recently added…"
+  },
+  "Amuseic.LibrarySync.StageSongs": {
+    "description": "Sync stage label while updating songs",
+    "value": "Updating songs…"
+  },
+  "Amuseic.LibrarySync.SyncNow": {
+    "description": "Account menu action to manually sync the cloud library",
+    "value": "Sync Library"
+  },
+  "Amuseic.LibrarySync.Updating": {
+    "description": "Sidebar status bar label while cloud library sync is active",
+    "value": "Updating Cloud Library"
+  },
   "Amuseic.Lyrics.HidePronunciation": {
     "description": "Tooltip or toggle label in the lyrics view to hide romanized pronunciation lines.",
     "value": "Skrýt výslovnost"

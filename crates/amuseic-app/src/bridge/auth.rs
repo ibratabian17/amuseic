@@ -9,6 +9,7 @@ use amuseic_api::client::AmpClient;
 use amuseic_api::endpoints;
 use amuseic_api::pins::{self, PinResultStatus, PollConfig};
 use amuseic_core::models::PinItem;
+use amuseic_musickit::library_store::LibraryDetailKind;
 use amuseic_musickit::storekit::{AuthorizationStatus, StoreKit};
 use cxx_qt::Threading;
 use cxx_qt_lib::QString;
@@ -48,6 +49,13 @@ pub struct AuthBridgeRust {
     pub(super) playlists_json: QString,
     pub(super) max_pins_reached: bool,
     pub(super) library_revision: i32,
+    pub(super) library_sync_active: bool,
+    pub(super) library_sync_stage: QString,
+    pub(super) library_sync_progress: f64,
+    pub(super) library_sync_completed_steps: i32,
+    pub(super) library_sync_total_steps: i32,
+    pub(super) library_sync_last_unix: i64,
+    pub(super) library_sync_error: QString,
     pub(super) social_profile_editor_json: QString,
     pub(super) social_badging_json: QString,
     pub(super) social_busy: bool,
@@ -74,6 +82,13 @@ impl Default for AuthBridgeRust {
             playlists_json: QString::from("[]"),
             max_pins_reached: false,
             library_revision: 0,
+            library_sync_active: false,
+            library_sync_stage: QString::from("idle"),
+            library_sync_progress: 0.0,
+            library_sync_completed_steps: 0,
+            library_sync_total_steps: 0,
+            library_sync_last_unix: 0,
+            library_sync_error: QString::default(),
             social_profile_editor_json: QString::from("{}"),
             social_badging_json: QString::from("{}"),
             social_busy: false,
@@ -86,6 +101,7 @@ impl Default for AuthBridgeRust {
 impl qobject::AuthBridge {
     pub fn init_session(self: Pin<&mut Self>) {
         let qt_thread = self.qt_thread();
+        super::state::register_auth_bridge_thread(qt_thread.clone());
         let client = Arc::clone(shared_client());
         let sk = Arc::clone(shared_storekit());
 
@@ -130,13 +146,19 @@ impl qobject::AuthBridge {
                 let (eff_sf, eff_lang) = current_locale();
                 shared_controller().set_locale(&eff_sf, &eff_lang).await;
                 mark_session_boot_ready();
-                super::state::spawn_library_sync();
+                let cached_playlists_json = super::state::shared_library_store()
+                    .playlists_items()
+                    .and_then(|items| serde_json::to_string(&items).ok());
+                super::state::spawn_library_sync(false);
 
                 let sf_imm = sf.clone();
                 let _ = qt_thread.queue(move |mut qobj| {
                     qobj.as_mut().set_is_authenticated(true);
                     qobj.as_mut().set_authorization_status(status as i32);
                     qobj.as_mut().set_storefront(QString::from(&sf_imm));
+                    if let Some(json) = cached_playlists_json {
+                        qobj.as_mut().set_playlists_json(QString::from(&json));
+                    }
                 });
 
                 let (cur_sf, lang) = current_locale();
@@ -153,6 +175,9 @@ impl qobject::AuthBridge {
                     .and_then(|p| p.shelves.into_iter().next())
                     .map(|s| s.items)
                     .unwrap_or_default();
+                if !playlists.is_empty() {
+                    super::state::shared_library_store().save_playlists(playlists.clone());
+                }
                 let social_badging = match badging_res {
                     Ok(v) => v,
                     Err(e) => {
@@ -204,8 +229,9 @@ impl qobject::AuthBridge {
         let password = password.to_string();
         let mut initial_otp = Some(otp.to_string().trim().to_owned()).filter(|s| !s.is_empty());
         if email.trim().is_empty() || password.is_empty() {
-            self.as_mut()
-                .set_auth_error(QString::from("Apple Account email and password are required."));
+            self.as_mut().set_auth_error(QString::from(
+                "Apple Account email and password are required.",
+            ));
             return;
         }
         self.as_mut().set_auth_busy(true);
@@ -471,7 +497,10 @@ impl qobject::AuthBridge {
         let client = Arc::clone(shared_client());
         shared_runtime().spawn(async move {
             if *mock_auth_state().read().unwrap_or_else(|e| e.into_inner()) {
-                let pins = mock_pins_state().read().unwrap_or_else(|e| e.into_inner()).clone();
+                let pins = mock_pins_state()
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
                 let json = serde_json::to_string(&pins).unwrap_or_else(|_| "[]".into());
                 let _ = qt_thread.queue(move |mut qobj| {
                     qobj.as_mut().set_pins_json(QString::from(&json));
@@ -625,7 +654,10 @@ impl qobject::AuthBridge {
         shared_runtime().spawn(async move {
             let (_, lang) = current_locale();
             match endpoints::add_to_library(&client, &lang, &kind_s, &id_s).await {
-                Ok(()) => queue_library_mutated(qt_thread, "Added to Library".into()),
+                Ok(()) => {
+                    queue_library_mutated(qt_thread, "Added to Library".into());
+                    super::state::spawn_library_sync(false);
+                }
                 Err(e) => log_error("library", &format!("Could not add to Library: {e}")),
             }
         });
@@ -639,7 +671,11 @@ impl qobject::AuthBridge {
         shared_runtime().spawn(async move {
             let (_, lang) = current_locale();
             match endpoints::delete_from_library(&client, &lang, &kind_s, &id_s).await {
-                Ok(()) => queue_library_mutated(qt_thread, "Removed from Library".into()),
+                Ok(()) => {
+                    super::state::shared_library_store().remove_item_locally(&id_s);
+                    queue_library_mutated(qt_thread, "Removed from Library".into());
+                    super::state::spawn_library_sync(false);
+                }
                 Err(e) => log_error("library", &format!("Could not remove: {e}")),
             }
         });
@@ -653,14 +689,20 @@ impl qobject::AuthBridge {
         shared_runtime().spawn(async move {
             let (_, lang) = current_locale();
             match endpoints::set_favorite(&client, &lang, &kind_s, &id_s, favorited).await {
-                Ok(()) => queue_library_mutated(
-                    qt_thread,
-                    if favorited {
-                        "Favourited".into()
-                    } else {
-                        "Removed Favourite".into()
-                    },
-                ),
+                Ok(()) => {
+                    super::state::shared_library_store()
+                        .invalidate_detail(LibraryDetailKind::Album, &id_s);
+                    super::state::shared_library_store()
+                        .invalidate_detail(LibraryDetailKind::Playlist, &id_s);
+                    queue_library_mutated(
+                        qt_thread,
+                        if favorited {
+                            "Favourited".into()
+                        } else {
+                            "Removed Favourite".into()
+                        },
+                    );
+                }
                 Err(e) => log_error("library", &format!("Favourite update failed: {e}")),
             }
         });
@@ -693,7 +735,11 @@ impl qobject::AuthBridge {
         shared_runtime().spawn(async move {
             let (_, lang) = current_locale();
             match endpoints::add_to_playlist(&client, &lang, &pid, &tid, &tkind).await {
-                Ok(()) => queue_library_mutated(qt_thread, "Added to Playlist".into()),
+                Ok(()) => {
+                    super::state::shared_library_store()
+                        .invalidate_detail(LibraryDetailKind::Playlist, &pid);
+                    queue_library_mutated(qt_thread, "Added to Playlist".into());
+                }
                 Err(e) => log_error("library", &format!("Add to Playlist failed: {e}")),
             }
         });
@@ -752,11 +798,14 @@ impl qobject::AuthBridge {
                     {
                         let items: Vec<amuseic_core::models::LockupItem> =
                             pl_page.shelves.into_iter().flat_map(|s| s.items).collect();
+                        super::state::shared_library_store().save_playlists(items.clone());
                         let pl_json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
                         let _ = qt_thread.queue(move |mut qobj| {
                             qobj.as_mut().set_playlists_json(QString::from(&pl_json));
                         });
                     }
+                    super::state::shared_library_store()
+                        .invalidate_details_of_kind(LibraryDetailKind::PlaylistFolder);
                     queue_library_mutated(qt_thread, format!("Created playlist “{pl_name}”"));
                 }
                 Err(e) => log_error("library", &format!("Create playlist failed: {e}")),
@@ -782,7 +831,11 @@ impl qobject::AuthBridge {
             )
             .await
             {
-                Ok(()) => queue_library_mutated(qt_thread, "Removed track from playlist".into()),
+                Ok(()) => {
+                    super::state::shared_library_store()
+                        .invalidate_detail(LibraryDetailKind::Playlist, &pid);
+                    queue_library_mutated(qt_thread, "Removed track from playlist".into());
+                }
                 Err(e) => log_error("library", &format!("Remove from playlist failed: {e}")),
             }
         });
@@ -816,13 +869,15 @@ impl qobject::AuthBridge {
             .await
             {
                 Ok(_) => {
+                    super::state::shared_library_store()
+                        .invalidate_detail(LibraryDetailKind::Playlist, &pid);
                     if let Ok(pl_page) =
                         endpoints::fetch_library_all_playlists(&client, &lang).await
                     {
                         let items: Vec<amuseic_core::models::LockupItem> =
                             pl_page.shelves.into_iter().flat_map(|s| s.items).collect();
-                        let pl_json =
-                            serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                        super::state::shared_library_store().save_playlists(items.clone());
+                        let pl_json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
                         let _ = qt_thread.queue(move |mut qobj| {
                             qobj.as_mut().set_playlists_json(QString::from(&pl_json));
                         });
@@ -870,10 +925,11 @@ impl qobject::AuthBridge {
                     )
                     .await
                     {
-                        Ok(_) => queue_library_mutated(
-                            qt_thread,
-                            "Reordered playlist tracks".into(),
-                        ),
+                        Ok(_) => {
+                            super::state::shared_library_store()
+                                .invalidate_detail(LibraryDetailKind::Playlist, &pid);
+                            queue_library_mutated(qt_thread, "Reordered playlist tracks".into());
+                        }
                         Err(e) => log_error("library", &format!("Reorder playlist failed: {e}")),
                     }
                 }
@@ -905,13 +961,15 @@ impl qobject::AuthBridge {
             .await
             {
                 Ok(_) => {
+                    super::state::shared_library_store()
+                        .invalidate_details_of_kind(LibraryDetailKind::PlaylistFolder);
                     if let Ok(pl_page) =
                         endpoints::fetch_library_all_playlists(&client, &lang).await
                     {
                         let items: Vec<amuseic_core::models::LockupItem> =
                             pl_page.shelves.into_iter().flat_map(|s| s.items).collect();
-                        let pl_json =
-                            serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                        super::state::shared_library_store().save_playlists(items.clone());
+                        let pl_json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
                         let _ = qt_thread.queue(move |mut qobj| {
                             qobj.as_mut().set_playlists_json(QString::from(&pl_json));
                         });
@@ -945,16 +1003,12 @@ impl qobject::AuthBridge {
                     {
                         let items: Vec<amuseic_core::models::LockupItem> =
                             pl_page.shelves.into_iter().flat_map(|s| s.items).collect();
-                        let pl_json =
-                            serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                        let pl_json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
                         let _ = qt_thread.queue(move |mut qobj| {
                             qobj.as_mut().set_playlists_json(QString::from(&pl_json));
                         });
                     }
-                    queue_library_mutated(
-                        qt_thread,
-                        format!("Created folder “{folder_name}”"),
-                    );
+                    queue_library_mutated(qt_thread, format!("Created folder “{folder_name}”"));
                 }
                 Err(e) => log_error("library", &format!("Create playlist folder failed: {e}")),
             }
@@ -977,7 +1031,10 @@ impl qobject::AuthBridge {
             )
             .await
             {
-                log_error("settings", &format!("Update notification settings failed: {e}"));
+                log_error(
+                    "settings",
+                    &format!("Update notification settings failed: {e}"),
+                );
             }
         });
     }
@@ -1015,7 +1072,9 @@ impl qobject::AuthBridge {
                         },
                     );
                 }
-                Err(e) => queue_social_error(qt_thread, format!("Social follow update failed: {e}")),
+                Err(e) => {
+                    queue_social_error(qt_thread, format!("Social follow update failed: {e}"))
+                }
             }
         });
     }
@@ -1031,12 +1090,15 @@ impl qobject::AuthBridge {
         let client = Arc::clone(shared_client());
         shared_runtime().spawn(async move {
             let (_, lang) = current_locale();
-            match amuseic_api::extended_endpoints::cancel_follow_request(&client, &lang, &pid).await {
+            match amuseic_api::extended_endpoints::cancel_follow_request(&client, &lang, &pid).await
+            {
                 Ok(()) => {
                     client.invalidate_cache_containing("/social").await;
                     queue_social_mutated(qt_thread, "Cancelled follow request".into());
                 }
-                Err(e) => queue_social_error(qt_thread, format!("Cancel follow request failed: {e}")),
+                Err(e) => {
+                    queue_social_error(qt_thread, format!("Cancel follow request failed: {e}"))
+                }
             }
         });
     }
@@ -1052,12 +1114,15 @@ impl qobject::AuthBridge {
         let client = Arc::clone(shared_client());
         shared_runtime().spawn(async move {
             let (_, lang) = current_locale();
-            match amuseic_api::extended_endpoints::accept_follow_request(&client, &lang, &pid).await {
+            match amuseic_api::extended_endpoints::accept_follow_request(&client, &lang, &pid).await
+            {
                 Ok(()) => {
                     client.invalidate_cache_containing("/social").await;
                     queue_social_mutated(qt_thread, "Accepted follow request".into());
                 }
-                Err(e) => queue_social_error(qt_thread, format!("Accept follow request failed: {e}")),
+                Err(e) => {
+                    queue_social_error(qt_thread, format!("Accept follow request failed: {e}"))
+                }
             }
         });
     }
@@ -1073,12 +1138,15 @@ impl qobject::AuthBridge {
         let client = Arc::clone(shared_client());
         shared_runtime().spawn(async move {
             let (_, lang) = current_locale();
-            match amuseic_api::extended_endpoints::reject_follow_request(&client, &lang, &pid).await {
+            match amuseic_api::extended_endpoints::reject_follow_request(&client, &lang, &pid).await
+            {
                 Ok(()) => {
                     client.invalidate_cache_containing("/social").await;
                     queue_social_mutated(qt_thread, "Declined follow request".into());
                 }
-                Err(e) => queue_social_error(qt_thread, format!("Decline follow request failed: {e}")),
+                Err(e) => {
+                    queue_social_error(qt_thread, format!("Decline follow request failed: {e}"))
+                }
             }
         });
     }
@@ -1172,8 +1240,7 @@ impl qobject::AuthBridge {
             {
                 let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".into());
                 let _ = qt_thread.queue(move |mut qobj| {
-                    qobj.as_mut()
-                        .set_social_badging_json(QString::from(&json));
+                    qobj.as_mut().set_social_badging_json(QString::from(&json));
                 });
             }
         });
@@ -1195,7 +1262,9 @@ impl qobject::AuthBridge {
                         qobj.as_mut().set_social_busy(false);
                     });
                 }
-                Err(e) => queue_social_error(qt_thread, format!("Could not load profile editor: {e}")),
+                Err(e) => {
+                    queue_social_error(qt_thread, format!("Could not load profile editor: {e}"))
+                }
             }
         });
     }
@@ -1259,12 +1328,14 @@ impl qobject::AuthBridge {
             }
 
             let id_refs: Vec<&str> = shared_ids.iter().map(String::as_str).collect();
-            if let Err(e) = amuseic_api::extended_endpoints::update_shared_playlists(
-                &client, &lang, &id_refs,
-            )
-            .await
+            if let Err(e) =
+                amuseic_api::extended_endpoints::update_shared_playlists(&client, &lang, &id_refs)
+                    .await
             {
-                queue_social_error(qt_thread, format!("Updated profile, but shared playlists failed: {e}"));
+                queue_social_error(
+                    qt_thread,
+                    format!("Updated profile, but shared playlists failed: {e}"),
+                );
                 return;
             }
 
@@ -1290,6 +1361,11 @@ impl qobject::AuthBridge {
     pub fn clear_max_pins_warning(mut self: Pin<&mut Self>) {
         self.as_mut().set_max_pins_reached(false);
     }
+
+    pub fn sync_library_now(self: Pin<&mut Self>) {
+        super::state::register_auth_bridge_thread(self.qt_thread());
+        super::state::spawn_library_sync(true);
+    }
 }
 
 async fn hydrate_after_auth(
@@ -1297,6 +1373,7 @@ async fn hydrate_after_auth(
     sk: Arc<StoreKit>,
     qt_thread: cxx_qt::CxxQtThread<qobject::AuthBridge>,
 ) {
+    super::state::register_auth_bridge_thread(qt_thread.clone());
     if let Some(tok) = sk.user_token().await {
         client.set_user_token(Some(tok)).await;
     }
@@ -1308,7 +1385,7 @@ async fn hydrate_after_auth(
     // build this account's snapshot from scratch.
     super::state::reset_library_sync();
     crate::library_cache::clear_library_snapshots();
-    super::state::spawn_library_sync();
+    super::state::spawn_library_sync(true);
     sync_storefront_supported_languages(&client).await;
     let (sf, lang) = current_locale();
     shared_controller().set_locale(&sf, &lang).await;
@@ -1321,6 +1398,9 @@ async fn hydrate_after_auth(
         .and_then(|p| p.shelves.into_iter().next())
         .map(|s| s.items)
         .unwrap_or_default();
+    if !playlists.is_empty() {
+        super::state::shared_library_store().save_playlists(playlists.clone());
+    }
     let status = sk.authorization_status().await;
 
     let social_badging = endpoints::fetch_resolved_social_badging_map(&client, &sf, &lang, false)
@@ -1354,7 +1434,6 @@ async fn hydrate_after_auth(
         log_info("auth", "Signed in");
     });
 }
-
 
 fn queue_auth_error(qt_thread: cxx_qt::CxxQtThread<qobject::AuthBridge>, msg: String) {
     log_error("auth", &msg);
@@ -1460,4 +1539,3 @@ fn run_auth_helper(auth_url: &str, dev_token: &str) -> Result<AuthHelperOutput, 
     serde_json::from_str::<AuthHelperOutput>(last_line.trim())
         .map_err(|e| format!("Invalid auth helper JSON: {e}"))
 }
-

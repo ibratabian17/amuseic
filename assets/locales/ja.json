@@ -547,6 +547,54 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "サインインしてライブラリ、パーソナルミックス、ピン留め、おすすめにアクセスします。"
   },
+  "Amuseic.LibrarySync.ActivityTitle": {
+    "description": "Title of the cloud library sync activity popover",
+    "value": "クラウドライブラリのアクティビティ"
+  },
+  "Amuseic.LibrarySync.Error": {
+    "description": "Label shown when library sync encounters an error",
+    "value": "同期エラー"
+  },
+  "Amuseic.LibrarySync.StageAlbums": {
+    "description": "Sync stage label while updating albums",
+    "value": "アルバムを更新中…"
+  },
+  "Amuseic.LibrarySync.StageArtists": {
+    "description": "Sync stage label while updating artists",
+    "value": "アーティストを更新中…"
+  },
+  "Amuseic.LibrarySync.StageChecking": {
+    "description": "Sync stage label while checking for remote library updates",
+    "value": "アップデートを確認中…"
+  },
+  "Amuseic.LibrarySync.StageMadeForYou": {
+    "description": "Sync stage label while updating Made for You playlists",
+    "value": "見つけるを更新中…"
+  },
+  "Amuseic.LibrarySync.StageMusicVideos": {
+    "description": "Sync stage label while updating music videos",
+    "value": "ミュージックビデオを更新中…"
+  },
+  "Amuseic.LibrarySync.StagePlaylists": {
+    "description": "Sync stage label while updating playlists",
+    "value": "プレイリストを更新中…"
+  },
+  "Amuseic.LibrarySync.StageRecentlyAdded": {
+    "description": "Sync stage label while updating recently added items",
+    "value": "最近追加した項目を更新中…"
+  },
+  "Amuseic.LibrarySync.StageSongs": {
+    "description": "Sync stage label while updating songs",
+    "value": "曲を更新中…"
+  },
+  "Amuseic.LibrarySync.SyncNow": {
+    "description": "Account menu action to manually sync the cloud library",
+    "value": "ライブラリを同期"
+  },
+  "Amuseic.LibrarySync.Updating": {
+    "description": "Sidebar status bar label while cloud library sync is active",
+    "value": "クラウドライブラリをアップデート中"
+  },
   "Amuseic.Lyrics.HidePronunciation": {
     "description": "Tooltip or toggle label in the lyrics view to hide romanized pronunciation lines.",
     "value": "発音を非表示"

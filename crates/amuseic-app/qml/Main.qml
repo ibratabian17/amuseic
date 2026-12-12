@@ -38,7 +38,6 @@ ApplicationWindow {
     readonly property var pageModel: activeEntry ? activeEntry.model : fallbackPageModel
     readonly property var pageFlickable: activeEntry ? activeEntry.flickable : fallbackFlickable
     readonly property var searchPage: activeEntry ? activeEntry.searchPageItem : null
-    property string librarySyncState: ""
     readonly property string effectiveBgHex: activeEntry ? activeEntry.effectiveBgHex : ""
     readonly property bool effectiveDarkAmbient: activeEntry ? activeEntry.effectiveDarkAmbient : Theme.isDark
     property var activeSeeAllShelf: null
@@ -60,14 +59,6 @@ ApplicationWindow {
     property bool localCastActive: false
     readonly property bool castTvActive: playerBridge.cast_ffmpeg_available && Theme.castTvVisuals && (playerBridge.cast_connecting || (playerBridge.cast_connected && playerBridge.cast_tv_visuals_active))
 
-    Component.onCompleted: root.librarySyncState = bridge.library_sync_state()
-
-    Timer {
-        interval: 2000
-        repeat: true
-        running: root.librarySyncState !== "ready" && authBridge.is_authenticated
-        onTriggered: root.librarySyncState = bridge.library_sync_state()
-    }
 
     onLocalCastActiveChanged: {
         if (localCastActive && playerBridge.cast_local_screen_enabled) {
@@ -1706,17 +1697,6 @@ ApplicationWindow {
                                     onActiveChanged: if (active) root.startSystemMove()
                                 }
                             }
-
-                            Text {
-                                Layout.fillWidth: true
-                                Layout.leftMargin: Theme.bodyGutterFor(root.width)
-                                visible: entryHost.routePath === "/library/songs" && root.librarySyncState === "building"
-                                text: "Building your library…"
-                                font.family: Typography.fontFamily
-                                font.pixelSize: Typography.subheadSize
-                                color: Theme.systemSecondary
-                                elide: Text.ElideRight
-                            }
                         }
                     }
 
@@ -2277,6 +2257,12 @@ ApplicationWindow {
                 pinsList: root.parsedPins
                 playlistsList: root.parsedPlaylists
                 activeDownloads: root.parsedOfflineStats.active_downloads || []
+                librarySyncActive: authBridge.library_sync_active
+                librarySyncStage: authBridge.library_sync_stage
+                librarySyncProgress: authBridge.library_sync_progress
+                librarySyncCompletedSteps: authBridge.library_sync_completed_steps
+                librarySyncTotalSteps: authBridge.library_sync_total_steps
+                librarySyncError: authBridge.library_sync_error
                 currentScrollY: pageFlickable.contentY
                 onItemActivated: root.mobileDrawerOpen = false
                 onSearchEdited: (term) => {
@@ -2290,6 +2276,10 @@ ApplicationWindow {
                 onSignOutRequested: {
                     root.mobileDrawerOpen = false
                     authBridge.sign_out()
+                }
+                onSyncLibraryRequested: {
+                    root.mobileDrawerOpen = false
+                    authBridge.sync_library_now()
                 }
                 onSettingsRequested: {
                     root.mobileDrawerOpen = false
@@ -2513,6 +2503,12 @@ ApplicationWindow {
             pinsList: root.parsedPins
             playlistsList: root.parsedPlaylists
             activeDownloads: root.parsedOfflineStats.active_downloads || []
+            librarySyncActive: authBridge.library_sync_active
+            librarySyncStage: authBridge.library_sync_stage
+            librarySyncProgress: authBridge.library_sync_progress
+            librarySyncCompletedSteps: authBridge.library_sync_completed_steps
+            librarySyncTotalSteps: authBridge.library_sync_total_steps
+            librarySyncError: authBridge.library_sync_error
             ambientBgColor: root.effectiveBgHex
             ambientIsDark: root.effectiveDarkAmbient
             canGoBack: Router.canGoBack
@@ -2528,6 +2524,7 @@ ApplicationWindow {
             onSignInRequested: authModal.open()
             onSignOutRequested: authBridge.sign_out()
             onOpenMyProfileRequested: Router.navigate("/profile/me", pageFlickable.contentY)
+            onSyncLibraryRequested: authBridge.sync_library_now()
             onSettingsRequested: settingsModal.open("")
             onNewFolderRequested: {
                 if (!authBridge.is_authenticated) authModal.open()

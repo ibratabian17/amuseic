@@ -3,12 +3,17 @@ use amuseic_api::activity::PlayActivityClient;
 use amuseic_api::client::AmpClient;
 use amuseic_api::endpoints;
 use amuseic_core::i18n::I18nCatalog;
-use amuseic_core::models::PinItem;
+use amuseic_core::models::{LockupItem, PinItem};
 use amuseic_musickit::controller::{MusicKitController, PersistedPlaybackState};
 use amuseic_musickit::instance::{MusicKitConfig, MusicKitInstance};
+use amuseic_musickit::library_store::{
+    LibraryCollection, LibraryDetailKind, LibraryProbeSnapshot, LibraryStore, LibrarySyncProgress,
+    RECENTLY_ADDED_PROBE_LIMIT, now_unix_secs,
+};
 use amuseic_musickit::storekit::{CredentialStore, KeychainWithFallbackStore, StoreKit};
 use amuseic_playback::{NativeHlsBackend, PlaybackBackend};
-use std::sync::{Arc, OnceLock, RwLock as StdRwLock};
+use cxx_qt_lib::QString;
+use std::sync::{Arc, Mutex, OnceLock, RwLock as StdRwLock};
 use tokio::runtime::Runtime;
 
 pub(super) fn shared_runtime() -> &'static Runtime {
@@ -479,117 +484,399 @@ pub(super) fn settings_file_path() -> Option<std::path::PathBuf> {
     app_support_dir().map(|dir| dir.join("settings.json"))
 }
 
-/// Loads the persisted library songs snapshot and refreshes it in the
-/// background once per process, so the first Songs view has data to show while
-/// the full traversal runs.
-static LIBRARY_SYNC_STARTED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub(super) fn shared_library_store() -> &'static Arc<LibraryStore> {
+    static STORE: OnceLock<Arc<LibraryStore>> = OnceLock::new();
+    STORE.get_or_init(|| Arc::new(LibraryStore::new(app_support_dir())))
+}
 
-/// Progress of the background library sync: 0 idle, 1 building, 2 ready.
-pub(crate) static LIBRARY_SYNC_STATE: std::sync::atomic::AtomicU8 =
-    std::sync::atomic::AtomicU8::new(0);
+fn auth_bridge_thread_slot() -> &'static Mutex<Option<cxx_qt::CxxQtThread<qobject::AuthBridge>>> {
+    static SLOT: OnceLock<Mutex<Option<cxx_qt::CxxQtThread<qobject::AuthBridge>>>> =
+        OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+
+pub(super) fn register_auth_bridge_thread(qt_thread: cxx_qt::CxxQtThread<qobject::AuthBridge>) {
+    if let Ok(mut slot) = auth_bridge_thread_slot().lock() {
+        *slot = Some(qt_thread);
+    }
+}
+
+fn current_auth_bridge_thread() -> Option<cxx_qt::CxxQtThread<qobject::AuthBridge>> {
+    auth_bridge_thread_slot()
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+}
+
+static LIBRARY_SYNC_IN_FLIGHT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static LIBRARY_SYNC_PERIODIC_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Bumped on sign-out so a sync started by the previous account stops writing
 /// its snapshot and state after the session has moved on.
 static LIBRARY_SYNC_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+const PERIODIC_SYNC_INTERVAL_SECS: u64 = 15 * 60;
 
 fn library_sync_is_current(epoch: u64) -> bool {
     LIBRARY_SYNC_EPOCH.load(std::sync::atomic::Ordering::Acquire) == epoch
 }
 
 pub(crate) fn library_sync_state() -> &'static str {
-    match LIBRARY_SYNC_STATE.load(std::sync::atomic::Ordering::Acquire) {
-        1 => "building",
-        2 => "ready",
-        _ => "idle",
+    let progress = shared_library_store().progress();
+    if progress.active {
+        "building"
+    } else if progress.last_sync_unix > 0 && progress.error.is_empty() {
+        "ready"
+    } else {
+        "idle"
     }
 }
 
-/// Allows the next sign-in to start its own library sync.
-pub(super) fn reset_library_sync() {
-    LIBRARY_SYNC_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    LIBRARY_SYNC_STARTED.store(false, std::sync::atomic::Ordering::Release);
-    LIBRARY_SYNC_STATE.store(0, std::sync::atomic::Ordering::Release);
+fn publish_library_sync_progress(progress: LibrarySyncProgress) {
+    shared_library_store().set_progress(progress.clone());
+    if let Some(qt_thread) = current_auth_bridge_thread() {
+        let _ = qt_thread.queue(move |mut qobj| {
+            qobj.as_mut().set_library_sync_active(progress.active);
+            qobj.as_mut()
+                .set_library_sync_stage(QString::from(&progress.stage));
+            qobj.as_mut().set_library_sync_progress(progress.progress);
+            qobj.as_mut()
+                .set_library_sync_completed_steps(progress.completed_steps as i32);
+            qobj.as_mut()
+                .set_library_sync_total_steps(progress.total_steps as i32);
+            qobj.as_mut()
+                .set_library_sync_last_unix(progress.last_sync_unix as i64);
+            qobj.as_mut()
+                .set_library_sync_error(QString::from(&progress.error));
+        });
+    }
 }
 
-pub(super) fn spawn_library_sync() {
-    if LIBRARY_SYNC_STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+fn publish_library_refresh(playlists: Option<Vec<LockupItem>>) {
+    if let Some(qt_thread) = current_auth_bridge_thread() {
+        let playlists_json = playlists.and_then(|items| serde_json::to_string(&items).ok());
+        let _ = qt_thread.queue(move |mut qobj| {
+            if let Some(json) = playlists_json {
+                qobj.as_mut().set_playlists_json(QString::from(&json));
+            }
+            let next = qobj.as_ref().library_revision.wrapping_add(1);
+            qobj.as_mut().set_library_revision(next);
+        });
+    }
+}
+
+fn ensure_periodic_library_sync(epoch: u64) {
+    if LIBRARY_SYNC_PERIODIC_STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return;
     }
-    LIBRARY_SYNC_STATE.store(1, std::sync::atomic::Ordering::Release);
-    let epoch = LIBRARY_SYNC_EPOCH.load(std::sync::atomic::Ordering::Acquire);
     shared_runtime().spawn(async move {
-        wait_for_session_boot().await;
-        if !library_sync_is_current(epoch) {
-            return;
-        }
-        let client = shared_client();
-        if !client.has_user_token().await {
-            if library_sync_is_current(epoch) {
-                LIBRARY_SYNC_STATE.store(0, std::sync::atomic::Ordering::Release);
-            }
-            return;
-        }
-        let (_, lang) = current_locale();
-        let now_unix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or_default();
-        let mut installed = false;
-        // A same-size library can still have swapped songs, so the unchanged
-        // count only short-circuits a snapshot saved within the last day.
-        let mut fresh = false;
-        if let Some((tracks, saved_at_unix)) =
-            crate::library_cache::load_library_snapshot(&lang, None)
-        {
-            fresh = now_unix.saturating_sub(saved_at_unix) < 24 * 3600;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(PERIODIC_SYNC_INTERVAL_SECS)).await;
             if !library_sync_is_current(epoch) {
                 return;
             }
-            log_info("library-sync", "loaded cached songs");
-            client
-                .install_library_song_snapshot(
-                    &lang,
-                    None,
-                    tracks,
-                    std::time::Instant::now() + std::time::Duration::from_secs(7 * 24 * 3600),
-                )
-                .await;
-            installed = true;
-        }
-        if installed && fresh {
-            match endpoints::library_song_snapshot_total_matches(&client, &lang, None).await {
-                Ok(true) => {
-                    log_info("library-sync", "library unchanged");
-                    if library_sync_is_current(epoch) {
-                        LIBRARY_SYNC_STATE.store(2, std::sync::atomic::Ordering::Release);
-                    }
-                    return;
-                }
-                Ok(false) => {}
-                Err(err) => log_error("library-sync", &err.to_string()),
-            }
-        }
-        match endpoints::warm_library_song_snapshot(&client, &lang, None).await {
-            Ok(tracks) => {
-                if !library_sync_is_current(epoch) {
-                    return;
-                }
-                if crate::library_cache::save_library_snapshot(&tracks, &lang, None) {
-                    log_info("library-sync", "saved cached songs");
-                }
-                LIBRARY_SYNC_STATE.store(2, std::sync::atomic::Ordering::Release);
-            }
-            Err(err) => {
-                log_error("library-sync", &err.to_string());
-                if !library_sync_is_current(epoch) {
-                    return;
-                }
-                LIBRARY_SYNC_STATE.store(0, std::sync::atomic::Ordering::Release);
-                LIBRARY_SYNC_STARTED.store(false, std::sync::atomic::Ordering::Release);
+            if shared_client().has_user_token().await {
+                spawn_library_sync(false);
             }
         }
     });
+}
+
+pub(super) fn reset_library_sync() {
+    LIBRARY_SYNC_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    LIBRARY_SYNC_IN_FLIGHT.store(false, std::sync::atomic::Ordering::Release);
+    LIBRARY_SYNC_PERIODIC_STARTED.store(false, std::sync::atomic::Ordering::Release);
+    shared_library_store().clear_all();
+    publish_library_sync_progress(LibrarySyncProgress::default());
+}
+
+pub(super) fn spawn_library_sync(force_full: bool) {
+    if LIBRARY_SYNC_IN_FLIGHT.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let epoch = LIBRARY_SYNC_EPOCH.load(std::sync::atomic::Ordering::Acquire);
+    ensure_periodic_library_sync(epoch);
+    shared_runtime().spawn(async move {
+        run_library_sync(epoch, force_full).await;
+        if library_sync_is_current(epoch) {
+            LIBRARY_SYNC_IN_FLIGHT.store(false, std::sync::atomic::Ordering::Release);
+        }
+    });
+}
+
+async fn run_library_sync(epoch: u64, force_full: bool) {
+    wait_for_session_boot().await;
+    if !library_sync_is_current(epoch) {
+        return;
+    }
+    let client = shared_client();
+    if !client.has_user_token().await {
+        return;
+    }
+    let (_, lang) = current_locale();
+    let store = shared_library_store();
+    let has_cached_data = store.load_from_disk_if_needed();
+
+    if let Some(tracks) = store.songs_all() {
+        client
+            .install_library_song_snapshot(
+                &lang,
+                None,
+                tracks,
+                std::time::Instant::now() + std::time::Duration::from_secs(7 * 24 * 3600),
+            )
+            .await;
+    } else if let Some((tracks, _)) = crate::library_cache::load_library_snapshot(&lang, None) {
+        store.save_songs(tracks.clone());
+        client
+            .install_library_song_snapshot(
+                &lang,
+                None,
+                tracks,
+                std::time::Instant::now() + std::time::Duration::from_secs(7 * 24 * 3600),
+            )
+            .await;
+    }
+
+    let prev_last_sync = store.progress().last_sync_unix;
+    if force_full || !has_cached_data {
+        publish_library_sync_progress(LibrarySyncProgress {
+            active: true,
+            stage: "checking".into(),
+            progress: 0.05,
+            completed_steps: 0,
+            total_steps: LibraryCollection::ALL.len() as u32,
+            last_sync_unix: prev_last_sync,
+            error: String::new(),
+        });
+    }
+
+    let (songs_total, albums_total, artists_total, mv_total, recent_ids, pl_fp) = tokio::join!(
+        endpoints::fetch_library_collection_total(&client, &lang, "/v1/me/library/songs"),
+        endpoints::fetch_library_collection_total(&client, &lang, "/v1/me/library/albums"),
+        endpoints::fetch_library_collection_total(&client, &lang, "/v1/me/library/artists"),
+        endpoints::fetch_library_collection_total(&client, &lang, "/v1/me/library/music-videos"),
+        endpoints::fetch_library_recently_added_top_ids(&client, &lang, RECENTLY_ADDED_PROBE_LIMIT),
+        endpoints::fetch_library_playlist_fingerprints(&client, &lang),
+    );
+
+    if !library_sync_is_current(epoch) {
+        return;
+    }
+
+    let probe = LibraryProbeSnapshot {
+        songs_total: songs_total.ok().flatten(),
+        albums_total: albums_total.ok().flatten(),
+        artists_total: artists_total.ok().flatten(),
+        music_videos_total: mv_total.ok().flatten(),
+        recent_top_ids: recent_ids.unwrap_or_default(),
+        playlist_fingerprints: pl_fp.unwrap_or_default(),
+    };
+
+    let now = now_unix_secs();
+    let needed = store.collections_needing_sync(&probe, &lang, now, force_full);
+    if needed.is_empty() {
+        store.record_probe_commit(&probe, &lang, now, false);
+        publish_library_sync_progress(LibrarySyncProgress {
+            active: false,
+            stage: "ready".into(),
+            progress: 1.0,
+            completed_steps: 0,
+            total_steps: 0,
+            last_sync_unix: now,
+            error: String::new(),
+        });
+        log_info("library-sync", "library up to date");
+        return;
+    }
+
+    let total_steps = needed.len() as u32;
+    let mut any_updated = false;
+    let mut updated_playlists: Option<Vec<LockupItem>> = None;
+    let mut first_error: Option<String> = None;
+
+    for (idx, collection) in needed.iter().copied().enumerate() {
+        if !library_sync_is_current(epoch) {
+            return;
+        }
+        publish_library_sync_progress(LibrarySyncProgress {
+            active: true,
+            stage: collection.stage_key().into(),
+            progress: (idx as f64 + 0.15) / (total_steps as f64),
+            completed_steps: idx as u32,
+            total_steps,
+            last_sync_unix: prev_last_sync,
+            error: String::new(),
+        });
+
+        match collection {
+            LibraryCollection::Playlists => {
+                match endpoints::fetch_library_all_playlists(&client, &lang).await {
+                    Ok(page) => {
+                        let items: Vec<LockupItem> =
+                            page.shelves.into_iter().flat_map(|s| s.items).collect();
+                        if library_sync_is_current(epoch) {
+                            store.save_playlists(items.clone());
+                            updated_playlists = Some(items);
+                            any_updated = true;
+                        }
+                    }
+                    Err(err) => {
+                        log_error("library-sync", &format!("playlists sync failed: {err}"));
+                        first_error.get_or_insert_with(|| err.to_string());
+                    }
+                }
+            }
+            LibraryCollection::MadeForYou => {
+                match endpoints::fetch_library_made_for_you(&client, &lang, None).await {
+                    Ok(page) => {
+                        let items: Vec<LockupItem> =
+                            page.shelves.into_iter().flat_map(|s| s.items).collect();
+                        if library_sync_is_current(epoch) {
+                            store.save_made_for_you(items);
+                            any_updated = true;
+                        }
+                    }
+                    Err(err) => {
+                        log_error("library-sync", &format!("made-for-you sync failed: {err}"));
+                        first_error.get_or_insert_with(|| err.to_string());
+                    }
+                }
+            }
+            LibraryCollection::RecentlyAdded => {
+                match endpoints::fetch_library_recently_added(&client, &lang).await {
+                    Ok(page) => {
+                        let items: Vec<LockupItem> =
+                            page.shelves.into_iter().flat_map(|s| s.items).collect();
+                        if library_sync_is_current(epoch) {
+                            store.save_recently_added(items);
+                            any_updated = true;
+                        }
+                    }
+                    Err(err) => {
+                        log_error(
+                            "library-sync",
+                            &format!("recently-added sync failed: {err}"),
+                        );
+                        first_error.get_or_insert_with(|| err.to_string());
+                    }
+                }
+            }
+            LibraryCollection::Albums => {
+                match endpoints::fetch_library_albums(&client, &lang, None).await {
+                    Ok(page) => {
+                        let items: Vec<LockupItem> =
+                            page.shelves.into_iter().flat_map(|s| s.items).collect();
+                        if library_sync_is_current(epoch) {
+                            store.save_albums(items);
+                            any_updated = true;
+                        }
+                    }
+                    Err(err) => {
+                        log_error("library-sync", &format!("albums sync failed: {err}"));
+                        first_error.get_or_insert_with(|| err.to_string());
+                    }
+                }
+            }
+            LibraryCollection::Artists => {
+                match endpoints::fetch_library_artists(&client, &lang, None).await {
+                    Ok(page) => {
+                        let items: Vec<LockupItem> =
+                            page.shelves.into_iter().flat_map(|s| s.items).collect();
+                        if library_sync_is_current(epoch) {
+                            store.save_artists(items);
+                            any_updated = true;
+                        }
+                    }
+                    Err(err) => {
+                        log_error("library-sync", &format!("artists sync failed: {err}"));
+                        first_error.get_or_insert_with(|| err.to_string());
+                    }
+                }
+            }
+            LibraryCollection::Songs => {
+                match endpoints::warm_library_song_snapshot(&client, &lang, None).await {
+                    Ok(tracks) => {
+                        if library_sync_is_current(epoch) {
+                            store.save_songs(tracks.clone());
+                            crate::library_cache::save_library_snapshot(&tracks, &lang, None);
+                            any_updated = true;
+                        }
+                    }
+                    Err(err) => {
+                        log_error("library-sync", &format!("songs sync failed: {err}"));
+                        first_error.get_or_insert_with(|| err.to_string());
+                    }
+                }
+            }
+            LibraryCollection::MusicVideos => {
+                match endpoints::fetch_library_music_videos(&client, &lang).await {
+                    Ok(page) => {
+                        let items: Vec<LockupItem> =
+                            page.shelves.into_iter().flat_map(|s| s.items).collect();
+                        if library_sync_is_current(epoch) {
+                            store.save_music_videos(items, page.tracks);
+                            any_updated = true;
+                        }
+                    }
+                    Err(err) => {
+                        log_error("library-sync", &format!("music-videos sync failed: {err}"));
+                        first_error.get_or_insert_with(|| err.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    if !library_sync_is_current(epoch) {
+        return;
+    }
+
+    let finished_unix = now_unix_secs();
+    if let Some(err) = first_error {
+        publish_library_sync_progress(LibrarySyncProgress {
+            active: false,
+            stage: "error".into(),
+            progress: 0.0,
+            completed_steps: 0,
+            total_steps,
+            last_sync_unix: prev_last_sync,
+            error: err,
+        });
+    } else {
+        if force_full {
+            store.invalidate_all_details();
+        } else {
+            store.invalidate_changed_playlist_details(&probe.playlist_fingerprints);
+            if needed.contains(&LibraryCollection::Albums) {
+                store.invalidate_details_of_kind(LibraryDetailKind::Album);
+            }
+            if needed.contains(&LibraryCollection::Artists) {
+                store.invalidate_details_of_kind(LibraryDetailKind::Artist);
+            }
+            if needed.contains(&LibraryCollection::Playlists) {
+                store.invalidate_details_of_kind(LibraryDetailKind::PlaylistFolder);
+            }
+        }
+        let full_done = force_full || needed.len() == LibraryCollection::ALL.len();
+        store.record_probe_commit(&probe, &lang, finished_unix, full_done);
+        publish_library_sync_progress(LibrarySyncProgress {
+            active: false,
+            stage: "ready".into(),
+            progress: 1.0,
+            completed_steps: total_steps,
+            total_steps,
+            last_sync_unix: finished_unix,
+            error: String::new(),
+        });
+        log_info("library-sync", "library sync completed");
+    }
+
+    if any_updated {
+        publish_library_refresh(updated_playlists);
+    }
 }
 
 pub fn settings_dir_path() -> Option<std::path::PathBuf> {

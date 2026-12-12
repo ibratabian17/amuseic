@@ -1,11 +1,12 @@
 use super::qobject;
 use super::state::{
     current_locale, log_error, log_info, mock_auth_state, shared_client, shared_controller,
-    shared_runtime, wait_for_session_boot,
+    shared_library_store, shared_runtime, wait_for_session_boot,
 };
 use amuseic_api::endpoints;
 use amuseic_core::models::{LockupItem, PageData, ShelfSection, TrackItem};
 use amuseic_core::router::Route;
+use amuseic_musickit::library_store::LibraryDetailKind;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use std::pin::Pin;
@@ -140,25 +141,34 @@ fn apply_page_data_to_qt(
     qobj.as_mut().set_artist_id(QString::from(&data.artist_id));
     let artists_json = serde_json::to_string(&data.artists).unwrap_or_else(|_| "[]".into());
     qobj.as_mut().set_artists_json(QString::from(&artists_json));
-    qobj.as_mut().set_artwork_url(QString::from(&data.artwork_url));
-    qobj.as_mut().set_hero_artwork_url(QString::from(&data.hero_artwork_url));
-    qobj.as_mut().set_logo_artwork_url(QString::from(&data.logo_artwork_url));
+    qobj.as_mut()
+        .set_artwork_url(QString::from(&data.artwork_url));
+    qobj.as_mut()
+        .set_hero_artwork_url(QString::from(&data.hero_artwork_url));
+    qobj.as_mut()
+        .set_logo_artwork_url(QString::from(&data.logo_artwork_url));
     qobj.as_mut().set_video_url(QString::from(&data.video_url));
-    qobj.as_mut().set_video_url_mobile(QString::from(&data.video_url_mobile));
+    qobj.as_mut()
+        .set_video_url_mobile(QString::from(&data.video_url_mobile));
     qobj.as_mut().set_bg_color(QString::from(&data.bg_color));
     qobj.as_mut().set_key_color(QString::from(&data.key_color));
     qobj.as_mut().set_is_dark_ambient(data.is_dark_ambient);
-    qobj.as_mut().set_editorial_notes(QString::from(&data.editorial_notes));
+    qobj.as_mut()
+        .set_editorial_notes(QString::from(&data.editorial_notes));
     qobj.as_mut().set_genre(QString::from(&data.genre));
-    qobj.as_mut().set_release_date(QString::from(&data.release_date));
+    qobj.as_mut()
+        .set_release_date(QString::from(&data.release_date));
     let audio_traits_json =
         serde_json::to_string(&data.audio_traits).unwrap_or_else(|_| "[]".into());
     qobj.as_mut()
         .set_audio_traits_json(QString::from(&audio_traits_json));
     qobj.as_mut().set_copyright(QString::from(&data.copyright));
-    qobj.as_mut().set_resource_id(QString::from(&data.resource_id));
-    qobj.as_mut().set_resource_kind(QString::from(&data.resource_kind));
-    qobj.as_mut().set_catalog_id(QString::from(&data.catalog_id));
+    qobj.as_mut()
+        .set_resource_id(QString::from(&data.resource_id));
+    qobj.as_mut()
+        .set_resource_kind(QString::from(&data.resource_kind));
+    qobj.as_mut()
+        .set_catalog_id(QString::from(&data.catalog_id));
     qobj.as_mut().set_share_url(QString::from(&data.share_url));
     qobj.as_mut().set_in_library(data.in_library);
     qobj.as_mut().set_is_favorited(data.is_favorited);
@@ -195,13 +205,12 @@ fn apply_page_data_to_qt(
     ));
     qobj.as_mut()
         .set_concert_geo_hash(QString::from(&data.concert_geo_hash));
-    qobj.as_mut().set_concert_date_preset(QString::from(
-        if data.concert_date_preset.is_empty() {
+    qobj.as_mut()
+        .set_concert_date_preset(QString::from(if data.concert_date_preset.is_empty() {
             "all"
         } else {
             &data.concert_date_preset
-        },
-    ));
+        }));
     qobj.as_mut().set_shelves_json(QString::from(shelves));
     qobj.as_mut().set_tracks_json(QString::from(tracks));
 }
@@ -361,9 +370,13 @@ impl qobject::PageModel {
                         if is_mock {
                             Ok(mock_library_search_page(&term))
                         } else if has_user {
-                            endpoints::fetch_library_search(&client, &lang, &term)
-                                .await
-                                .map_err(|e| e.to_string())
+                            if let Some(local) = shared_library_store().search_local(&term) {
+                                Ok(local)
+                            } else {
+                                endpoints::fetch_library_search(&client, &lang, &term)
+                                    .await
+                                    .map_err(|e| e.to_string())
+                            }
                         } else {
                             Ok(PageData {
                                 title: format!("Results for “{term}”"),
@@ -393,9 +406,22 @@ impl qobject::PageModel {
                     if is_mock {
                         Ok(mock_library_page("Recently Added"))
                     } else if has_user {
-                        endpoints::fetch_library_recently_added(&client, &lang)
-                            .await
-                            .map_err(|e| e.to_string())
+                        if let Some(cached) = shared_library_store().recently_added_page() {
+                            Ok(cached)
+                        } else {
+                            match endpoints::fetch_library_recently_added(&client, &lang).await {
+                                Ok(page) => {
+                                    let items: Vec<LockupItem> = page
+                                        .shelves
+                                        .iter()
+                                        .flat_map(|s| s.items.clone())
+                                        .collect();
+                                    shared_library_store().save_recently_added(items);
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Recently Added"))
                     }
@@ -404,18 +430,49 @@ impl qobject::PageModel {
                     if is_mock {
                         Ok(mock_library_page("Artists"))
                     } else if has_user {
-                        endpoints::fetch_library_artists(&client, &lang, None)
-                            .await
-                            .map_err(|e| e.to_string())
+                        if let Some(cached) = shared_library_store().artists_page() {
+                            Ok(cached)
+                        } else {
+                            match endpoints::fetch_library_artists(&client, &lang, None).await {
+                                Ok(page) => {
+                                    let items: Vec<LockupItem> = page
+                                        .shelves
+                                        .iter()
+                                        .flat_map(|s| s.items.clone())
+                                        .collect();
+                                    shared_library_store().save_artists(items);
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Artists"))
                     }
                 }
                 Route::LibraryArtist { id } => {
                     if has_user {
-                        endpoints::fetch_library_artist_detail(&client, &lang, &id)
-                            .await
-                            .map_err(|e| e.to_string())
+                        if let Some(cached) = shared_library_store().get_detail(
+                            LibraryDetailKind::Artist,
+                            &id,
+                            &lang,
+                        ) {
+                            Ok(cached)
+                        } else {
+                            match endpoints::fetch_library_artist_detail(&client, &lang, &id).await
+                            {
+                                Ok(page) => {
+                                    shared_library_store().save_detail(
+                                        LibraryDetailKind::Artist,
+                                        &id,
+                                        &lang,
+                                        page.clone(),
+                                    );
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Artist"))
                     }
@@ -424,9 +481,22 @@ impl qobject::PageModel {
                     if is_mock {
                         Ok(mock_library_page("Albums"))
                     } else if has_user {
-                        endpoints::fetch_library_albums(&client, &lang, None)
-                            .await
-                            .map_err(|e| e.to_string())
+                        if let Some(cached) = shared_library_store().albums_page() {
+                            Ok(cached)
+                        } else {
+                            match endpoints::fetch_library_albums(&client, &lang, None).await {
+                                Ok(page) => {
+                                    let items: Vec<LockupItem> = page
+                                        .shelves
+                                        .iter()
+                                        .flat_map(|s| s.items.clone())
+                                        .collect();
+                                    shared_library_store().save_albums(items);
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Albums"))
                     }
@@ -435,11 +505,30 @@ impl qobject::PageModel {
                     if is_mock {
                         Ok(mock_library_album_detail(&id))
                     } else if has_user {
-                        endpoints::fetch_library_album_detail_for_storefront(
-                            &client, &sf, &lang, &id,
-                        )
-                        .await
-                        .map_err(|e| e.to_string())
+                        if let Some(cached) = shared_library_store().get_detail(
+                            LibraryDetailKind::Album,
+                            &id,
+                            &lang,
+                        ) {
+                            Ok(cached)
+                        } else {
+                            match endpoints::fetch_library_album_detail_for_storefront(
+                                &client, &sf, &lang, &id,
+                            )
+                            .await
+                            {
+                                Ok(page) => {
+                                    shared_library_store().save_detail(
+                                        LibraryDetailKind::Album,
+                                        &id,
+                                        &lang,
+                                        page.clone(),
+                                    );
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Album"))
                     }
@@ -448,24 +537,35 @@ impl qobject::PageModel {
                     if is_mock {
                         Ok(mock_library_songs_page())
                     } else if has_user {
-                        endpoints::fetch_library_songs_window_for_storefront(
-                            &client,
-                            &sf,
-                            &lang,
-                            None,
-                            0,
-                            LIBRARY_SONGS_WINDOW,
-                        )
-                        .await
-                        .map(|(tracks, raw_count)| {
+                        if let Some((tracks, raw_count)) =
+                            shared_library_store().songs_window(0, LIBRARY_SONGS_WINDOW)
+                        {
                             library_songs_raw_count = Some(raw_count);
-                            PageData {
+                            Ok(PageData {
                                 title: "Songs".into(),
                                 tracks,
                                 ..Default::default()
-                            }
-                        })
-                        .map_err(|e| e.to_string())
+                            })
+                        } else {
+                            endpoints::fetch_library_songs_window_for_storefront(
+                                &client,
+                                &sf,
+                                &lang,
+                                None,
+                                0,
+                                LIBRARY_SONGS_WINDOW,
+                            )
+                            .await
+                            .map(|(tracks, raw_count)| {
+                                library_songs_raw_count = Some(raw_count);
+                                PageData {
+                                    title: "Songs".into(),
+                                    tracks,
+                                    ..Default::default()
+                                }
+                            })
+                            .map_err(|e| e.to_string())
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Songs"))
                     }
@@ -563,9 +663,30 @@ impl qobject::PageModel {
                     if is_mock {
                         Ok(mock_library_page("Made for You"))
                     } else if has_user {
-                        endpoints::fetch_library_made_for_you(&client, &lang, sort.as_deref())
-                            .await
-                            .map_err(|e| e.to_string())
+                        if sort.is_none() {
+                            if let Some(cached) = shared_library_store().made_for_you_page() {
+                                Ok(cached)
+                            } else {
+                                match endpoints::fetch_library_made_for_you(&client, &lang, None)
+                                    .await
+                                {
+                                    Ok(page) => {
+                                        let items: Vec<LockupItem> = page
+                                            .shelves
+                                            .iter()
+                                            .flat_map(|s| s.items.clone())
+                                            .collect();
+                                        shared_library_store().save_made_for_you(items);
+                                        Ok(page)
+                                    }
+                                    Err(e) => Err(e.to_string()),
+                                }
+                            }
+                        } else {
+                            endpoints::fetch_library_made_for_you(&client, &lang, sort.as_deref())
+                                .await
+                                .map_err(|e| e.to_string())
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Made for You"))
                     }
@@ -574,18 +695,50 @@ impl qobject::PageModel {
                     if is_mock {
                         Ok(mock_library_page("All Playlists"))
                     } else if has_user {
-                        endpoints::fetch_library_all_playlists(&client, &lang)
-                            .await
-                            .map_err(|e| e.to_string())
+                        if let Some(cached) = shared_library_store().playlists_page() {
+                            Ok(cached)
+                        } else {
+                            match endpoints::fetch_library_all_playlists(&client, &lang).await {
+                                Ok(page) => {
+                                    let items: Vec<LockupItem> = page
+                                        .shelves
+                                        .iter()
+                                        .flat_map(|s| s.items.clone())
+                                        .collect();
+                                    shared_library_store().save_playlists(items);
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     } else {
                         Ok(unauthenticated_library_page("All Playlists"))
                     }
                 }
                 Route::LibraryPlaylistFolder { id } => {
                     if has_user {
-                        endpoints::fetch_library_playlist_folder(&client, &lang, &id)
-                            .await
-                            .map_err(|e| e.to_string())
+                        if let Some(cached) = shared_library_store().get_detail(
+                            LibraryDetailKind::PlaylistFolder,
+                            &id,
+                            &lang,
+                        ) {
+                            Ok(cached)
+                        } else {
+                            match endpoints::fetch_library_playlist_folder(&client, &lang, &id)
+                                .await
+                            {
+                                Ok(page) => {
+                                    shared_library_store().save_detail(
+                                        LibraryDetailKind::PlaylistFolder,
+                                        &id,
+                                        &lang,
+                                        page.clone(),
+                                    );
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Playlist Folder"))
                     }
@@ -594,11 +747,30 @@ impl qobject::PageModel {
                     if is_mock {
                         Ok(mock_library_playlist_detail(&id))
                     } else if has_user {
-                        endpoints::fetch_library_playlist_detail_for_storefront(
-                            &client, &sf, &lang, &id,
-                        )
-                        .await
-                        .map_err(|e| e.to_string())
+                        if let Some(cached) = shared_library_store().get_detail(
+                            LibraryDetailKind::Playlist,
+                            &id,
+                            &lang,
+                        ) {
+                            Ok(cached)
+                        } else {
+                            match endpoints::fetch_library_playlist_detail_for_storefront(
+                                &client, &sf, &lang, &id,
+                            )
+                            .await
+                            {
+                                Ok(page) => {
+                                    shared_library_store().save_detail(
+                                        LibraryDetailKind::Playlist,
+                                        &id,
+                                        &lang,
+                                        page.clone(),
+                                    );
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Playlist"))
                     }
@@ -607,9 +779,23 @@ impl qobject::PageModel {
                     if is_mock {
                         Ok(unauthenticated_library_page("Music Videos"))
                     } else if has_user {
-                        endpoints::fetch_library_music_videos(&client, &lang)
-                            .await
-                            .map_err(|e| e.to_string())
+                        if let Some(cached) = shared_library_store().music_videos_page() {
+                            Ok(cached)
+                        } else {
+                            match endpoints::fetch_library_music_videos(&client, &lang).await {
+                                Ok(page) => {
+                                    let items: Vec<LockupItem> = page
+                                        .shelves
+                                        .iter()
+                                        .flat_map(|s| s.items.clone())
+                                        .collect();
+                                    shared_library_store()
+                                        .save_music_videos(items, page.tracks.clone());
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     } else {
                         Ok(unauthenticated_library_page("Music Videos"))
                     }
@@ -701,28 +887,55 @@ impl qobject::PageModel {
 
     /// Appends the next Songs window; the Songs list calls this when scrolled near its end.
     pub fn load_more_library_songs(mut self: Pin<&mut Self>) {
-        if *self.loading_more() || !*self.library_more_available() || self.route_kind().to_string() != "library" {
+        if *self.loading_more()
+            || !*self.library_more_available()
+            || self.route_kind().to_string() != "library"
+        {
             return;
         }
-        let all: Vec<TrackItem> = serde_json::from_str(&self.tracks_json().to_string()).unwrap_or_default();
+        let all: Vec<TrackItem> =
+            serde_json::from_str(&self.tracks_json().to_string()).unwrap_or_default();
         let offset = all.len();
         self.as_mut().set_loading_more(true);
         let qt_thread = self.qt_thread();
         let client = Arc::clone(shared_client());
         shared_runtime().spawn(async move {
-            let (sf, lang) = current_locale();
-            let result = endpoints::fetch_library_songs_window_for_storefront(&client, &sf, &lang, None, offset, LIBRARY_SONGS_WINDOW).await;
+            let result = if let Some(cached) =
+                shared_library_store().songs_window(offset, LIBRARY_SONGS_WINDOW)
+            {
+                Ok(cached)
+            } else {
+                let (sf, lang) = current_locale();
+                endpoints::fetch_library_songs_window_for_storefront(
+                    &client,
+                    &sf,
+                    &lang,
+                    None,
+                    offset,
+                    LIBRARY_SONGS_WINDOW,
+                )
+                .await
+            };
             let _ = qt_thread.queue(move |mut qobj| {
                 qobj.as_mut().set_loading_more(false);
-                let Ok((mut more, raw_count)) = result else { return };
-                let mut current: Vec<TrackItem> = serde_json::from_str(&qobj.as_ref().tracks_json().to_string()).unwrap_or_default();
+                let Ok((mut more, raw_count)) = result else {
+                    return;
+                };
+                let mut current: Vec<TrackItem> =
+                    serde_json::from_str(&qobj.as_ref().tracks_json().to_string())
+                        .unwrap_or_default();
                 // Only append to the list this load started from.
-                if current.len() != offset { return; }
-                let seen: std::collections::HashSet<&str> = current.iter().map(|t| t.id.as_str()).collect();
+                if current.len() != offset {
+                    return;
+                }
+                let seen: std::collections::HashSet<&str> =
+                    current.iter().map(|t| t.id.as_str()).collect();
                 more.retain(|t| !seen.contains(t.id.as_str()));
                 let more_available = raw_count >= LIBRARY_SONGS_WINDOW;
                 current.extend(more);
-                qobj.as_mut().set_tracks_json(QString::from(serde_json::to_string(&current).unwrap_or_else(|_| "[]".into())));
+                qobj.as_mut().set_tracks_json(QString::from(
+                    serde_json::to_string(&current).unwrap_or_else(|_| "[]".into()),
+                ));
                 qobj.as_mut().set_library_more_available(more_available);
             });
         });
@@ -1442,4 +1655,3 @@ fn mock_library_search_page(term: &str) -> PageData {
     p.subtitle = "Your Library".into();
     p
 }
-

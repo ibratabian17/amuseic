@@ -547,6 +547,54 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "Inicia sesión para acceder a tu biblioteca, mezclas personalizadas, elementos fijados y recomendaciones de Escuchar."
   },
+  "Amuseic.LibrarySync.ActivityTitle": {
+    "description": "Title of the cloud library sync activity popover",
+    "value": "Actividad de la biblioteca en la nube"
+  },
+  "Amuseic.LibrarySync.Error": {
+    "description": "Label shown when library sync encounters an error",
+    "value": "Error de sincronización"
+  },
+  "Amuseic.LibrarySync.StageAlbums": {
+    "description": "Sync stage label while updating albums",
+    "value": "Actualizando álbumes…"
+  },
+  "Amuseic.LibrarySync.StageArtists": {
+    "description": "Sync stage label while updating artists",
+    "value": "Actualizando artistas…"
+  },
+  "Amuseic.LibrarySync.StageChecking": {
+    "description": "Sync stage label while checking for remote library updates",
+    "value": "Buscando actualizaciones…"
+  },
+  "Amuseic.LibrarySync.StageMadeForYou": {
+    "description": "Sync stage label while updating Made for You playlists",
+    "value": "Actualizando Para ti…"
+  },
+  "Amuseic.LibrarySync.StageMusicVideos": {
+    "description": "Sync stage label while updating music videos",
+    "value": "Actualizando videos musicales…"
+  },
+  "Amuseic.LibrarySync.StagePlaylists": {
+    "description": "Sync stage label while updating playlists",
+    "value": "Actualizando playlists…"
+  },
+  "Amuseic.LibrarySync.StageRecentlyAdded": {
+    "description": "Sync stage label while updating recently added items",
+    "value": "Actualizando agregados recientemente…"
+  },
+  "Amuseic.LibrarySync.StageSongs": {
+    "description": "Sync stage label while updating songs",
+    "value": "Actualizando canciones…"
+  },
+  "Amuseic.LibrarySync.SyncNow": {
+    "description": "Account menu action to manually sync the cloud library",
+    "value": "Sincronizar biblioteca"
+  },
+  "Amuseic.LibrarySync.Updating": {
+    "description": "Sidebar status bar label while cloud library sync is active",
+    "value": "Actualizando biblioteca en la nube"
+  },
   "Amuseic.Lyrics.HidePronunciation": {
     "description": "Tooltip or toggle label in the lyrics view to hide romanized pronunciation lines.",
     "value": "Ocultar pronunciación"

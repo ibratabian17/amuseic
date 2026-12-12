@@ -1511,7 +1511,8 @@ pub async fn fetch_library_songs_window_for_storefront(
     offset: usize,
     limit: usize,
 ) -> Result<(Vec<TrackItem>, usize), ApiError> {
-    let (mut tracks, raw_count) = fetch_library_songs_window(client, lang, sort, offset, limit).await?;
+    let (mut tracks, raw_count) =
+        fetch_library_songs_window(client, lang, sort, offset, limit).await?;
     hydrate_tracks_artists(client, sf, lang, &mut tracks).await;
     Ok((tracks, raw_count))
 }
@@ -1553,4 +1554,164 @@ pub async fn fetch_library_albums_page(
         shelves,
         ..Default::default()
     })
+}
+
+fn parse_collection_total(body: &Value) -> Option<u64> {
+    body.pointer("/meta/total").and_then(Value::as_u64)
+}
+
+fn parse_recently_added_top_ids(body: &Value) -> Vec<String> {
+    extract_data_identifiers(body)
+        .into_iter()
+        .map(|ident| ident.id)
+        .collect()
+}
+
+fn parse_playlist_fingerprints(body: &Value) -> Vec<(String, String)> {
+    let mapper = ResourceMapper::from_response(body);
+    if let Some(arr) = body.get("data").and_then(Value::as_array) {
+        return arr
+            .iter()
+            .filter_map(|item| {
+                let resolved = resolve_or_inline(&mapper, item);
+                let id = resolved
+                    .get("id")
+                    .or_else(|| item.get("id"))
+                    .and_then(Value::as_str)?
+                    .to_owned();
+                if id.is_empty() {
+                    return None;
+                }
+                let modified = attr_str(resolved, "lastModifiedDate");
+                Some((id, modified))
+            })
+            .collect();
+    }
+    extract_data_identifiers(body)
+        .into_iter()
+        .map(|ident| {
+            let modified = mapper
+                .resource(&ident.id, &ident.resource_type)
+                .map(|v| attr_str(v, "lastModifiedDate"))
+                .unwrap_or_default();
+            (ident.id, modified)
+        })
+        .collect()
+}
+
+pub async fn fetch_library_collection_total(
+    client: &AmpClient,
+    lang: &str,
+    path: &str,
+) -> Result<Option<u64>, ApiError> {
+    let q = AmpQuery::new(lang).param("limit", "1").param("offset", "0");
+    let resp = client
+        .get_json_with_meta_no_cache(AmpHost::Default, path, &q)
+        .await?;
+    Ok(parse_collection_total(&resp.body))
+}
+
+pub async fn fetch_library_recently_added_top_ids(
+    client: &AmpClient,
+    lang: &str,
+    limit: usize,
+) -> Result<Vec<String>, ApiError> {
+    let q = AmpQuery::new(lang)
+        .param("limit", limit.clamp(1, 25).to_string())
+        .param("omit[resource]", "autos");
+    let resp = client
+        .get_json_with_meta_no_cache(AmpHost::Default, "/v1/me/library/recently-added", &q)
+        .await?;
+    Ok(parse_recently_added_top_ids(&resp.body))
+}
+
+pub async fn fetch_library_playlist_fingerprints(
+    client: &AmpClient,
+    lang: &str,
+) -> Result<Vec<(String, String)>, ApiError> {
+    let q = AmpQuery::new(lang)
+        .param("limit", "100")
+        .param("offset", "0")
+        .param("fields[library-playlists]", "lastModifiedDate")
+        .param("omit[resource]", "autos");
+    let first = client
+        .get_json_with_meta_no_cache(AmpHost::Default, "/v1/me/library/playlists", &q)
+        .await?;
+    let mut fingerprints = parse_playlist_fingerprints(&first.body);
+    let mut next_href = first
+        .body
+        .get("next")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(str::to_owned);
+    for _ in 0..4 {
+        let Some(href) = next_href.take() else {
+            break;
+        };
+        let Ok(next_body) =
+            crate::extended_endpoints::fetch_next_cursor(client, AmpHost::Default, &href, lang)
+                .await
+        else {
+            break;
+        };
+        fingerprints.extend(parse_playlist_fingerprints(&next_body));
+        next_href = next_body
+            .get("next")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_owned);
+    }
+    fingerprints.sort_by(|a, b| a.0.cmp(&b.0));
+    fingerprints.dedup_by(|a, b| a.0 == b.0);
+    Ok(fingerprints)
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_collection_total_and_recent_ids() {
+        let body = json!({
+            "data": [
+                { "id": "l.1", "type": "library-albums" },
+                { "id": "p.2", "type": "library-playlists" }
+            ],
+            "meta": { "total": 42 }
+        });
+        assert_eq!(parse_collection_total(&body), Some(42));
+        assert_eq!(
+            parse_recently_added_top_ids(&body),
+            vec!["l.1".to_owned(), "p.2".to_owned()]
+        );
+    }
+
+    #[test]
+    fn parses_playlist_fingerprints() {
+        let body = json!({
+            "data": [
+                {
+                    "id": "p.b",
+                    "type": "library-playlists",
+                    "attributes": { "lastModifiedDate": "2026-12-01T10:00:00Z" }
+                },
+                {
+                    "id": "p.a",
+                    "type": "library-playlists",
+                    "attributes": { "lastModifiedDate": "2026-12-02T12:00:00Z" }
+                }
+            ]
+        });
+        let fp = parse_playlist_fingerprints(&body);
+        assert_eq!(
+            fp,
+            vec![
+                ("p.b".to_owned(), "2026-12-01T10:00:00Z".to_owned()),
+                ("p.a".to_owned(), "2026-12-02T12:00:00Z".to_owned()),
+            ]
+        );
+    }
 }

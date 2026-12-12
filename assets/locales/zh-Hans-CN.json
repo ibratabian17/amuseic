@@ -547,6 +547,54 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "登录以访问你的资料库、个性化精选合辑、置顶项目和“现在就听”推荐。"
   },
+  "Amuseic.LibrarySync.ActivityTitle": {
+    "description": "Title of the cloud library sync activity popover",
+    "value": "云资料库活动"
+  },
+  "Amuseic.LibrarySync.Error": {
+    "description": "Label shown when library sync encounters an error",
+    "value": "同步错误"
+  },
+  "Amuseic.LibrarySync.StageAlbums": {
+    "description": "Sync stage label while updating albums",
+    "value": "正在更新专辑…"
+  },
+  "Amuseic.LibrarySync.StageArtists": {
+    "description": "Sync stage label while updating artists",
+    "value": "正在更新艺人…"
+  },
+  "Amuseic.LibrarySync.StageChecking": {
+    "description": "Sync stage label while checking for remote library updates",
+    "value": "正在检查更新…"
+  },
+  "Amuseic.LibrarySync.StageMadeForYou": {
+    "description": "Sync stage label while updating Made for You playlists",
+    "value": "正在更新为您推荐…"
+  },
+  "Amuseic.LibrarySync.StageMusicVideos": {
+    "description": "Sync stage label while updating music videos",
+    "value": "正在更新音乐视频…"
+  },
+  "Amuseic.LibrarySync.StagePlaylists": {
+    "description": "Sync stage label while updating playlists",
+    "value": "正在更新播放列表…"
+  },
+  "Amuseic.LibrarySync.StageRecentlyAdded": {
+    "description": "Sync stage label while updating recently added items",
+    "value": "正在更新最近添加…"
+  },
+  "Amuseic.LibrarySync.StageSongs": {
+    "description": "Sync stage label while updating songs",
+    "value": "正在更新歌曲…"
+  },
+  "Amuseic.LibrarySync.SyncNow": {
+    "description": "Account menu action to manually sync the cloud library",
+    "value": "同步资料库"
+  },
+  "Amuseic.LibrarySync.Updating": {
+    "description": "Sidebar status bar label while cloud library sync is active",
+    "value": "正在更新云资料库"
+  },
   "Amuseic.Lyrics.HidePronunciation": {
     "description": "Tooltip or toggle label in the lyrics view to hide romanized pronunciation lines.",
     "value": "隐藏注音"

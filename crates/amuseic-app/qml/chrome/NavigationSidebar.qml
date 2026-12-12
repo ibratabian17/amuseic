@@ -21,6 +21,13 @@ Rectangle {
     property bool accountMenuOpen: false
     property var activeDownloads: []
     property bool downloadsPopoverOpen: false
+    property bool librarySyncActive: false
+    property string librarySyncStage: ""
+    property real librarySyncProgress: 0
+    property int librarySyncCompletedSteps: 0
+    property int librarySyncTotalSteps: 0
+    property string librarySyncError: ""
+    property bool syncPopoverOpen: false
     property bool canGoBack: false
     property bool canGoForward: false
     property bool hasLeftTrafficLights: Qt.platform.os === "osx"
@@ -33,11 +40,26 @@ Rectangle {
     signal signInRequested()
     signal signOutRequested()
     signal openMyProfileRequested()
+    signal syncLibraryRequested()
     signal newFolderRequested()
     signal goBackRequested()
     signal goForwardRequested()
     signal settingsRequested()
     signal contextMenuRequested(var payload, real gx, real gy)
+
+    function syncStageLabel(st) {
+        switch (st) {
+        case "playlists": return Strings.t("Amuseic.LibrarySync.StagePlaylists")
+        case "made_for_you": return Strings.t("Amuseic.LibrarySync.StageMadeForYou")
+        case "recently_added": return Strings.t("Amuseic.LibrarySync.StageRecentlyAdded")
+        case "albums": return Strings.t("Amuseic.LibrarySync.StageAlbums")
+        case "artists": return Strings.t("Amuseic.LibrarySync.StageArtists")
+        case "songs": return Strings.t("Amuseic.LibrarySync.StageSongs")
+        case "music_videos": return Strings.t("Amuseic.LibrarySync.StageMusicVideos")
+        case "error": return Strings.t("Amuseic.LibrarySync.Error")
+        default: return Strings.t("Amuseic.LibrarySync.StageChecking")
+        }
+    }
 
     property Item backdropSource: null
     readonly property bool hasAmbientBg: ambientBgColor.length > 0
@@ -528,6 +550,35 @@ Rectangle {
                     Layout.fillWidth: true
                     height: 30
                     radius: Theme.radiusSm
+                    color: syncLibraryRowMouse.containsMouse ? Theme.systemQuinary : "transparent"
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        text: Strings.t("Amuseic.LibrarySync.SyncNow")
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.bodySize
+                        font.weight: Font.Medium
+                        color: Theme.systemPrimary
+                    }
+
+                    MouseArea {
+                        id: syncLibraryRowMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.accountMenuOpen = false
+                            root.syncLibraryRequested()
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 30
+                    radius: Theme.radiusSm
                     color: signOutRowMouse.containsMouse ? Theme.systemQuinary : "transparent"
 
                     Text {
@@ -798,7 +849,208 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         root.accountMenuOpen = false
+                        root.syncPopoverOpen = false
                         root.downloadsPopoverOpen = !root.downloadsPopoverOpen
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            visible: root.syncPopoverOpen && root.librarySyncActive
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
+            Layout.rightMargin: 10
+            Layout.bottomMargin: 6
+            Layout.preferredHeight: syncPopoverCol.implicitHeight + 16
+            radius: Theme.radiusMd
+            color: Theme.isDark ? "#f02c2c2e" : "#f7ffffff"
+            border.width: 1
+            border.color: Theme.navigationBorderColor
+
+            ColumnLayout {
+                id: syncPopoverCol
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: Strings.t("Amuseic.LibrarySync.ActivityTitle")
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.caption1Size
+                        font.weight: Font.DemiBold
+                        color: Theme.systemPrimary
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        visible: root.librarySyncTotalSteps > 0
+                        text: root.librarySyncCompletedSteps + "/" + root.librarySyncTotalSteps
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.caption2Size
+                        font.weight: Font.Medium
+                        color: Theme.systemSecondary
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.syncStageLabel(root.librarySyncStage)
+                        font.family: Typography.fontFamily
+                        font.pixelSize: 12
+                        color: Theme.systemSecondary
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        text: Math.round(Math.max(0, Math.min(1, root.librarySyncProgress)) * 100) + "%"
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.caption2Size
+                        font.weight: Font.Medium
+                        color: Theme.systemSecondary
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 3
+                    radius: 1.5
+                    color: Theme.isDark ? "#24ffffff" : "#18000000"
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: Math.max(8, parent.width * Math.max(0, Math.min(1, root.librarySyncProgress)))
+                        radius: 1.5
+                        color: Theme.accentColor
+                        Behavior on width {
+                            NumberAnimation { duration: Theme.reducedMotion ? 0 : 180; easing.type: Easing.OutCubic }
+                        }
+                    }
+                }
+
+                Text {
+                    visible: root.librarySyncError.length > 0
+                    Layout.fillWidth: true
+                    text: root.librarySyncError
+                    font.family: Typography.fontFamily
+                    font.pixelSize: Typography.caption2Size
+                    color: Theme.destructiveColor
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        Item {
+            id: librarySyncStatusBar
+            visible: root.librarySyncActive
+            Layout.fillWidth: true
+            Layout.preferredHeight: 46
+
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: Theme.navigationBorderColor
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                anchors.topMargin: 5
+                anchors.bottomMargin: 5
+                radius: Theme.radiusSm + 2
+                color: syncBarMouse.pressed ? Theme.systemQuaternary : (syncBarMouse.containsMouse ? Theme.systemQuinary : "transparent")
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    anchors.topMargin: 4
+                    anchors.bottomMargin: 4
+                    spacing: 4
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 7
+
+                        SvgIcon {
+                            width: 14
+                            height: 14
+                            iconWidth: 14
+                            iconHeight: 14
+                            source: "qrc:/icons/repeat.svg"
+                            iconColor: Theme.accentColor
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: Strings.t("Amuseic.LibrarySync.Updating")
+                            elide: Text.ElideRight
+                            font.family: Typography.fontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                            color: root.fg
+                        }
+
+                        SvgIcon {
+                            width: 11
+                            height: 11
+                            iconWidth: 10
+                            iconHeight: 6
+                            rotation: root.syncPopoverOpen ? 180 : 0
+                            Behavior on rotation {
+                                enabled: !Theme.reducedMotion
+                                SpringAnimation { spring: Theme.springFast; damping: Theme.dampingFast }
+                            }
+                            source: "qrc:/icons/chevron.svg"
+                            iconColor: Theme.systemSecondary
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 3
+                        radius: 1.5
+                        color: Theme.isDark ? "#24ffffff" : "#18000000"
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: Math.max(8, parent.width * Math.max(0, Math.min(1, root.librarySyncProgress)))
+                            radius: 1.5
+                            color: Theme.accentColor
+                            Behavior on width {
+                                NumberAnimation { duration: Theme.reducedMotion ? 0 : 180; easing.type: Easing.OutCubic }
+                            }
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: syncBarMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.accountMenuOpen = false
+                        root.downloadsPopoverOpen = false
+                        root.syncPopoverOpen = !root.syncPopoverOpen
                     }
                 }
             }
@@ -902,6 +1154,8 @@ Rectangle {
                         hoverEnabled: true
                         onClicked: {
                             if (root.isAuthenticated) {
+                                root.syncPopoverOpen = false
+                                root.downloadsPopoverOpen = false
                                 root.accountMenuOpen = !root.accountMenuOpen
                             } else {
                                 root.signInRequested()

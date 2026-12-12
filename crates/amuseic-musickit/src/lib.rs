@@ -1,5 +1,6 @@
 pub mod controller;
 pub mod instance;
+pub mod library_store;
 pub mod media_item;
 pub mod offline;
 pub mod queue;
