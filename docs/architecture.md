@@ -79,7 +79,7 @@ keep idle CPU/GPU usage and memory overhead low:
 - **Native rounded artwork & animated artwork lifecycle**: Static covers are
   rendered by the C++ `RoundedArtworkItem` with `QNetworkAccessManager`
   caching. Animated artwork (`ArtworkImage.qml`) is proxied through a local
-  Rust HTTP cache (`animated_artwork_cache`, 64 MB RAM LRU + 256 MB disk cache
+  Rust HTTP cache (`animated_artwork_cache`, served from a 1 GB disk cache
   with 7-day TTL), and off-screen or hidden-page `MediaPlayer` instances are
   unloaded after a short grace period with staggered reloads so scrolling does
   not trigger CPU spikes or redundant network fetches.
