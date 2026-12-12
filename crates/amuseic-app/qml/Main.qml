@@ -1308,11 +1308,15 @@ ApplicationWindow {
             }
 
             function popRoute(targetPath) {
+                const fromSwipe = swipeAnimating || swipeOffset > 0.5
                 const b = _backEntries.slice()
                 if (b.length <= 1) {
                     resetStack(targetPath)
-                    if (activeEntry && Router.scrollMemory && Router.scrollMemory[targetPath] > 0) {
-                        activeEntry.pendingRestoreScrollY = Router.scrollMemory[targetPath]
+                    if (activeEntry) {
+                        if (Router.scrollMemory && Router.scrollMemory[targetPath] > 0) {
+                            activeEntry.pendingRestoreScrollY = Router.scrollMemory[targetPath]
+                        }
+                        if (!fromSwipe) activeEntry.playFadeAnim()
                     }
                     return
                 }
@@ -1333,6 +1337,7 @@ ApplicationWindow {
                 if (prev) {
                     prev.isPeeking = false
                     prev.isActive = true
+                    if (!fromSwipe) prev.playFadeAnim()
                 }
                 _backEntries = b
                 _forwardEntries = f
@@ -1356,6 +1361,7 @@ ApplicationWindow {
                     next.isPeeking = false
                     next.isActive = true
                     b.push(next)
+                    next.playFadeAnim()
                 }
                 _backEntries = b
                 _forwardEntries = f
@@ -1497,7 +1503,14 @@ ApplicationWindow {
                     }
 
                     function playEnterAnim() {
+                        routeFadeAnim.stop()
                         routeTransitionAnim.restart()
+                    }
+
+                    function playFadeAnim() {
+                        routeTransitionAnim.stop()
+                        pageContent.routeSlideOffset = 0
+                        routeFadeAnim.restart()
                     }
 
                     PageModel {
@@ -1621,6 +1634,17 @@ ApplicationWindow {
                             easing.type: Easing.BezierSpline
                             easing.bezierCurve: Theme.bezierEmphasizedDecelerate
                         }
+                    }
+
+                    NumberAnimation {
+                        id: routeFadeAnim
+                        target: pageContent
+                        property: "opacity"
+                        from: Theme.reducedMotion ? 1.0 : 0.0
+                        to: 1.0
+                        duration: Theme.reducedMotion ? 0 : Theme.animFadeMs
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Theme.bezierStandardDecelerate
                     }
 
 
