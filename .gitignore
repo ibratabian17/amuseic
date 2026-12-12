@@ -52,3 +52,4 @@ dist-ssr/
 # Local tooling clones
 OpenCode-Unlimited/
 
+.claude
