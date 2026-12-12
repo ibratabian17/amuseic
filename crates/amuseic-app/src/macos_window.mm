@@ -617,6 +617,10 @@ void amuseic_configure_macos_windows() {
     amuseic_apply_app_metadata();
 
 #ifdef __APPLE__
+    // Headless runs (QT_QPA_PLATFORM=offscreen) have no NSView behind winId().
+    if (QGuiApplication::platformName() != QLatin1String("cocoa")) {
+        return;
+    }
     @autoreleasepool {
     amuseic_build_macos_menu_bar();
 

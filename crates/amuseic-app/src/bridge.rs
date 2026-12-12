@@ -94,6 +94,11 @@ pub mod qobject {
         #[qsignal]
         fn menu_action(self: Pin<&mut AppBridge>, action_id: QString);
 
+        /// Emitted by the opt-in debug channel so an agent can navigate
+        /// without pointer input. QML routes it through `Router.navigate`.
+        #[qsignal]
+        fn debug_navigate(self: Pin<&mut AppBridge>, path: QString);
+
         #[qinvokable]
         fn load_settings_json(self: &AppBridge) -> QString;
 
@@ -909,6 +914,7 @@ pub mod qobject {
 
 mod app;
 mod auth;
+pub(crate) mod debug_server;
 mod lyrics;
 mod page;
 mod player;

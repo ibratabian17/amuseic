@@ -263,6 +263,7 @@ fn main() {
         "qml/components/GlassBackdrop.qml",
         "qml/components/RectShadow.qml",
         "qml/components/CssGradientLayer.qml",
+        "qml/components/Spinner.qml",
         "qml/components/YouLyDynamicBkg.qml",
         "qml/components/ArtistViewportBackdrop.qml",
         "qml/components/SeeAllShelfView.qml",
@@ -375,6 +376,7 @@ fn main() {
 
     println!("cargo::rerun-if-changed=src/cast_tv_encoder.h");
     println!("cargo::rerun-if-changed=src/cast_tv_encoder.cpp");
+    println!("cargo::rerun-if-changed=src/debug_input.cpp");
     println!("cargo::rerun-if-changed=src/youly_rhi_bkg.h");
     println!("cargo::rerun-if-changed=src/youly_rhi_bkg.cpp");
     println!("cargo::rerun-if-changed=src/macos_window.h");
@@ -472,6 +474,7 @@ fn main() {
             cc.file("src/youly_rhi_bkg.cpp")
                 .file(&moc_out)
                 .file("src/cast_tv_encoder.cpp")
+                .file("src/debug_input.cpp")
                 .file(&moc_cast_out)
                 .include("src")
                 .includes(&private_includes);

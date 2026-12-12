@@ -36,6 +36,24 @@ pub(crate) fn load_library_snapshot(
     load_library_snapshot_from(&crate::bridge::state::app_support_dir()?, lang, sort)
 }
 
+/// On-disk snapshot facts for diagnostics: `(path, saved_at_unix, bytes)`.
+/// `None` when no snapshot file exists for the language and sort.
+pub(crate) fn snapshot_disk_info(
+    lang: &str,
+    sort: Option<&str>,
+) -> Option<(PathBuf, u64, u64)> {
+    let dir = crate::bridge::state::app_support_dir()?;
+    let path = library_snapshot_file(&dir, lang, sort);
+    let metadata = std::fs::metadata(&path).ok()?;
+    let saved_at_unix = metadata
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or_default();
+    Some((path, saved_at_unix, metadata.len()))
+}
+
 /// Removes every persisted snapshot on sign-out or token import so another
 /// account never reads the previous account's library.
 pub(crate) fn clear_library_snapshots() {

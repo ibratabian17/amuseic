@@ -14,6 +14,7 @@ import "overlays"
 
 ApplicationWindow {
     id: root
+    objectName: "amuseicMainWindow"
     width: 1280
     height: 800
     minimumWidth: 320
@@ -58,6 +59,13 @@ ApplicationWindow {
     property var castLocalWindow: null
     property bool localCastActive: false
     readonly property bool castTvActive: playerBridge.cast_ffmpeg_available && Theme.castTvVisuals && (playerBridge.cast_connecting || (playerBridge.cast_connected && playerBridge.cast_tv_visuals_active))
+
+    Connections {
+        target: bridge
+        function onDebug_navigate(path) {
+            Router.navigate(path, pageFlickable.contentY)
+        }
+    }
 
 
     onLocalCastActiveChanged: {

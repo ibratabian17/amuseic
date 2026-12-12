@@ -247,7 +247,7 @@ impl AmpClient {
 
     /// Returns the cached complete song list for `lang`/`sort` when it is still
     /// valid; callers get a clone because the snapshot is shared.
-    pub(crate) async fn cached_library_song_snapshot(
+    pub async fn cached_library_song_snapshot(
         &self,
         lang: &str,
         sort: Option<&str>,
@@ -260,6 +260,18 @@ impl AmpClient {
         } else {
             None
         }
+    }
+
+    /// Diagnostics view of the in-memory snapshot: `(song count, generation,
+    /// remaining TTL seconds)`. `None` when no snapshot is installed.
+    pub async fn library_song_snapshot_status(&self) -> Option<(usize, u64, u64)> {
+        let guard = self.library_songs.read().await;
+        let snapshot = guard.snapshot.as_ref()?;
+        let remaining = snapshot
+            .expires_at
+            .saturating_duration_since(Instant::now())
+            .as_secs();
+        Some((snapshot.tracks.len(), guard.generation, remaining))
     }
 
     /// Held for the duration of a song traversal so concurrent callers share one

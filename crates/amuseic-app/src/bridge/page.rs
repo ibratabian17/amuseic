@@ -213,6 +213,29 @@ fn apply_page_data_to_qt(
         }));
     qobj.as_mut().set_shelves_json(QString::from(shelves));
     qobj.as_mut().set_tracks_json(QString::from(tracks));
+    mirror_page(qobj.as_ref());
+}
+
+/// Copies the current Qt page state into the debug channel's mirror, so
+/// `GET /state` can report what the UI is showing without touching QObjects
+/// off the GUI thread.
+fn mirror_page(qobj: Pin<&qobject::PageModel>) {
+    let count = |json: &QString| -> usize {
+        serde_json::from_str::<Vec<serde_json::Value>>(&json.to_string())
+            .map(|items| items.len())
+            .unwrap_or(0)
+    };
+    let shelves = count(qobj.shelves_json());
+    let tracks = count(qobj.tracks_json());
+    super::debug_server::update_page(|page| {
+        page.route_kind = qobj.route_kind().to_string();
+        page.title = qobj.title().to_string();
+        page.subtitle = qobj.subtitle().to_string();
+        page.loading = *qobj.loading();
+        page.error_message = qobj.error_message().to_string();
+        page.shelves = shelves;
+        page.tracks = tracks;
+    });
 }
 
 impl qobject::PageModel {
@@ -229,6 +252,8 @@ impl qobject::PageModel {
             .set_route_kind(QString::from(route_kind_name(&route)));
 
         self.as_mut().set_loading(true);
+        super::debug_server::update_page(|page| page.path = path_str);
+        mirror_page(self.as_ref());
         let qt_thread = self.qt_thread();
         let client = Arc::clone(shared_client());
 
@@ -843,6 +868,7 @@ impl qobject::PageModel {
                 }
                 qobj.as_mut().set_loading_more(false);
                 qobj.as_mut().set_loading(false);
+                mirror_page(qobj.as_ref());
             });
         });
     }
@@ -937,6 +963,7 @@ impl qobject::PageModel {
                     serde_json::to_string(&current).unwrap_or_else(|_| "[]".into()),
                 ));
                 qobj.as_mut().set_library_more_available(more_available);
+                mirror_page(qobj.as_ref());
             });
         });
     }
