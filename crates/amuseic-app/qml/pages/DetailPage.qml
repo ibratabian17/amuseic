@@ -241,6 +241,7 @@ ColumnLayout {
     signal editPlaylistRequested()
     signal addSuggestedTrackRequested(string playlistId, var trackData)
     signal refreshSuggestionsRequested(string playlistId)
+    signal reorderPlaylistTrackRequested(string playlistId, int fromIndex, int toIndex)
 
     property string playlistSortKey: "default"
     property bool playlistSortAsc: true
@@ -1925,11 +1926,17 @@ ColumnLayout {
     }
 
     ColumnLayout {
+        id: detailTrackList
         Layout.fillWidth: true
         Layout.leftMargin: root.gutter
         Layout.rightMargin: root.gutter
         visible: root.tracks.length > 0 && !root.isMusicVideo
         spacing: 2
+
+        property int dragFromIndex: -1
+        property int dragTargetIndex: -1
+        property real dragY: 0
+        readonly property bool canReorderPlaylist: root.isPlaylist && root.canEdit && root.resourceId.startsWith("p.") && root.playlistSortKey === "default"
 
         Item {
             id: detailPlaylistHeader
@@ -2072,6 +2079,7 @@ ColumnLayout {
                     anchors.top: parent.top
                     anchors.topMargin: detailTrackSlot.discHeaderH
                     visible: detailTrackSlot.inRenderWindow
+                    opacity: detailTrackList.dragFromIndex === detailTrackSlot.index ? 0.35 : 1.0
                     trackData: detailTrackSlot.modelData
                     rowIndex: detailTrackSlot.index
                     isPlaylist: root.isPlaylist
@@ -2099,6 +2107,138 @@ ColumnLayout {
                     onToggleFavoriteRequested: (payload) => root.toggleFavoriteRequested(payload)
                     onArtistClicked: (aid, aname) => root.artistClicked(aid, aname)
                     onAlbumClicked: (albid, albname, tid, tkind) => root.albumClicked(albid, albname, tid, tkind)
+                }
+
+                Rectangle {
+                    visible: detailTrackList.dragFromIndex >= 0 && detailTrackList.dragTargetIndex === detailTrackSlot.index && detailTrackList.dragFromIndex !== detailTrackList.dragTargetIndex
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    y: detailTrackList.dragTargetIndex < detailTrackList.dragFromIndex ? detailTrackSlot.discHeaderH : (parent.height - 1)
+                    height: 2
+                    radius: 1
+                    color: Theme.accentColor
+                    z: 20
+                }
+
+                Item {
+                    visible: detailTrackList.canReorderPlaylist && detailTrackSlot.inRenderWindow
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.topMargin: detailTrackSlot.discHeaderH
+                    width: 22
+                    height: detailTrackItem.height
+                    z: 10
+
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 3
+                        opacity: (detailTrackItem.rowHovered || dragHandleMouse.containsMouse || detailTrackList.dragFromIndex === detailTrackSlot.index) ? 0.85 : 0.0
+
+                        Repeater {
+                            model: 2
+                            Rectangle {
+                                width: 10
+                                height: 1.5
+                                radius: 1
+                                color: root.fgSecondary
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        id: dragHandleMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        preventStealing: true
+                        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                        onPressed: (mouse) => {
+                            detailTrackList.dragFromIndex = detailTrackSlot.index
+                            detailTrackList.dragTargetIndex = detailTrackSlot.index
+                            detailTrackList.dragY = detailTrackSlot.y + detailTrackSlot.discHeaderH
+                        }
+                        onPositionChanged: (mouse) => {
+                            if (detailTrackList.dragFromIndex < 0) return
+                            const curY = detailTrackSlot.y + detailTrackSlot.discHeaderH + mouse.y
+                            detailTrackList.dragY = curY - detailTrackItem.height / 2
+                            let bestIdx = detailTrackList.dragFromIndex
+                            let bestDist = 1e9
+                            for (let i = 0; i < detailTrackList.children.length; i++) {
+                                const c = detailTrackList.children[i]
+                                if (!c || typeof c.index !== "number" || typeof c.modelData === "undefined") continue
+                                const mid = c.y + c.height / 2
+                                const d = Math.abs(curY - mid)
+                                if (d < bestDist) {
+                                    bestDist = d
+                                    bestIdx = c.index
+                                }
+                            }
+                            detailTrackList.dragTargetIndex = bestIdx
+                        }
+                        onReleased: {
+                            const fromIdx = detailTrackList.dragFromIndex
+                            const toIdx = detailTrackList.dragTargetIndex
+                            detailTrackList.dragFromIndex = -1
+                            detailTrackList.dragTargetIndex = -1
+                            if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+                                root.reorderPlaylistTrackRequested(root.resourceId, fromIdx, toIdx)
+                            }
+                        }
+                        onCanceled: {
+                            detailTrackList.dragFromIndex = -1
+                            detailTrackList.dragTargetIndex = -1
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: detailTrackList.dragFromIndex === detailTrackSlot.index
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    y: detailTrackList.dragY - detailTrackSlot.y
+                    height: detailTrackItem.height
+                    radius: 8
+                    z: 100
+                    color: root.hasAmbientBg ? (root.effectiveDark ? "#eb26262a" : "#ebffffff") : (Theme.isDark ? "#eb26262a" : "#ebf5f5f7")
+                    border.width: 1
+                    border.color: Theme.accentColor
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
+
+                        ArtworkImage {
+                            Layout.preferredWidth: 38
+                            Layout.preferredHeight: 38
+                            sourceUrl: detailTrackSlot.modelData.artwork_url || ""
+                            cornerRadius: 6
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: detailTrackSlot.modelData.title || ""
+                                elide: Text.ElideRight
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.bodySize
+                                font.weight: Font.Medium
+                                color: root.fgPrimary
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: detailTrackSlot.modelData.artist_name || ""
+                                elide: Text.ElideRight
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.calloutSize
+                                color: root.fgSecondary
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2165,118 +2305,6 @@ ColumnLayout {
     }
 
     ColumnLayout {
-        visible: root.isPlaylist && root.canEdit && root.suggestedSongsShelf !== null && (root.suggestedSongsShelf.tracks || []).length > 0
-        Layout.fillWidth: true
-        Layout.leftMargin: root.gutter
-        Layout.rightMargin: root.gutter
-        Layout.topMargin: 8
-        spacing: 8
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-
-                Text {
-                    text: Strings.t("ASE.Web.Music.Library.Playlists.Suggested")
-                    font.family: Typography.fontFamily
-                    font.pixelSize: Typography.title2Size
-                    font.weight: Font.Bold
-                    color: root.fgPrimary
-                }
-
-                Text {
-                    text: Strings.t("ASE.Web.Music.Library.Playlists.Suggested.Subtitle")
-                    font.family: Typography.fontFamily
-                    font.pixelSize: Typography.calloutSize
-                    color: root.fgSecondary
-                }
-            }
-
-            Rectangle {
-                width: Math.max(88, sugRefreshTxt.implicitWidth + 28)
-                height: 30
-                radius: 15
-                color: sugRefreshMouse.containsMouse ? root.subtleHoverBg : root.subtleBg
-
-                Text {
-                    id: sugRefreshTxt
-                    anchors.centerIn: parent
-                    text: Strings.t("ASE.Web.Music.Library.Playlists.Suggested.Refresh")
-                    font.family: Typography.fontFamily
-                    font.pixelSize: Typography.calloutSize
-                    font.weight: Font.DemiBold
-                    color: root.fgPrimary
-                }
-
-                MouseArea {
-                    id: sugRefreshMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.refreshSuggestionsRequested(root.resourceId)
-                }
-            }
-        }
-
-        Repeater {
-            model: root.suggestedSongsShelf ? (root.suggestedSongsShelf.tracks || []) : []
-            delegate: RowLayout {
-                required property var modelData
-                required property int index
-                Layout.fillWidth: true
-                spacing: 8
-
-                TrackRow {
-                    Layout.fillWidth: true
-                    trackData: modelData
-                    rowIndex: index
-                    isPlaylist: false
-                    showNumber: false
-                    showArtwork: true
-                    hasAmbientBg: root.hasAmbientBg
-                    isDarkAmbient: root.effectiveDark
-                    activeTrackId: root.activeTrackId
-                    isPlaying: root.isPlaying
-                    onPlayRequested: (td, idx) => root.playTrackListRequested(root.suggestedSongsShelf ? (root.suggestedSongsShelf.tracks || []) : [td], idx)
-                    onContextMenuRequested: (payload, gx, gy) => root.contextMenuRequested(payload, gx, gy)
-                    onToggleFavoriteRequested: (payload) => root.toggleFavoriteRequested(payload)
-                    onArtistClicked: (aid, aname) => root.artistClicked(aid, aname)
-                    onAlbumClicked: (albid, albname, tid, tkind) => root.albumClicked(albid, albname, tid, tkind)
-                }
-
-                Rectangle {
-                    width: 28
-                    height: 28
-                    radius: 14
-                    color: addSugMouse.containsMouse ? Theme.systemRed : root.subtleBg
-
-                    SvgIcon {
-                        anchors.centerIn: parent
-                        width: 14
-                        height: 14
-                        iconWidth: 14
-                        iconHeight: 14
-                        source: "qrc:/icons/add-to-library.svg"
-                        iconColor: addSugMouse.containsMouse ? "#ffffff" : Theme.systemRed
-                    }
-
-                    MouseArea {
-                        id: addSugMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.addSuggestedTrackRequested(root.resourceId, modelData)
-                    }
-                }
-            }
-        }
-    }
-
-    ColumnLayout {
         visible: root.durationSummary.length > 0 || root.copyright.length > 0
         Layout.fillWidth: true
         Layout.leftMargin: root.gutter
@@ -2299,6 +2327,261 @@ ColumnLayout {
             font.family: Typography.fontFamily
             font.pixelSize: Typography.calloutSize
             color: root.fgSecondary
+        }
+    }
+
+    // @style "DetailPage > .card" morph
+    Rectangle {
+        id: suggestedCard
+        visible: root.isPlaylist && root.canEdit && root.suggestedSongsShelf !== null && (root.suggestedSongsShelf.tracks || []).length > 0
+        Layout.fillWidth: true
+        Layout.leftMargin: root.gutter
+        Layout.rightMargin: root.gutter
+        Layout.topMargin: 12
+        Layout.preferredHeight: sugCardCol.implicitHeight + 36
+        radius: 12
+        color: root.hasAmbientBg ? (root.effectiveDark ? "#12ffffff" : "#0a000000") : Theme.shelfBg
+        border.width: 1
+        border.color: root.hasAmbientBg ? (root.effectiveDark ? "#18ffffff" : "#10000000") : Theme.navigationBorderColor
+
+        ColumnLayout {
+            id: sugCardCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 18
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    // @style "DetailPage > .title"
+                    Text {
+                        text: Strings.t("ASE.Web.Music.Library.Playlists.Suggested")
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.title3Size
+                        font.weight: Font.Bold
+                        color: root.fgPrimary
+                    }
+
+                    // @style "DetailPage > .subtitle"
+                    Text {
+                        text: Strings.t("ASE.Web.Music.Library.Playlists.Suggested.Subtitle")
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.calloutSize
+                        color: root.fgSecondary
+                    }
+                }
+
+                Item {
+                    Layout.preferredWidth: sugRefreshRow.implicitWidth + 12
+                    Layout.preferredHeight: 28
+                    Layout.alignment: Qt.AlignTop
+                    opacity: sugRefreshMouse.pressed ? 0.65 : (sugRefreshMouse.containsMouse ? 1.0 : 0.85)
+
+                    RowLayout {
+                        id: sugRefreshRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        Canvas {
+                            id: sugRefreshIcon
+                            Layout.preferredWidth: 14
+                            Layout.preferredHeight: 14
+                            property color strokeCol: root.fgPrimary
+                            onStrokeColChanged: requestPaint()
+                            onPaint: {
+                                const ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                ctx.strokeStyle = strokeCol
+                                ctx.lineWidth = 1.5
+                                ctx.lineCap = "round"
+                                ctx.lineJoin = "round"
+                                ctx.beginPath()
+                                ctx.arc(7, 7.5, 4.6, -Math.PI * 0.25, Math.PI * 1.45, false)
+                                ctx.stroke()
+                                ctx.beginPath()
+                                ctx.moveTo(10.8, 3.0)
+                                ctx.lineTo(11.3, 5.6)
+                                ctx.lineTo(8.7, 5.4)
+                                ctx.stroke()
+                            }
+                        }
+
+                        Text {
+                            text: Strings.t("ASE.Web.Music.Library.Playlists.Suggested.Refresh")
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.calloutSize
+                            font.weight: Font.Medium
+                            color: root.fgPrimary
+                        }
+                    }
+
+                    MouseArea {
+                        id: sugRefreshMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.refreshSuggestionsRequested(root.resourceId)
+                    }
+                }
+            }
+
+            GridLayout {
+                id: sugGrid
+                Layout.fillWidth: true
+                columns: root.width >= 700 ? 2 : 1
+                columnSpacing: 28
+                rowSpacing: 0
+
+                Repeater {
+                    model: root.suggestedSongsShelf ? (root.suggestedSongsShelf.tracks || []) : []
+                    delegate: Item {
+                        id: sugItem
+                        required property var modelData
+                        required property int index
+                        readonly property string trackIdVal: (modelData && (modelData.id || "")) || ""
+                        readonly property string trackCatIdVal: (modelData && (modelData.catalog_id || "")) || ""
+                        readonly property bool isActiveSug: root.activeTrackId.length > 0 && (trackIdVal === root.activeTrackId || (trackCatIdVal.length > 0 && trackCatIdVal === root.activeTrackId))
+
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 54
+
+                        Rectangle {
+                            visible: sugGrid.columns === 2 ? sugItem.index >= 2 : sugItem.index >= 1
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            height: 1
+                            color: root.hasAmbientBg ? (root.effectiveDark ? "#14ffffff" : "#0e000000") : Theme.navigationBorderColor
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.topMargin: 2
+                            anchors.bottomMargin: 2
+                            anchors.leftMargin: -6
+                            anchors.rightMargin: -6
+                            radius: 8
+                            color: sugRowMouse.containsMouse ? root.subtleHoverBg : "transparent"
+                        }
+
+                        MouseArea {
+                            id: sugRowMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: (mouse) => {
+                                if (mouse.button === Qt.RightButton) {
+                                    const pt = sugItem.mapToGlobal(mouse.x, mouse.y)
+                                    root.contextMenuRequested(sugItem.modelData, pt.x, pt.y)
+                                    return
+                                }
+                                root.playTrackListRequested(root.suggestedSongsShelf ? (root.suggestedSongsShelf.tracks || []) : [sugItem.modelData], sugItem.index)
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: 12
+
+                            Rectangle {
+                                Layout.preferredWidth: 40
+                                Layout.preferredHeight: 40
+                                radius: 6
+                                clip: true
+                                color: root.subtleBg
+
+                                ArtworkImage {
+                                    anchors.fill: parent
+                                    sourceUrl: sugItem.modelData.artwork_url || ""
+                                    cornerRadius: 6
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 6
+                                    color: "#66000000"
+                                    visible: sugRowMouse.containsMouse || sugItem.isActiveSug
+
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        width: 14
+                                        height: 14
+                                        iconWidth: 14
+                                        iconHeight: 14
+                                        source: (sugItem.isActiveSug && root.isPlaying) ? "qrc:/icons/pause.svg" : "qrc:/icons/play.svg"
+                                        iconColor: "#ffffff"
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: sugItem.modelData.title || ""
+                                    elide: Text.ElideRight
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: Typography.bodySize
+                                    font.weight: Font.Medium
+                                    color: sugItem.isActiveSug ? Theme.accentColor : root.fgPrimary
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: sugItem.modelData.artist_name || ""
+                                    elide: Text.ElideRight
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: Typography.calloutSize
+                                    color: root.fgSecondary
+                                }
+                            }
+
+                            Item {
+                                Layout.preferredWidth: 28
+                                Layout.preferredHeight: 28
+
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 20
+                                    height: 20
+                                    radius: 10
+                                    color: addSugMouse.containsMouse ? Theme.systemRed : "transparent"
+                                    border.width: 1.5
+                                    border.color: addSugMouse.containsMouse ? Theme.systemRed : root.fgSecondary
+
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        width: 10
+                                        height: 10
+                                        iconWidth: 10
+                                        iconHeight: 10
+                                        source: "qrc:/icons/add-to-library.svg"
+                                        iconColor: addSugMouse.containsMouse ? "#ffffff" : root.fgSecondary
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: addSugMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.addSuggestedTrackRequested(root.resourceId, sugItem.modelData)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

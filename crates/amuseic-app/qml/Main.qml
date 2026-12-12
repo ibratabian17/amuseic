@@ -2053,6 +2053,18 @@ ApplicationWindow {
                                 pageModel.refresh_playlist_suggestions(pid)
                             }
                         }
+                        onReorderPlaylistTrackRequested: (pid, fromIdx, toIdx) => {
+                            if (!authBridge.is_authenticated || !pid || fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return
+                            if (pageModel.resource_id === pid) {
+                                const list = safeJsonArray(pageModel.tracks_json).slice()
+                                if (fromIdx < list.length && toIdx < list.length) {
+                                    const moved = list.splice(fromIdx, 1)[0]
+                                    list.splice(toIdx, 0, moved)
+                                    pageModel.apply_playlist_tracks_json(JSON.stringify(list))
+                                }
+                            }
+                            authBridge.reorder_playlist_tracks(pid, fromIdx, toIdx)
+                        }
                         onRefreshSuggestionsRequested: (pid) => {
                             if (pid) pageModel.refresh_playlist_suggestions(pid)
                         }
