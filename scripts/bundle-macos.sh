@@ -11,6 +11,7 @@ APP_NAME="AMuseic"
 BUNDLE_ID="com.amuseic.app"
 APP_BUNDLE="${ROOT_DIR}/target/${APP_NAME}.app"
 CONTENTS="${APP_BUNDLE}/Contents"
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 
 echo "==> Building amuseic-app and amuseic-auth-helper (${PROFILE})..."
 TARGET_SUBDIR="${CARGO_BUILD_TARGET:+${CARGO_BUILD_TARGET}/}"
@@ -133,7 +134,7 @@ if [[ -d "${ICON_BUNDLE}" ]] && xcrun --find actool >/dev/null 2>&1; then
         --notices --warnings \
         --app-icon Amuseic \
         --include-all-app-icons \
-        --minimum-deployment-target 13.0 \
+        --minimum-deployment-target "${MACOSX_DEPLOYMENT_TARGET}" \
         --platform macosx \
         --output-partial-info-plist "$(mktemp -d)/assetcatalog_generated_info.plist" >/dev/null
 fi
@@ -288,7 +289,9 @@ if command -v otool >/dev/null 2>&1; then
             dep_path="${dep#@rpath/}"
             resolved=0
             for rpath in "${rpaths[@]}"; do
-                if [[ -e "${rpath}/${dep_path}" ]]; then
+                # macOS 11+ ships /usr/lib/swift/libswift*.dylib in the dyld shared cache
+                # rather than as standalone files on disk.
+                if [[ -e "${rpath}/${dep_path}" ]] || [[ "${rpath}" == "/usr/lib/swift" && "${dep_path}" == libswift*.dylib ]]; then
                     resolved=1
                     break
                 fi
