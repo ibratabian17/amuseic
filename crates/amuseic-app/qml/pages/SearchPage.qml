@@ -339,6 +339,7 @@ ColumnLayout {
                                     Layout.preferredHeight: isVideo ? 30 : 44
                                     sourceUrl: modelData.artwork_url || ""
                                     circular: isArtist
+                                    artistPictures: isArtist
                                     cornerRadius: isVideo ? 5 : 6
                                 }
 

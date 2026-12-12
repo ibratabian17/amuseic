@@ -74,6 +74,7 @@ Item {
                 sourceUrl: root.itemData.artwork_url || root.itemData.hero_artwork_url || ""
                 bgColor: root.itemData.bg_color || ""
                 circular: root.isArtist
+                artistPictures: (root.itemData.kind || "") === "artists" || (root.itemData.kind || "") === "library-artists"
                 cornerRadius: Theme.artworkRadius
             }
 

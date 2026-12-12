@@ -1192,15 +1192,20 @@ ArtworkEncodedMemoryCache &artworkEncodedCache() {
     return cache;
 }
 
+// Encoded artwork bytes on disk, keyed by URL. Reads refresh the file's mtime,
+// so pruning (oldest mtime first) and the TTL drop the least recently shown
+// images instead of ones that are on screen every visit. One instance per kind
+// of picture (artist portraits vs cover art) so a large cover working set
+// cannot evict the artist list.
 class ArtworkDiskCache {
 public:
-    static constexpr qint64 kMaxDiskBytes = 256ll * 1024ll * 1024ll;
     static constexpr qint64 kPruneHeadroomBytes = 32ll * 1024ll * 1024ll;
     static constexpr qint64 kMaxEntryBytes = 16ll * 1024ll * 1024ll;
     static constexpr qint64 kTtlSecs = 14ll * 24ll * 60ll * 60ll;
 
-    ArtworkDiskCache()
-        : m_dirPath(QDir(amuseicCacheRootDir()).filePath(QStringLiteral("artwork_images"))) {
+    ArtworkDiskCache(const QString &dirName, qint64 maxBytes)
+        : m_dirPath(QDir(amuseicCacheRootDir()).filePath(dirName)),
+          m_maxBytes(maxBytes) {
         QDir().mkpath(m_dirPath);
     }
 
@@ -1222,6 +1227,7 @@ public:
         if (!f.open(QIODevice::ReadOnly)) {
             return {};
         }
+        f.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
         return f.readAll();
     }
 
@@ -1260,7 +1266,7 @@ public:
             }
         }
         const qint64 approx = m_approxBytes.fetch_add(bytes.size(), std::memory_order_relaxed) + bytes.size();
-        if (approx > kMaxDiskBytes + kPruneHeadroomBytes) {
+        if (approx > m_maxBytes + kPruneHeadroomBytes) {
             schedulePrune();
         }
     }
@@ -1307,12 +1313,12 @@ public:
             total += fi.size();
             kept.push_back({fi.absoluteFilePath(), fi.size(), fi.lastModified().toMSecsSinceEpoch()});
         }
-        if (total > kMaxDiskBytes) {
+        if (total > m_maxBytes) {
             std::sort(kept.begin(), kept.end(), [](const DiskEntry &a, const DiskEntry &b) {
                 return a.mtimeMs < b.mtimeMs;
             });
             for (const DiskEntry &e : kept) {
-                if (total <= kMaxDiskBytes) {
+                if (total <= m_maxBytes) {
                     break;
                 }
                 if (QFile::remove(e.path)) {
@@ -1341,35 +1347,39 @@ private:
     }
 
     QString m_dirPath;
+    qint64 m_maxBytes;
     std::mutex m_writeMutex;
     std::atomic<qint64> m_approxBytes{0};
     std::atomic<bool> m_pruneRunning{false};
     std::atomic<quint64> m_tmpSeq{0};
 };
 
-ArtworkDiskCache &artworkDiskCache() {
-    static ArtworkDiskCache cache;
-    return cache;
+ArtworkDiskCache &artworkDiskCache(bool artistPictures) {
+    static ArtworkDiskCache covers(QStringLiteral("artwork_images"), 1024ll * 1024ll * 1024ll);
+    static ArtworkDiskCache artists(QStringLiteral("artwork_images_artists"), 128ll * 1024ll * 1024ll);
+    return artistPictures ? artists : covers;
 }
 
 class ArtworkInFlightCoordinator {
 public:
     using Callback = std::function<void(const QByteArray &, bool)>;
 
-    void fetch(QNetworkAccessManager *nam, const QUrl &fetchUrl, Callback cb) {
+    void fetch(QNetworkAccessManager *nam, const QUrl &fetchUrl, bool artistPictures, Callback cb) {
         if (!nam || !fetchUrl.isValid()) {
             cb({}, false);
             return;
         }
         const QString urlKey = fetchUrl.toString();
-        auto it = m_waiters.find(urlKey);
+        const QString waiterKey = (artistPictures ? QStringLiteral("artists\x1f")
+                                                  : QStringLiteral("covers\x1f")) + urlKey;
+        auto it = m_waiters.find(waiterKey);
         if (it != m_waiters.end()) {
             it.value().push_back(std::move(cb));
             return;
         }
         std::vector<Callback> list;
         list.push_back(std::move(cb));
-        m_waiters.insert(urlKey, std::move(list));
+        m_waiters.insert(waiterKey, std::move(list));
 
         QNetworkRequest req(fetchUrl);
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -1380,7 +1390,7 @@ public:
 
         QNetworkReply *reply = nam->get(req);
         QPointer<QNetworkReply> safeReply(reply);
-        QObject::connect(reply, &QNetworkReply::finished, nam, [this, safeReply, urlKey]() {
+        QObject::connect(reply, &QNetworkReply::finished, nam, [this, safeReply, urlKey, waiterKey, artistPictures]() {
             QByteArray bytes;
             bool ok = false;
             if (safeReply) {
@@ -1392,17 +1402,17 @@ public:
             }
             if (ok) {
                 artworkEncodedCache().insert(urlKey, bytes);
-                artworkDecodePool()->start([urlKey, bytes]() {
-                    artworkDiskCache().write(urlKey, bytes);
+                artworkDecodePool()->start([urlKey, bytes, artistPictures]() {
+                    artworkDiskCache(artistPictures).write(urlKey, bytes);
                 }, -2);
             }
-            auto waiters = m_waiters.take(urlKey);
+            auto waiters = m_waiters.take(waiterKey);
             for (auto &fn : waiters) {
                 fn(bytes, ok);
             }
         });
-        QObject::connect(reply, &QObject::destroyed, [this, urlKey]() {
-            auto waiters = m_waiters.take(urlKey);
+        QObject::connect(reply, &QObject::destroyed, [this, waiterKey]() {
+            auto waiters = m_waiters.take(waiterKey);
             for (auto &fn : waiters) {
                 fn({}, false);
             }
@@ -1621,6 +1631,15 @@ void RoundedArtworkItem::setSourceSize(const QSize &sz) {
     }
 }
 
+void RoundedArtworkItem::setArtistPictures(bool artistPictures) {
+    if (m_artistPictures == artistPictures) return;
+    m_artistPictures = artistPictures;
+    emit artistPicturesChanged();
+    if (!m_source.isEmpty()) {
+        startLoad();
+    }
+}
+
 void RoundedArtworkItem::startLoad() {
     ++m_loadGen;
     if (QPointer<QNetworkReply> r = m_reply) {
@@ -1690,8 +1709,9 @@ void RoundedArtworkItem::startLoad() {
     const QUrl srcUrl = m_source;
     const QUrl fbUrl = fallbackJpegUrl(srcUrl);
     const bool isMzstatic = srcUrl.toString().contains(QLatin1String("mzstatic.com"), Qt::CaseInsensitive);
+    const bool artistPictures = m_artistPictures;
     QPointer<RoundedArtworkItem> self(this);
-    artworkDecodePool()->start([self, srcUrl, fbUrl, targetSize, isMzstatic, memKey, gen]() {
+    artworkDecodePool()->start([self, srcUrl, fbUrl, targetSize, isMzstatic, memKey, gen, artistPictures]() {
         const QString srcKey = srcUrl.toString();
         const QString fbKey = fbUrl.isValid() ? fbUrl.toString() : QString();
         QByteArray bytes;
@@ -1699,11 +1719,11 @@ void RoundedArtworkItem::startLoad() {
             artworkEncodedCache().get(fbKey, bytes);
         }
         if (bytes.isEmpty()) {
-            bytes = artworkDiskCache().read(srcKey);
+            bytes = artworkDiskCache(artistPictures).read(srcKey);
             if (!bytes.isEmpty()) {
                 artworkEncodedCache().insert(srcKey, bytes);
             } else if (!fbKey.isEmpty()) {
-                bytes = artworkDiskCache().read(fbKey);
+                bytes = artworkDiskCache(artistPictures).read(fbKey);
                 if (!bytes.isEmpty()) {
                     artworkEncodedCache().insert(fbKey, bytes);
                 }
@@ -1739,7 +1759,7 @@ void RoundedArtworkItem::fetchNetwork(const QUrl &fetchUrl, bool isFallback, qui
     if (!nam) return;
 
     QPointer<RoundedArtworkItem> self(this);
-    artworkInFlight().fetch(nam, fetchUrl, [self, fetchUrl, isFallback, gen](const QByteArray &bytes, bool ok) {
+    artworkInFlight().fetch(nam, fetchUrl, m_artistPictures, [self, fetchUrl, isFallback, gen](const QByteArray &bytes, bool ok) {
         if (!self || self->m_loadGen != gen) return;
         if (!ok || bytes.isEmpty()) {
             if (!isFallback) {
@@ -3529,7 +3549,8 @@ extern "C" void amuseic_install_image_disk_cache(void *qml_engine) {
             });
         }
     }
-    artworkDiskCache().schedulePrune();
+    artworkDiskCache(false).schedulePrune();
+    artworkDiskCache(true).schedulePrune();
 }
 
 extern "C" void amuseic_clear_qml_component_cache() {
@@ -3568,6 +3589,7 @@ extern "C" int amuseic_register_font_file(const char *path_utf8) {
 extern "C" void amuseic_clear_image_cache() {
     artworkMemoryCache().clear();
     artworkEncodedCache().clear();
-    artworkDiskCache().clear();
+    artworkDiskCache(false).clear();
+    artworkDiskCache(true).clear();
     registeredDiskCaches().clearAll();
 }

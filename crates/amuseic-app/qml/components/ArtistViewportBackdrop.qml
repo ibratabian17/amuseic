@@ -104,6 +104,7 @@ Item {
                     width: Math.max(100, parent.width - x - artistViewportBackdrop.dockedRightInset)
                     height: artistViewportBackdrop.heroH
                     cornerRadius: 0
+                    artistPictures: true
                     verticalAlign: 0.0
                     videoCover: true
                     paused: artistViewportBackdrop.artworkOpacity <= 0.20

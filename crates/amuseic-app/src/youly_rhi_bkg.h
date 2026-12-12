@@ -153,6 +153,7 @@ class RoundedArtworkItem : public QQuickItem {
     Q_PROPERTY(qreal verticalAlign READ verticalAlign WRITE setVerticalAlign NOTIFY verticalAlignChanged)
     Q_PROPERTY(QSize sourceSize READ sourceSize WRITE setSourceSize NOTIFY sourceSizeChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
+    Q_PROPERTY(bool artistPictures READ artistPictures WRITE setArtistPictures NOTIFY artistPicturesChanged)
     Q_PROPERTY(bool webpSupported READ webpSupported CONSTANT)
 
 public:
@@ -171,6 +172,9 @@ public:
     QSize sourceSize() const { return m_sourceSize; }
     void setSourceSize(const QSize &sz);
 
+    bool artistPictures() const { return m_artistPictures; }
+    void setArtistPictures(bool artistPictures);
+
     bool ready() const { return m_ready; }
     bool webpSupported() const;
 
@@ -181,6 +185,7 @@ signals:
     void radiusChanged();
     void verticalAlignChanged();
     void sourceSizeChanged();
+    void artistPicturesChanged();
     void readyChanged();
 
 private:
@@ -193,6 +198,7 @@ private:
     qreal m_radius = 0.0;
     qreal m_verticalAlign = 0.5;
     QSize m_sourceSize;
+    bool m_artistPictures = false;
     bool m_ready = false;
     bool m_textureDirty = false;
     quint64 m_loadGen = 0;

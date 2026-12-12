@@ -750,6 +750,7 @@ ColumnLayout {
                                         Layout.preferredWidth: 44
                                         Layout.preferredHeight: 44
                                         circular: true
+                                        artistPictures: true
                                         sourceUrl: modelData.artwork_url || ""
                                     }
 

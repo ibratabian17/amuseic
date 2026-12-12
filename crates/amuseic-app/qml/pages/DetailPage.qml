@@ -391,6 +391,7 @@ ColumnLayout {
             anchors.fill: parent
             visible: !root.externalHeroBackdrop && root.hasArtistHeroVisual
             cornerRadius: 0
+            artistPictures: true
             verticalAlign: 0.0
             videoCover: true
             sourceUrl: (!root.externalHeroBackdrop && root.hasArtistHeroVisual) ? root.heroArtworkUrl : ""
@@ -526,6 +527,7 @@ ColumnLayout {
                 ArtworkImage {
                     anchors.fill: parent
                     cornerRadius: parent.circleDim * 0.5
+                    artistPictures: true
                     sourceUrl: (!root.hasArtistHeroVisual && root.artworkUrl.length > 0) ? root.artworkUrl : ""
                 }
             }
@@ -2386,6 +2388,7 @@ ColumnLayout {
                                     Layout.preferredHeight: 44
                                     circular: true
                                     cornerRadius: 22
+                                    artistPictures: true
                                     sourceUrl: modelData.artwork_url || ""
                                 }
 
@@ -2492,6 +2495,7 @@ ColumnLayout {
                                         Layout.preferredHeight: 44
                                         circular: true
                                         cornerRadius: 22
+                                        artistPictures: true
                                         sourceUrl: modelData.artwork_url || ""
                                     }
 

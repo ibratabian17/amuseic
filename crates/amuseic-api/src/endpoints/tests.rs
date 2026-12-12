@@ -1045,6 +1045,163 @@ async fn fetch_library_songs_requests_full_pages_when_cursor_omits_limit() {
     }
 }
 
+/// The artists `next` cursor drops `limit`, `include` and `sort` like the songs
+/// one; following it capped a 3k-artist library at 350 artists without artwork.
+#[tokio::test]
+async fn fetch_library_artists_fetches_every_page_with_the_original_query() {
+    const TOTAL: usize = 1250;
+    const DEFAULT_PAGE: usize = 25;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+
+    let seen = requests.clone();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("").to_owned();
+                seen.lock().unwrap().push(first.clone());
+                let offset = first
+                    .split("offset=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let limit = if first.contains("limit=100") { 100 } else { DEFAULT_PAGE };
+                let end = (offset + limit).min(TOTAL);
+                let mut data = Vec::new();
+                let mut resources = serde_json::Map::new();
+                for i in offset..end {
+                    let id = format!("r.{i}");
+                    data.push(serde_json::json!({ "id": id, "type": "library-artists" }));
+                    resources.insert(
+                        id.clone(),
+                        serde_json::json!({
+                            "id": id,
+                            "type": "library-artists",
+                            "attributes": { "name": format!("Artist {i}") }
+                        }),
+                    );
+                }
+                let mut body = serde_json::json!({
+                    "data": data,
+                    "resources": { "library-artists": resources },
+                    "meta": { "total": TOTAL }
+                });
+                if end < TOTAL {
+                    body["next"] = serde_json::json!(format!(
+                        "/v1/me/library/artists?l=en-us&offset={end}"
+                    ));
+                }
+                let body_bytes = serde_json::to_vec(&body).unwrap();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body_bytes.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.write_all(&body_bytes).await;
+            });
+        }
+    });
+
+    let client = crate::client::AmpClient::with_base_url(format!("http://{addr}")).unwrap();
+    client.set_developer_token(Some("dev-tok".into())).await;
+    let page = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        fetch_library_artists(&client, "en-us", Some("name")),
+    )
+    .await
+    .expect("fetch_library_artists timed out")
+    .unwrap();
+
+    assert_eq!(page.shelves[0].items.len(), TOTAL);
+    assert_eq!(page.shelves[0].items[TOTAL - 1].title, format!("Artist {}", TOTAL - 1));
+    for req in requests.lock().unwrap().iter() {
+        for kept in ["limit=100", "include=catalog", "sort=name"] {
+            assert!(req.contains(kept), "page request dropped {kept}: {req}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn fetch_library_albums_fails_when_a_page_fails() {
+    const TOTAL: usize = 250;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let offset = first
+                    .split("offset=")
+                    .nth(1)
+                    .and_then(|s| s.split(['&', ' ']).next())
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(0);
+                if offset > 0 {
+                    let not_found =
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = sock.write_all(not_found.as_bytes()).await;
+                    return;
+                }
+                let mut data = Vec::new();
+                let mut resources = serde_json::Map::new();
+                for i in 0..100 {
+                    let id = format!("r.{i}");
+                    data.push(serde_json::json!({ "id": id, "type": "library-albums" }));
+                    resources.insert(
+                        id.clone(),
+                        serde_json::json!({
+                            "id": id,
+                            "type": "library-albums",
+                            "attributes": { "name": format!("Album {i}") }
+                        }),
+                    );
+                }
+                let body = serde_json::json!({
+                    "data": data,
+                    "resources": { "library-albums": resources },
+                    "meta": { "total": TOTAL },
+                    "next": "/v1/me/library/albums?l=en-us&offset=100"
+                });
+                let body_bytes = serde_json::to_vec(&body).unwrap();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body_bytes.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                let _ = sock.write_all(&body_bytes).await;
+            });
+        }
+    });
+
+    let client = crate::client::AmpClient::with_base_url(format!("http://{addr}")).unwrap();
+    client.set_developer_token(Some("dev-tok".into())).await;
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        fetch_library_albums(&client, "en-us", None),
+    )
+    .await
+    .expect("fetch_library_albums timed out");
+    assert!(result.is_err(), "a failed page must fail the list");
+}
+
 #[tokio::test]
 async fn fetch_library_songs_propagates_next_page_failure() {
     let first_page = serde_json::json!({

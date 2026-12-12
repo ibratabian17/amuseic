@@ -443,6 +443,7 @@ Item {
                                     Layout.preferredHeight: 36
                                     sourceUrl: itemArtwork
                                     cornerRadius: 6; circular: isArtist
+                                    artistPictures: isArtist
                                 }
 
                                 ColumnLayout {

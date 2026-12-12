@@ -137,6 +137,7 @@ ColumnLayout {
                             id: circleArt
                             anchors.fill: parent
                             circular: true
+                            artistPictures: (cell.modelData.kind || "") === "artists"
                             sourceUrl: cell.modelData.artwork_url || ""
                             bgColor: cell.modelData.bg_color || ""
                         }
