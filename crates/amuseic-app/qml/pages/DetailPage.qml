@@ -2120,61 +2120,20 @@ ColumnLayout {
                     z: 20
                 }
 
-                Item {
-                    visible: detailTrackList.canReorderPlaylist && detailTrackSlot.inRenderWindow
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.topMargin: detailTrackSlot.discHeaderH
-                    width: 22
-                    height: detailTrackItem.height
-                    z: 10
-
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 3
-                        opacity: (detailTrackItem.rowHovered || dragHandleMouse.containsMouse || detailTrackList.dragFromIndex === detailTrackSlot.index) ? 0.85 : 0.0
-
-                        Repeater {
-                            model: 2
-                            Rectangle {
-                                width: 10
-                                height: 1.5
-                                radius: 1
-                                color: root.fgSecondary
-                            }
-                        }
-                    }
-
-                    MouseArea {
-                        id: dragHandleMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        preventStealing: true
-                        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                        onPressed: (mouse) => {
+                DragHandler {
+                    id: trackDragHandler
+                    enabled: detailTrackList.canReorderPlaylist && detailTrackSlot.inRenderWindow
+                    target: null
+                    xAxis.enabled: false
+                    yAxis.enabled: true
+                    dragThreshold: 8
+                    cursorShape: active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                    onActiveChanged: {
+                        if (active) {
                             detailTrackList.dragFromIndex = detailTrackSlot.index
                             detailTrackList.dragTargetIndex = detailTrackSlot.index
                             detailTrackList.dragY = detailTrackSlot.y + detailTrackSlot.discHeaderH
-                        }
-                        onPositionChanged: (mouse) => {
-                            if (detailTrackList.dragFromIndex < 0) return
-                            const curY = detailTrackSlot.y + detailTrackSlot.discHeaderH + mouse.y
-                            detailTrackList.dragY = curY - detailTrackItem.height / 2
-                            let bestIdx = detailTrackList.dragFromIndex
-                            let bestDist = 1e9
-                            for (let i = 0; i < detailTrackList.children.length; i++) {
-                                const c = detailTrackList.children[i]
-                                if (!c || typeof c.index !== "number" || typeof c.modelData === "undefined") continue
-                                const mid = c.y + c.height / 2
-                                const d = Math.abs(curY - mid)
-                                if (d < bestDist) {
-                                    bestDist = d
-                                    bestIdx = c.index
-                                }
-                            }
-                            detailTrackList.dragTargetIndex = bestIdx
-                        }
-                        onReleased: {
+                        } else if (detailTrackList.dragFromIndex === detailTrackSlot.index) {
                             const fromIdx = detailTrackList.dragFromIndex
                             const toIdx = detailTrackList.dragTargetIndex
                             detailTrackList.dragFromIndex = -1
@@ -2183,10 +2142,24 @@ ColumnLayout {
                                 root.reorderPlaylistTrackRequested(root.resourceId, fromIdx, toIdx)
                             }
                         }
-                        onCanceled: {
-                            detailTrackList.dragFromIndex = -1
-                            detailTrackList.dragTargetIndex = -1
+                    }
+                    onCentroidChanged: {
+                        if (!active || detailTrackList.dragFromIndex !== detailTrackSlot.index) return
+                        const curY = detailTrackSlot.y + detailTrackSlot.discHeaderH + centroid.position.y
+                        detailTrackList.dragY = curY - detailTrackItem.height / 2
+                        let bestIdx = detailTrackList.dragFromIndex
+                        let bestDist = 1e9
+                        for (let i = 0; i < detailTrackList.children.length; i++) {
+                            const c = detailTrackList.children[i]
+                            if (!c || typeof c.index !== "number" || typeof c.modelData === "undefined") continue
+                            const mid = c.y + c.height / 2
+                            const d = Math.abs(curY - mid)
+                            if (d < bestDist) {
+                                bestDist = d
+                                bestIdx = c.index
+                            }
                         }
+                        detailTrackList.dragTargetIndex = bestIdx
                     }
                 }
 
