@@ -410,48 +410,38 @@ Item {
             ? root.hoverBg
             : "transparent"
 
+        DragHandler {
+            enabled: rowRoot.isReorderable
+            target: null
+            xAxis.enabled: false
+            yAxis.enabled: true
+            dragThreshold: 8
+            cursorShape: active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+            onActiveChanged: {
+                if (active) {
+                    const ptInFlick = rowRoot.mapToItem(flick, centroid.pressPosition.x, centroid.pressPosition.y)
+                    root.beginDrag(rowRoot.queueIndex, rowRoot.itemObj, ptInFlick.y, centroid.pressPosition.y)
+                } else if (rowRoot.isDraggedSource) {
+                    root.commitDrag()
+                }
+            }
+            onCentroidChanged: {
+                if (!active || !rowRoot.isDraggedSource) return
+                const ptInFlick = rowRoot.mapToItem(flick, centroid.position.x, centroid.position.y)
+                root.updateDrag(ptInFlick.y)
+            }
+        }
+
         MouseArea {
             id: trackMouse
             anchors.fill: parent
             anchors.rightMargin: 32
             hoverEnabled: true
-            preventStealing: rowRoot.isReorderable
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: rowRoot.isDraggedSource ? Qt.ClosedHandCursor : Qt.PointingHandCursor
 
-            onPressed: (mouse) => {
-                rowRoot.pressStartX = mouse.x
-                rowRoot.pressStartY = mouse.y
-                rowRoot.movedDuringPress = false
-                if (mouse.button === Qt.LeftButton && rowRoot.isReorderable) {
-                    const ptInFlick = trackMouse.mapToItem(flick, mouse.x, mouse.y)
-                    root.startHoldCandidate(rowRoot.queueIndex, rowRoot.itemObj, ptInFlick.y, mouse.y)
-                }
-            }
-
-            onPositionChanged: (mouse) => {
-                if (rowRoot.isDraggedSource) {
-                    const ptInFlick = trackMouse.mapToItem(flick, mouse.x, mouse.y)
-                    root.updateDrag(ptInFlick.y)
-                    return
-                }
-                if (pressed) {
-                    const dx = mouse.x - rowRoot.pressStartX
-                    const dy = mouse.y - rowRoot.pressStartY
-                    if ((dx * dx + dy * dy) > 64) {
-                        rowRoot.movedDuringPress = true
-                        root.cancelHoldCandidate()
-                    }
-                }
-            }
-
-            onReleased: (mouse) => {
-                root.cancelHoldCandidate()
-                if (rowRoot.isDraggedSource) {
-                    root.commitDrag()
-                    return
-                }
-                if (root.justFinishedDrag || root.dragActive || rowRoot.movedDuringPress) return
+            onClicked: (mouse) => {
+                if (root.justFinishedDrag || root.dragActive) return
                 if (mouse.button === Qt.RightButton) {
                     const pt = trackMouse.mapToGlobal(mouse.x, mouse.y)
                     root.openItemContextMenu(rowRoot.itemObj, rowRoot.queueIndex, pt.x, pt.y)
@@ -463,13 +453,6 @@ Item {
                     } else if (rowRoot.queueIndex >= 0) {
                         root.playerBridge.play_queue_index(rowRoot.queueIndex)
                     }
-                }
-            }
-
-            onCanceled: {
-                root.cancelHoldCandidate()
-                if (rowRoot.isDraggedSource) {
-                    root.cancelDrag()
                 }
             }
         }
