@@ -50,7 +50,7 @@ Do not copy, publish or attach this file to a bug report.
 
 Artwork and animated artwork use the app's cache and can be cleared from
 Settings → Advanced. Animated artwork is served through a local loopback HTTP
-cache (64 MB in-memory LRU + 256 MB on-disk cache with a 7-day TTL) stored at:
+cache (1 GB on-disk cache with a 7-day TTL, streamed from disk) stored at:
 
 | Platform | Animated artwork cache directory |
 |---|---|

@@ -1,103 +1,35 @@
 use reqwest::Client;
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::net::TcpListener as StdTcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, SystemTime};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
 
-const MAX_MEMORY_BYTES: usize = 64 * 1024 * 1024;
-const MAX_DISK_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_ENTRY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_DISK_BYTES: u64 = 1024 * 1024 * 1024;
 const DISK_TTL_SECS: u64 = 7 * 24 * 60 * 60;
 const DISK_PRUNE_HEADROOM: u64 = 32 * 1024 * 1024;
+// Temp files younger than this may still be receiving a download stream.
+const STALE_TMP_SECS: u64 = 10 * 60;
 const CACHE_MAGIC: &[u8; 4] = b"AMAC";
 
 const B64_ENC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-#[derive(Clone)]
-struct CachedBlob {
+struct DiskEntry {
+    file: std::fs::File,
     content_type: String,
-    bytes: Arc<Vec<u8>>,
-}
-
-struct MemoryEntry {
-    blob: CachedBlob,
-    last_used: u64,
-}
-
-struct MemoryCache {
-    entries: HashMap<String, MemoryEntry>,
-    total_bytes: usize,
-    tick: u64,
-}
-
-impl MemoryCache {
-    fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-            total_bytes: 0,
-            tick: 0,
-        }
-    }
-
-    fn get(&mut self, key: &str) -> Option<CachedBlob> {
-        self.tick = self.tick.wrapping_add(1);
-        let tick = self.tick;
-        let entry = self.entries.get_mut(key)?;
-        entry.last_used = tick;
-        Some(entry.blob.clone())
-    }
-
-    fn insert(&mut self, key: String, blob: CachedBlob) {
-        let size = blob.bytes.len();
-        if size > MAX_MEMORY_BYTES {
-            return;
-        }
-        if let Some(old) = self.entries.remove(&key) {
-            self.total_bytes = self.total_bytes.saturating_sub(old.blob.bytes.len());
-        }
-        while self.total_bytes.saturating_add(size) > MAX_MEMORY_BYTES && !self.entries.is_empty() {
-            let victim = self
-                .entries
-                .iter()
-                .min_by_key(|(_, entry)| entry.last_used)
-                .map(|(k, _)| k.clone());
-            let Some(victim_key) = victim else {
-                break;
-            };
-            if let Some(removed) = self.entries.remove(&victim_key) {
-                self.total_bytes = self
-                    .total_bytes
-                    .saturating_sub(removed.blob.bytes.len());
-            }
-        }
-        self.tick = self.tick.wrapping_add(1);
-        let tick = self.tick;
-        self.total_bytes = self.total_bytes.saturating_add(size);
-        self.entries.insert(
-            key,
-            MemoryEntry {
-                blob,
-                last_used: tick,
-            },
-        );
-    }
-
-    fn clear(&mut self) {
-        self.entries.clear();
-        self.total_bytes = 0;
-    }
+    payload_offset: u64,
+    payload_len: u64,
 }
 
 struct CacheState {
     client: Client,
     cache_dir: PathBuf,
-    memory: StdMutex<MemoryCache>,
     in_flight: StdMutex<HashMap<String, Arc<Notify>>>,
     approx_disk_bytes: AtomicU64,
     prune_running: AtomicBool,
@@ -151,7 +83,6 @@ fn shared_state() -> &'static Arc<CacheState> {
         Arc::new(CacheState {
             client,
             cache_dir,
-            memory: StdMutex::new(MemoryCache::new()),
             in_flight: StdMutex::new(HashMap::new()),
             approx_disk_bytes: AtomicU64::new(0),
             prune_running: AtomicBool::new(false),
@@ -209,9 +140,6 @@ pub fn cached_url(url: &str, rt: &Handle) -> String {
 
 pub fn clear_cache() {
     let state = shared_state();
-    if let Ok(mut mem) = state.memory.lock() {
-        mem.clear();
-    }
     state.approx_disk_bytes.store(0, Ordering::Relaxed);
     if let Ok(entries) = std::fs::read_dir(&state.cache_dir) {
         for entry in entries.flatten() {
@@ -512,7 +440,7 @@ fn infer_content_type(url: &str, header_ct: Option<&str>) -> String {
     }
 }
 
-fn read_disk_entry(cache_dir: &Path, key: &str) -> Option<CachedBlob> {
+fn open_disk_entry(cache_dir: &Path, key: &str) -> Option<DiskEntry> {
     let path = cache_dir.join(format!("{key}.bin"));
     let meta = std::fs::metadata(&path).ok()?;
     if let Ok(modified) = meta.modified() {
@@ -523,35 +451,53 @@ fn read_disk_entry(cache_dir: &Path, key: &str) -> Option<CachedBlob> {
             }
         }
     }
-    let raw = std::fs::read(&path).ok()?;
-    if raw.len() < 6 || &raw[0..4] != CACHE_MAGIC {
+    let mut file = std::fs::File::open(&path).ok()?;
+    let mut header = [0u8; 6];
+    if file.read_exact(&mut header).is_err() || &header[0..4] != CACHE_MAGIC {
         let _ = std::fs::remove_file(&path);
         return None;
     }
-    let ct_len = u16::from_le_bytes([raw[4], raw[5]]) as usize;
-    if raw.len() < 6 + ct_len {
+    let ct_len = u16::from_le_bytes([header[4], header[5]]) as usize;
+    let mut ct_buf = vec![0u8; ct_len];
+    if file.read_exact(&mut ct_buf).is_err() {
         let _ = std::fs::remove_file(&path);
         return None;
     }
-    let content_type = String::from_utf8(raw[6..6 + ct_len].to_vec()).ok()?;
-    let payload = raw[6 + ct_len..].to_vec();
-    Some(CachedBlob {
+    let content_type = String::from_utf8(ct_buf).ok()?;
+    let payload_offset = 6 + ct_len as u64;
+    let payload_len = meta.len().saturating_sub(payload_offset);
+    Some(DiskEntry {
+        file,
         content_type,
-        bytes: Arc::new(payload),
+        payload_offset,
+        payload_len,
     })
 }
 
-fn write_disk_entry(cache_dir: &Path, key: &str, seq: u64, blob: &CachedBlob) -> Option<u64> {
-    let ct_bytes = blob.content_type.as_bytes();
+fn encode_disk_header(content_type: &str) -> Option<Vec<u8>> {
+    let ct_bytes = content_type.as_bytes();
     if ct_bytes.len() > u16::MAX as usize {
         return None;
     }
+    let mut header = Vec::with_capacity(6 + ct_bytes.len());
+    header.extend_from_slice(CACHE_MAGIC);
+    header.extend_from_slice(&(ct_bytes.len() as u16).to_le_bytes());
+    header.extend_from_slice(ct_bytes);
+    Some(header)
+}
+
+fn write_disk_entry(
+    cache_dir: &Path,
+    key: &str,
+    seq: u64,
+    content_type: &str,
+    payload: &[u8],
+) -> Option<u64> {
+    let header = encode_disk_header(content_type)?;
     let _ = std::fs::create_dir_all(cache_dir);
-    let mut buf = Vec::with_capacity(6 + ct_bytes.len() + blob.bytes.len());
-    buf.extend_from_slice(CACHE_MAGIC);
-    buf.extend_from_slice(&(ct_bytes.len() as u16).to_le_bytes());
-    buf.extend_from_slice(ct_bytes);
-    buf.extend_from_slice(&blob.bytes);
+    let mut buf = Vec::with_capacity(header.len() + payload.len());
+    buf.extend_from_slice(&header);
+    buf.extend_from_slice(payload);
 
     let tmp_path = cache_dir.join(format!("{key}.tmp.{}.{seq}", std::process::id()));
     let final_path = cache_dir.join(format!("{key}.bin"));
@@ -564,6 +510,42 @@ fn write_disk_entry(cache_dir: &Path, key: &str, seq: u64, blob: &CachedBlob) ->
         return None;
     }
     Some(buf.len() as u64)
+}
+
+fn account_disk_write(state: &CacheState, written: u64) {
+    let approx = state
+        .approx_disk_bytes
+        .fetch_add(written, Ordering::Relaxed)
+        .saturating_add(written);
+    if approx > MAX_DISK_BYTES + DISK_PRUNE_HEADROOM
+        && state
+            .prune_running
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    {
+        struct PruneGuard<'a>(&'a AtomicBool);
+        impl Drop for PruneGuard<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Release);
+            }
+        }
+        let _prune_guard = PruneGuard(&state.prune_running);
+        let total = prune_disk_cache(&state.cache_dir);
+        state.approx_disk_bytes.store(total, Ordering::Relaxed);
+    }
+}
+
+async fn copy_payload_range(
+    mut entry: DiskEntry,
+    start: u64,
+    len: u64,
+    out: &mut (impl AsyncWrite + Unpin),
+) -> std::io::Result<u64> {
+    entry
+        .file
+        .seek(SeekFrom::Start(entry.payload_offset + start))?;
+    let file = tokio::fs::File::from_std(entry.file);
+    tokio::io::copy(&mut file.take(len), out).await
 }
 
 fn prune_disk_cache(cache_dir: &Path) -> u64 {
@@ -579,16 +561,19 @@ fn prune_disk_cache(cache_dir: &Path) -> u64 {
         if !path.is_file() {
             continue;
         }
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str.contains(".tmp.") {
-            let _ = std::fs::remove_file(&path);
-            continue;
-        }
         let Ok(meta) = entry.metadata() else {
             continue;
         };
         let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        if entry.file_name().to_string_lossy().contains(".tmp.") {
+            let stale = now
+                .duration_since(modified)
+                .is_ok_and(|age| age.as_secs() > STALE_TMP_SECS);
+            if stale {
+                let _ = std::fs::remove_file(&path);
+            }
+            continue;
+        }
         if let Ok(age) = now.duration_since(modified) {
             if age.as_secs() > DISK_TTL_SECS {
                 let _ = std::fs::remove_file(&path);
@@ -614,25 +599,16 @@ fn prune_disk_cache(cache_dir: &Path) -> u64 {
     total
 }
 
-async fn get_or_fetch(state: &Arc<CacheState>, upstream_url: &str) -> Option<CachedBlob> {
+async fn get_or_fetch(state: &Arc<CacheState>, upstream_url: &str) -> Option<DiskEntry> {
     let key = cache_key_hex(upstream_url);
 
     loop {
-        if let Ok(mut mem) = state.memory.lock() {
-            if let Some(hit) = mem.get(&key) {
-                return Some(hit);
-            }
-        }
-
         let dir_for_read = state.cache_dir.clone();
         let key_for_read = key.clone();
-        if let Ok(Some(disk_hit)) =
-            tokio::task::spawn_blocking(move || read_disk_entry(&dir_for_read, &key_for_read)).await
+        if let Ok(Some(hit)) =
+            tokio::task::spawn_blocking(move || open_disk_entry(&dir_for_read, &key_for_read)).await
         {
-            if let Ok(mut mem) = state.memory.lock() {
-                mem.insert(key, disk_hit.clone());
-            }
-            return Some(disk_hit);
+            return Some(hit);
         }
 
         struct InFlightGuard<'a> {
@@ -658,11 +634,6 @@ async fn get_or_fetch(state: &Arc<CacheState>, upstream_url: &str) -> Option<Cac
                 Ok(g) => g,
                 Err(e) => e.into_inner(),
             };
-            if let Ok(mut mem) = state.memory.lock() {
-                if let Some(hit) = mem.get(&key) {
-                    return Some(hit);
-                }
-            }
             if let Some(existing) = inflight.get(&key).cloned() {
                 Some(existing.notified_owned())
             } else {
@@ -675,100 +646,154 @@ async fn get_or_fetch(state: &Arc<CacheState>, upstream_url: &str) -> Option<Cac
             let _ = tokio::time::timeout(Duration::from_secs(60), notified).await;
             continue;
         }
-        let _in_flight_guard = InFlightGuard {
+        let in_flight_guard = InFlightGuard {
             state,
             key: key.clone(),
         };
 
-        let fetched = async {
-            let resp = match state.client.get(upstream_url).send().await {
-                Ok(r) => r,
-                Err(e) => {
-                    eprintln!("[amuseic-art-cache] upstream request failed ({upstream_url}): {e}");
-                    return None;
-                }
-            };
-            if !resp.status().is_success() {
-                eprintln!(
-                    "[amuseic-art-cache] upstream HTTP {} for {upstream_url}",
-                    resp.status()
-                );
-                return None;
-            }
-            let final_url = resp.url().to_string();
-            let header_ct = resp
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.to_owned());
-            let raw = match resp.bytes().await {
-                Ok(b) => b.to_vec(),
-                Err(e) => {
-                    eprintln!("[amuseic-art-cache] upstream body read failed ({upstream_url}): {e}");
-                    return None;
-                }
-            };
-            let inferred_ct = infer_content_type(&final_url, header_ct.as_deref());
+        fetch_to_disk(state, upstream_url, &key).await;
+        drop(in_flight_guard);
 
-            let blob = if is_hls_playlist(&final_url, &inferred_ct, &raw) {
-                let text = String::from_utf8_lossy(&raw);
-                let rewritten = rewrite_m3u8(&text, &final_url);
-                CachedBlob {
-                    content_type: "application/vnd.apple.mpegurl".to_owned(),
-                    bytes: Arc::new(rewritten.into_bytes()),
-                }
-            } else {
-                CachedBlob {
-                    content_type: inferred_ct,
-                    bytes: Arc::new(raw),
-                }
-            };
-            Some(blob)
-        }
-        .await;
-
-        if let Some(ref blob) = fetched {
-            if blob.bytes.len() <= MAX_ENTRY_BYTES {
-                if let Ok(mut mem) = state.memory.lock() {
-                    mem.insert(key.clone(), blob.clone());
-                }
-                let state_bg = Arc::clone(state);
-                let key_bg = key.clone();
-                let blob_bg = blob.clone();
-                let seq = state.tmp_seq.fetch_add(1, Ordering::Relaxed);
-                tokio::task::spawn_blocking(move || {
-                    if let Some(written) = write_disk_entry(&state_bg.cache_dir, &key_bg, seq, &blob_bg) {
-                        let approx = state_bg
-                            .approx_disk_bytes
-                            .fetch_add(written, Ordering::Relaxed)
-                            .saturating_add(written);
-                        if approx > MAX_DISK_BYTES + DISK_PRUNE_HEADROOM
-                            && state_bg
-                                .prune_running
-                                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                                .is_ok()
-                        {
-                            struct PruneGuard<'a>(&'a AtomicBool);
-                            impl Drop for PruneGuard<'_> {
-                                fn drop(&mut self) {
-                                    self.0.store(false, Ordering::Release);
-                                }
-                            }
-                            let _prune_guard = PruneGuard(&state_bg.prune_running);
-                            let total = prune_disk_cache(&state_bg.cache_dir);
-                            state_bg.approx_disk_bytes.store(total, Ordering::Relaxed);
-                        }
-                    }
-                });
-            }
-        }
-
-        drop(_in_flight_guard);
-        return fetched;
+        let dir_for_read = state.cache_dir.clone();
+        let key_for_read = key.clone();
+        return match tokio::task::spawn_blocking(move || open_disk_entry(&dir_for_read, &key_for_read)).await {
+            Ok(hit) => hit,
+            Err(_) => None,
+        };
     }
 }
 
-fn parse_byte_range(header: &str, total: usize) -> Option<(usize, usize)> {
+async fn fetch_to_disk(state: &Arc<CacheState>, upstream_url: &str, key: &str) {
+    let mut resp = match state.client.get(upstream_url).send().await {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[amuseic-art-cache] upstream request failed ({upstream_url}): {e}");
+            return;
+        }
+    };
+    if !resp.status().is_success() {
+        eprintln!(
+            "[amuseic-art-cache] upstream HTTP {} for {upstream_url}",
+            resp.status()
+        );
+        return;
+    }
+    let final_url = resp.url().to_string();
+    let header_ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_owned());
+    let inferred_ct = infer_content_type(&final_url, header_ct.as_deref());
+
+    let first_chunk = match resp.chunk().await {
+        Ok(chunk) => chunk,
+        Err(e) => {
+            eprintln!("[amuseic-art-cache] upstream body read failed ({upstream_url}): {e}");
+            return;
+        }
+    };
+    let first_bytes: &[u8] = first_chunk.as_deref().unwrap_or(&[]);
+    let is_hls = is_hls_playlist(&final_url, &inferred_ct, first_bytes);
+
+    if is_hls {
+        let mut body = Vec::new();
+        if let Some(chunk) = first_chunk {
+            body.extend_from_slice(&chunk);
+        }
+        loop {
+            match resp.chunk().await {
+                Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+                Ok(None) => break,
+                Err(e) => {
+                    eprintln!("[amuseic-art-cache] upstream body read failed ({upstream_url}): {e}");
+                    return;
+                }
+            }
+        }
+        let text = String::from_utf8_lossy(&body);
+        let rewritten = rewrite_m3u8(&text, &final_url).into_bytes();
+        let seq = state.tmp_seq.fetch_add(1, Ordering::Relaxed);
+        let dir = state.cache_dir.clone();
+        let key_owned = key.to_owned();
+        let written = tokio::task::spawn_blocking(move || {
+            write_disk_entry(
+                &dir,
+                &key_owned,
+                seq,
+                "application/vnd.apple.mpegurl",
+                &rewritten,
+            )
+        })
+        .await
+        .ok()
+        .flatten();
+        match written {
+            Some(bytes) => {
+                let state_bg = Arc::clone(state);
+                tokio::task::spawn_blocking(move || account_disk_write(&state_bg, bytes));
+            }
+            None => {
+                eprintln!("[amuseic-art-cache] cache write failed ({upstream_url})");
+            }
+        }
+    } else {
+        let seq = state.tmp_seq.fetch_add(1, Ordering::Relaxed);
+        let _ = std::fs::create_dir_all(&state.cache_dir);
+        let tmp_path = state
+            .cache_dir
+            .join(format!("{key}.tmp.{}.{seq}", std::process::id()));
+        let final_path = state.cache_dir.join(format!("{key}.bin"));
+        match stream_payload_to_file(&mut resp, &tmp_path, &inferred_ct, first_chunk).await {
+            Ok(written) => {
+                if let Err(e) = tokio::fs::rename(&tmp_path, &final_path).await {
+                    eprintln!("[amuseic-art-cache] cache rename failed ({upstream_url}): {e}");
+                    let _ = tokio::fs::remove_file(&tmp_path).await;
+                    return;
+                }
+                let state_bg = Arc::clone(state);
+                tokio::task::spawn_blocking(move || account_disk_write(&state_bg, written));
+            }
+            Err(e) => {
+                eprintln!("[amuseic-art-cache] cache write failed ({upstream_url}): {e}");
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+            }
+        }
+    }
+}
+
+async fn stream_payload_to_file(
+    resp: &mut reqwest::Response,
+    tmp_path: &Path,
+    content_type: &str,
+    first_chunk: Option<impl AsRef<[u8]>>,
+) -> std::io::Result<u64> {
+    let header = encode_disk_header(content_type)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "content type too long"))?;
+    let mut file = tokio::fs::File::create(tmp_path).await?;
+    file.write_all(&header).await?;
+    let mut written = header.len() as u64;
+    if let Some(chunk) = first_chunk {
+        let bytes = chunk.as_ref();
+        file.write_all(bytes).await?;
+        written += bytes.len() as u64;
+    }
+    loop {
+        let chunk = resp
+            .chunk()
+            .await
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let Some(chunk) = chunk else {
+            break;
+        };
+        file.write_all(&chunk).await?;
+        written += chunk.len() as u64;
+    }
+    file.flush().await?;
+    Ok(written)
+}
+
+fn parse_byte_range(header: &str, total: u64) -> Option<(u64, u64)> {
     let spec = header.strip_prefix("bytes=")?.split(',').next()?.trim();
     let (a, b) = spec.split_once('-')?;
     let a = a.trim();
@@ -777,21 +802,21 @@ fn parse_byte_range(header: &str, total: usize) -> Option<(usize, usize)> {
         return None;
     }
     if a.is_empty() {
-        let suffix = b.parse::<usize>().ok()?;
+        let suffix = b.parse::<u64>().ok()?;
         if suffix == 0 {
             return None;
         }
         let start = total.saturating_sub(suffix);
         return Some((start, total - 1));
     }
-    let start = a.parse::<usize>().ok()?;
+    let start = a.parse::<u64>().ok()?;
     if start >= total {
         return None;
     }
     let end = if b.is_empty() {
         total - 1
     } else {
-        b.parse::<usize>().ok()?.min(total - 1)
+        b.parse::<u64>().ok()?.min(total - 1)
     };
     if start > end {
         return None;
@@ -857,14 +882,14 @@ async fn handle_connection(mut sock: tokio::net::TcpStream, state: Arc<CacheStat
         return;
     };
 
-    let Some(blob) = get_or_fetch(&state, &upstream_url).await else {
+    let Some(entry) = get_or_fetch(&state, &upstream_url).await else {
         let _ = sock
             .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             .await;
         return;
     };
 
-    let total = blob.bytes.len();
+    let total = entry.payload_len;
     if let Some(r_hdr) = range_hdr {
         let Some((start, end)) = parse_byte_range(r_hdr, total) else {
             let hdr = format!(
@@ -873,24 +898,85 @@ async fn handle_connection(mut sock: tokio::net::TcpStream, state: Arc<CacheStat
             let _ = sock.write_all(hdr.as_bytes()).await;
             return;
         };
-        let slice = &blob.bytes[start..=end];
+        let len = end - start + 1;
         let hdr = format!(
-            "HTTP/1.1 206 Partial Content\r\nContent-Type: {}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {}\r\nCache-Control: public, max-age={DISK_TTL_SECS}\r\nConnection: close\r\n\r\n",
-            blob.content_type,
-            slice.len()
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: {}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {len}\r\nCache-Control: public, max-age={DISK_TTL_SECS}\r\nConnection: close\r\n\r\n",
+            entry.content_type
         );
         let _ = sock.write_all(hdr.as_bytes()).await;
-        if method != "HEAD" && !slice.is_empty() {
-            let _ = sock.write_all(slice).await;
+        if method != "HEAD" {
+            let _ = copy_payload_range(entry, start, len, &mut sock).await;
         }
     } else {
         let hdr = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\nCache-Control: public, max-age={DISK_TTL_SECS}\r\nConnection: close\r\n\r\n",
-            blob.content_type
+            entry.content_type
         );
         let _ = sock.write_all(hdr.as_bytes()).await;
-        if method != "HEAD" && !blob.bytes.is_empty() {
-            let _ = sock.write_all(&blob.bytes).await;
+        if method != "HEAD" {
+            let _ = copy_payload_range(entry, 0, total, &mut sock).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        std::env::temp_dir().join(format!(
+            "amuseic-art-cache-{tag}-{}-{unique}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn disk_entry_round_trips() {
+        let dir = temp_dir("round-trip");
+        let payload = b"0123456789abcdef";
+        let written =
+            write_disk_entry(&dir, "round-trip", 0, "video/mp4", payload).expect("entry written");
+        assert_eq!(written, payload.len() as u64 + 6 + "video/mp4".len() as u64);
+
+        let entry = open_disk_entry(&dir, "round-trip").expect("entry opens");
+        assert_eq!(entry.content_type, "video/mp4");
+        assert_eq!(entry.payload_len, payload.len() as u64);
+
+        let offset = entry.payload_offset;
+        let mut file = entry.file;
+        file.seek(SeekFrom::Start(offset)).unwrap();
+        let mut buf = vec![0u8; payload.len()];
+        file.read_exact(&mut buf).unwrap();
+        assert_eq!(buf, payload);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wrong_magic_is_removed() {
+        let dir = temp_dir("wrong-magic");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bad.bin");
+        std::fs::write(&path, b"NOPE\x00\x00payload").unwrap();
+
+        assert!(open_disk_entry(&dir, "bad").is_none());
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn copy_payload_range_copies_requested_bytes() {
+        let dir = temp_dir("copy-range");
+        write_disk_entry(&dir, "range", 0, "video/mp4", b"0123456789").unwrap();
+        let entry = open_disk_entry(&dir, "range").unwrap();
+
+        let mut out = Vec::new();
+        let copied = copy_payload_range(entry, 3, 4, &mut out).await.unwrap();
+        assert_eq!(copied, 4);
+        assert_eq!(out, b"3456");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
