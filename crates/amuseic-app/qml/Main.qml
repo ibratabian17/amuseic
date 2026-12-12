@@ -1473,7 +1473,9 @@ ApplicationWindow {
                         ? (scrollViewportContainer.swipeContentLeft + scrollViewportContainer.swipeOffset)
                         : (isPeeking ? -Math.round((1.0 - scrollViewportContainer.swipeProgress) * Math.min(84, scrollViewportContainer.swipeContentWidth * 0.12)) : 0)
                     y: 0
-                    width: (isActive && scrollViewportContainer.swipeOffset > 0.5) ? scrollViewportContainer.swipeContentWidth : scrollViewportContainer.width
+                    width: (isActive && scrollViewportContainer.swipeOffset > 0.5)
+                        ? Math.max(0, scrollViewportContainer.width - scrollViewportContainer.swipeContentLeft)
+                        : scrollViewportContainer.width
                     height: scrollViewportContainer.height
                     clip: (isActive && scrollViewportContainer.swipeOffset > 0.5) || isPeeking
 
