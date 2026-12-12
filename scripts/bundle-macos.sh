@@ -207,7 +207,7 @@ if [[ -d "${CONTENTS}/Resources/qml/QtQuick/Controls" ]]; then
     done
     rm -rf "${CONTENTS}/Resources/qml/QtQuick/Controls/designer"
 fi
-rm -f "${CONTENTS}/PlugIns/quick/libqmllocalstorageplugin.dylib"
+rm -rf "${CONTENTS}/PlugIns/quick/libqmllocalstorageplugin.dylib" "${CONTENTS}/Resources/qml/QtQuick/LocalStorage"
 
 rm -rf \
     "${CONTENTS}/PlugIns/sqldrivers" \
@@ -227,7 +227,7 @@ if [[ -d "${CONTENTS}/PlugIns/imageformats" ]]; then
         -delete
 fi
 
-find "${CONTENTS}/Frameworks" -type d \( -name "Headers" -o -name "PrivateHeaders" -o -name "*.dSYM" \) -prune -exec rm -rf {} + 2>/dev/null || true
+find "${CONTENTS}/Frameworks" \( -name "Headers" -o -name "PrivateHeaders" -o -name "*.dSYM" \) -prune -exec rm -rf {} + 2>/dev/null || true
 find "${CONTENTS}/Resources/qml" -type d -name "designer" -prune -exec rm -rf {} + 2>/dev/null || true
 find "${CONTENTS}" -type f \( -name "*.qmltypes" -o -name "*.prl" -o -name "*.a" \) -delete 2>/dev/null || true
 
@@ -258,6 +258,7 @@ if command -v codesign >/dev/null 2>&1; then
     echo "==> Applying ad-hoc codesign (${BUNDLE_ID})..."
     codesign --force --sign - --identifier "${BUNDLE_ID}.auth-helper" "${CONTENTS}/MacOS/amuseic-auth-helper"
     codesign --force --deep --sign - --identifier "${BUNDLE_ID}" "${APP_BUNDLE}"
+    codesign --verify --deep --strict "${APP_BUNDLE}"
 fi
 
 # A pruned framework that is still linked kills the app in dyld at launch, so fail
