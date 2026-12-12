@@ -896,7 +896,10 @@ pub async fn fetch_library_search(
     })
 }
 
-fn track_matches_query_tokens(track: &TrackItem, tokens: &[String]) -> bool {
+/// True when every whitespace-separated token appears in the track's title,
+/// artist, or album (case-insensitive). Shared with the debug channel's
+/// library lookup so it answers exactly what search would.
+pub fn track_matches_query_tokens(track: &TrackItem, tokens: &[String]) -> bool {
     let fields = [
         track.title.to_lowercase(),
         track.artist_name.to_lowercase(),

@@ -241,6 +241,7 @@ impl qobject::AppBridge {
         }
 
         let _ = MENU_THREAD.set(self.qt_thread());
+        super::debug_server::set_navigation_thread(self.qt_thread());
         MENU_CB_REGISTERED.call_once(|| unsafe {
             amuseic_set_menu_action_callback(on_macos_menu_action);
         });

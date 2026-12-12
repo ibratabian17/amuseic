@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Talks to a running AMuseic started with scripts/run-debug.sh.
+# Every command prints JSON, so an agent can drive the app without pointer
+# input. See docs/debugging.md.
+set -euo pipefail
+
+base="http://127.0.0.1:${AMUSEIC_DEBUG_PORT:-4789}"
+
+usage() {
+    cat <<'EOF'
+usage: amuseic-debug <command> [args]
+
+  state                     current route, loading/error, shelf and track counts
+  navigate <path>           e.g. /library/songs
+  search <term> [--scope library|apple_music]
+  songs [--offset N] [--limit N]   fetch one window of the Songs page
+  library                   in-memory and on-disk snapshot facts
+  find <term...>            songs in the snapshot matching all tokens
+  log [N]                   last N log lines (default 200)
+  screenshot [name]         capture the main window to a PNG in the temp dir
+  click <x> <y>             click at window coordinates
+  click --text <text...>    click the first visible item matching text/objectName
+  type <text...>            type text into the focused item
+  key <sequence>            e.g. Return, Escape, Ctrl+F, Down
+EOF
+}
+
+command="${1:-}"
+shift || true
+
+case "$command" in
+    state)
+        curl -s --fail-with-body "$base/state" | jq .
+        ;;
+    navigate)
+        path="${1:-}"
+        [[ -n "$path" ]] || { usage >&2; exit 2; }
+        curl -s --fail-with-body -X POST -H 'Content-Type: application/json' \
+            -d "$(jq -cn --arg path "$path" '{path: $path}')" "$base/navigate" | jq .
+        ;;
+    search)
+        term="${1:-}"
+        [[ -n "$term" ]] || { usage >&2; exit 2; }
+        shift || true
+        scope="library"
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --scope) scope="${2:-}"; shift 2 ;;
+                *) echo "unknown argument: $1" >&2; exit 2 ;;
+            esac
+        done
+        curl -s --fail-with-body -X POST -H 'Content-Type: application/json' \
+            -d "$(jq -cn --arg term "$term" --arg scope "$scope" '{term: $term, scope: $scope}')" \
+            "$base/search" | jq .
+        ;;
+    songs)
+        offset=0
+        limit=100
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --offset) offset="${2:-0}"; shift 2 ;;
+                --limit) limit="${2:-100}"; shift 2 ;;
+                *) echo "unknown argument: $1" >&2; exit 2 ;;
+            esac
+        done
+        curl -s --fail-with-body "$base/songs?offset=$offset&limit=$limit" | jq .
+        ;;
+    library)
+        curl -s --fail-with-body "$base/library" | jq .
+        ;;
+    find)
+        term="$*"
+        [[ -n "$term" ]] || { usage >&2; exit 2; }
+        curl -s --fail-with-body -G --data-urlencode "q=$term" "$base/library/find" | jq .
+        ;;
+    log)
+        n="${1:-200}"
+        curl -s --fail-with-body "$base/log?n=$n" | jq -r '.lines[]'
+        ;;
+    screenshot)
+        name="${1:-screenshot}"
+        curl -s --fail-with-body -G --data-urlencode "name=$name" "$base/screenshot" | jq .
+        ;;
+    click)
+        if [[ "${1:-}" == "--text" ]]; then
+            shift
+            text="$*"
+            [[ -n "$text" ]] || { usage >&2; exit 2; }
+            curl -s --fail-with-body -X POST -H 'Content-Type: application/json' \
+                -d "$(jq -cn --arg text "$text" '{text: $text}')" "$base/click" | jq .
+        else
+            x="${1:-}"
+            y="${2:-}"
+            [[ -n "$x" && -n "$y" ]] || { usage >&2; exit 2; }
+            curl -s --fail-with-body -X POST -H 'Content-Type: application/json' \
+                -d "$(jq -cn --argjson x "$x" --argjson y "$y" '{x: $x, y: $y}')" \
+                "$base/click" | jq .
+        fi
+        ;;
+    type)
+        text="$*"
+        [[ -n "$text" ]] || { usage >&2; exit 2; }
+        curl -s --fail-with-body -X POST -H 'Content-Type: application/json' \
+            -d "$(jq -cn --arg text "$text" '{text: $text}')" "$base/type" | jq .
+        ;;
+    key)
+        sequence="${1:-}"
+        [[ -n "$sequence" ]] || { usage >&2; exit 2; }
+        curl -s --fail-with-body -X POST -H 'Content-Type: application/json' \
+            -d "$(jq -cn --arg key "$sequence" '{key: $key}')" "$base/key" | jq .
+        ;;
+    ""|-h|--help)
+        usage
+        ;;
+    *)
+        echo "unknown command: $command" >&2
+        usage >&2
+        exit 2
+        ;;
+esac
