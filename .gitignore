@@ -6,17 +6,39 @@
 
 # Qt / C++ / cxx-qt local artifacts
 build/
+CMakeCache.txt
+CMakeFiles/
 CMakeUserPresets.json
+compile_commands.json
 .qtc_clangd/
 *.qmldir.cache
+*.qmlc
+*.jsc
+*.autosave
 
-# Credentials, secrets, and DRM device blobs
+# Packaging & bundle outputs
+*.app/
+*.dmg
+*.pkg
+*.AppImage
+*.deb
+*.rpm
+*.msi
+
+# Credentials, secrets, DRM blobs, and ML models
 *.wvd
 *.pem
 *.key
+*.token
+*.cookies
+cookies.txt
 .env
 .env.*
 *.local
+*.onnx
+*.mlmodel
+*.mlmodelc/
+*.mlpackage/
 
 # Reverse-engineered / scraped working files & local reference dumps
 reference/
@@ -31,16 +53,21 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Node / Web tooling leftovers
+# Node / Python / Web tooling leftovers
 node_modules/
 dist/
 dist-ssr/
+__pycache__/
+*.py[cod]
 
 # Editor & OS metadata
 .DS_Store
 **/.DS_Store
-.vscode/*
-!.vscode/extensions.json
+.Spotlight-V100
+.Trashes
+Thumbs.db
+desktop.ini
+.vscode
 .idea/
 *.suo
 *.ntvs*
@@ -49,7 +76,7 @@ dist-ssr/
 *.sw?
 *~
 
-# Local tooling clones
-OpenCode-Unlimited/
-
-.claude
+# Local AI / tooling directories
+.claude/
+.cursor/
+.gemini/
