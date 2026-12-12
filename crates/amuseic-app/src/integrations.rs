@@ -1,6 +1,6 @@
 use crate::bridge::state::{log_error, log_info};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -393,10 +393,10 @@ impl DiscordState {
         {
             let mut dirs = Vec::new();
             for var in ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"] {
-                if let Ok(v) = std::env::var(var) {
-                    if !v.trim().is_empty() {
-                        dirs.push(v);
-                    }
+                if let Ok(v) = std::env::var(var)
+                    && !v.trim().is_empty()
+                {
+                    dirs.push(v);
                 }
             }
             dirs.push("/tmp".to_owned());
@@ -477,7 +477,11 @@ impl IntegrationManager {
             }
             "Disabled".to_owned()
         } else {
-            let snap = self.last_track.lock().map(|t| t.clone()).unwrap_or_default();
+            let snap = self
+                .last_track
+                .lock()
+                .map(|t| t.clone())
+                .unwrap_or_default();
             self.sync_discord_now(&cfg, &snap, true)
         };
         let lastfm_status = if !cfg.lastfm_enabled {
@@ -531,8 +535,9 @@ impl IntegrationManager {
             return "Discord busy".to_owned();
         };
 
-        let should_show =
-            track.has_track && !track.title.trim().is_empty() && (track.is_playing || cfg.discord_show_when_paused);
+        let should_show = track.has_track
+            && !track.title.trim().is_empty()
+            && (track.is_playing || cfg.discord_show_when_paused);
 
         if !should_show {
             if st.is_connected(client_id) && (!st.last_track_id.is_empty() || force) {
@@ -567,13 +572,22 @@ impl IntegrationManager {
         let same_cfg = st.last_config_hash == fp;
         let small_drift = (start_epoch - st.last_sent_start_epoch).abs() <= 3;
 
-        if !force && st.is_connected(client_id) && same_track && same_play && same_cfg && small_drift {
+        if !force
+            && st.is_connected(client_id)
+            && same_track
+            && same_play
+            && same_cfg
+            && small_drift
+        {
             return "Connected".to_owned();
         }
 
         if !st.is_connected(client_id) {
             let now_u64 = unix_now_secs();
-            if !force && st.last_connect_fail_epoch > 0 && now_u64.saturating_sub(st.last_connect_fail_epoch) < 8 {
+            if !force
+                && st.last_connect_fail_epoch > 0
+                && now_u64.saturating_sub(st.last_connect_fail_epoch) < 8
+            {
                 return "Discord not running".to_owned();
             }
             if let Err(err) = st.connect(client_id) {
@@ -756,7 +770,10 @@ impl IntegrationManager {
                 params.insert("album".to_owned(), track.album.trim().to_owned());
             }
             if track.duration_ms >= 1000 {
-                params.insert("duration".to_owned(), (track.duration_ms / 1000).to_string());
+                params.insert(
+                    "duration".to_owned(),
+                    (track.duration_ms / 1000).to_string(),
+                );
             }
             if let Err(e) = self
                 .lastfm_signed_post(params, cfg.lastfm_api_secret.trim())
@@ -948,7 +965,7 @@ fn md5_hex(input: &[u8]) -> String {
     let mut c0: u32 = 0x98badcfe;
     let mut d0: u32 = 0x10325476;
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut m = [0u32; 16];
         for (i, w) in m.iter_mut().enumerate() {
             let j = i * 4;

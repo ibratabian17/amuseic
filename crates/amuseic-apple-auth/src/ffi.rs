@@ -62,8 +62,9 @@ pub struct aauth_http_response {
     pub headers_json: aauth_client_buffer,
 }
 
-pub type aauth_transport_callback =
-    Option<unsafe extern "C" fn(*mut c_void, *const aauth_http_request, *mut aauth_http_response) -> c_int>;
+pub type aauth_transport_callback = Option<
+    unsafe extern "C" fn(*mut c_void, *const aauth_http_request, *mut aauth_http_response) -> c_int,
+>;
 pub type aauth_http_observer =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, c_long, c_double)>;
 pub type aauth_clock_callback = Option<unsafe extern "C" fn(*mut c_void) -> i64>;
@@ -171,7 +172,8 @@ unsafe extern "C" {
         request: *const aauth_http_request,
         output: *mut aauth_client_buffer,
     ) -> aauth_status;
-    pub fn aauth_client_buffer_alloc(size: usize, output: *mut aauth_client_buffer) -> aauth_status;
+    pub fn aauth_client_buffer_alloc(size: usize, output: *mut aauth_client_buffer)
+    -> aauth_status;
     pub fn aauth_client_buffer_free(buffer: *mut aauth_client_buffer);
 }
 

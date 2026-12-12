@@ -5,10 +5,9 @@ use super::library::{
 };
 use super::mapping::{
     artist_hero_bg_color_and_dark, artwork_from_value, attr_str, audio_traits_from_album_or_tracks,
-    bg_color_and_dark, detail_static_artwork, editorial_video_from_value,
-    extract_resource_artists, hydrate_artist_credits_names, hydrate_catalog_detail_user_states,
-    hydrate_tracks_artists, lockup_from_value, resolve_or_inline, track_with_catalog_fallback,
-    view_lockups, view_values,
+    bg_color_and_dark, detail_static_artwork, editorial_video_from_value, extract_resource_artists,
+    hydrate_artist_credits_names, hydrate_catalog_detail_user_states, hydrate_tracks_artists,
+    lockup_from_value, resolve_or_inline, track_with_catalog_fallback, view_lockups, view_values,
 };
 use crate::client::{AmpClient, ApiError};
 use crate::query::AmpQuery;
@@ -105,10 +104,10 @@ pub async fn fetch_album(
             if t.artist_id.is_empty() && !album_artist_id.is_empty() {
                 t.artist_id = album_artist_id.clone();
             }
-            if !t.is_popular {
-                if let Some(&pop) = popularity_by_id.get(t.id.as_str()) {
-                    t.is_popular = pop >= 0.75;
-                }
+            if !t.is_popular
+                && let Some(&pop) = popularity_by_id.get(t.id.as_str())
+            {
+                t.is_popular = pop >= 0.75;
             }
             t
         })
@@ -348,7 +347,7 @@ pub async fn fetch_artist(
         .param("extend[music-videos]", "artistUrl")
         .param(
             "views",
-            &[
+            [
                 "featured-release",
                 "latest-release",
                 "top-songs",
@@ -1036,12 +1035,12 @@ pub async fn fetch_container_tracks(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
 
-            if !is_live && client.has_user_token().await {
-                if let Ok(tracks) = fetch_station_next_tracks(client, lang, id).await {
-                    if !tracks.is_empty() {
-                        return Ok(tracks);
-                    }
-                }
+            if !is_live
+                && client.has_user_token().await
+                && let Ok(tracks) = fetch_station_next_tracks(client, lang, id).await
+                && !tracks.is_empty()
+            {
+                return Ok(tracks);
             }
 
             let title = station_node
@@ -1110,16 +1109,13 @@ pub async fn fetch_container_tracks(
                         item.kind.as_str(),
                         "stations" | "playlists" | "albums" | "uploaded-videos" | "uploaded-audios"
                     ) && !item.id.is_empty()
-                    {
-                        if let Ok(tracks) = Box::pin(fetch_container_tracks(
+                        && let Ok(tracks) = Box::pin(fetch_container_tracks(
                             client, sf, lang, &item.kind, &item.id,
                         ))
                         .await
-                        {
-                            if !tracks.is_empty() {
-                                return Ok(tracks);
-                            }
-                        }
+                        && !tracks.is_empty()
+                    {
+                        return Ok(tracks);
                     }
                 }
             }
@@ -1215,10 +1211,9 @@ pub async fn fetch_track_editorial_video(
                 .first()
                 .and_then(|d| mapper.resource(&d.id, &d.resource_type))
                 .or_else(|| body.pointer("/data/0"))
+                && let Some(v) = editorial_video_from_value(alb, keys)
             {
-                if let Some(v) = editorial_video_from_value(alb, keys) {
-                    return v;
-                }
+                return v;
             }
         }
     }
@@ -1315,14 +1310,12 @@ pub async fn fetch_song_to_album_page(
     if let Ok(body) = client
         .get_json(&format!("/v1/catalog/{sf}/songs/{song_id}/albums"), &q)
         .await
-    {
-        if let Some(album_id) = body
+        && let Some(album_id) = body
             .pointer("/data/0/id")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-        {
-            return fetch_album(client, sf, lang, album_id).await;
-        }
+    {
+        return fetch_album(client, sf, lang, album_id).await;
     }
     let tracks = fetch_container_tracks(client, sf, lang, "songs", song_id).await?;
     let title = tracks
@@ -1653,8 +1646,7 @@ pub async fn fetch_song_songwriters(
         if let Ok(lib_body) = client
             .get_json(&format!("/v1/me/library/songs/{catalog_id}"), &q)
             .await
-        {
-            if let Some(cid) = lib_body
+            && let Some(cid) = lib_body
                 .pointer("/data/0/relationships/catalog/data/0/id")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
@@ -1665,9 +1657,8 @@ pub async fn fetch_song_songwriters(
                         .and_then(|s| s.get("id").and_then(Value::as_str))
                         .map(str::to_owned)
                 })
-            {
-                catalog_id = cid;
-            }
+        {
+            catalog_id = cid;
         }
     }
 

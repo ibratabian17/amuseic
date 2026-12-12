@@ -551,7 +551,7 @@ fn decodes_ffmpeg_alac_lossless_and_eac3_fmp4_streams() {
     let mut pcm_left = Vec::new();
     for s in &eac3_samples {
         let f = eac3_dec.decode_sample(s).unwrap();
-        for ch in f.samples.chunks_exact(2) {
+        for ch in f.samples.as_chunks::<2>().0 {
             pcm_left.push(ch[0]);
         }
     }
@@ -606,7 +606,7 @@ fn decodes_ffmpeg_alac_lossless_and_eac3_fmp4_streams() {
     let mut sw_eac3_pcm = Vec::new();
     for s in &eac3_samples {
         let f = sw_eac3_dec.decode_sample_software(s).unwrap();
-        for ch in f.samples.chunks_exact(2) {
+        for ch in f.samples.as_chunks::<2>().0 {
             sw_eac3_pcm.push(ch[0]);
         }
     }
@@ -623,7 +623,7 @@ fn decodes_ffmpeg_alac_lossless_and_eac3_fmp4_streams() {
     let mut sw_pcm = Vec::new();
     for s in &ac3_samples {
         let f = sw_dec.decode_sample_software(s).unwrap();
-        for ch in f.samples.chunks_exact(2) {
+        for ch in f.samples.as_chunks::<2>().0 {
             sw_pcm.push(ch[0]);
         }
     }
@@ -675,7 +675,7 @@ fn unencrypts_multi_entry_stsd_for_symphonia_compatibility() {
     let mut enca_payload = vec![0u8; 28];
     enca_payload.extend_from_slice(&sinf);
     let enca = mk_box(b"enca", &enca_payload);
-    let mp4a = mk_box(b"mp4a", &vec![0u8; 28]);
+    let mp4a = mk_box(b"mp4a", &[0u8; 28]);
 
     let mut stsd_payload = vec![0u8; 4];
     stsd_payload.extend_from_slice(&2u32.to_be_bytes());
@@ -886,7 +886,9 @@ async fn progressive_http_wav_consumes_probe_response() {
     .expect("prepare progressive WAV over HTTP");
 
     match prepared {
-        amuseic_playback::hls::PreparedAudioStream::Progressive { bytes, .. } => assert_eq!(bytes, wav),
+        amuseic_playback::hls::PreparedAudioStream::Progressive { bytes, .. } => {
+            assert_eq!(bytes, wav)
+        }
         other => panic!("expected progressive stream, got {other:?}"),
     }
     assert_eq!(

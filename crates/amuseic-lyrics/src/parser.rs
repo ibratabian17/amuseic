@@ -106,7 +106,6 @@ pub struct ParsedLyrics {
     pub lines: Vec<LyricLine>,
 }
 
-
 #[inline]
 fn is_elem(n: Node<'_, '_>) -> bool {
     n.is_element()
@@ -361,15 +360,15 @@ fn parse_bg_vocal(
     };
 
     if keep_parenthesis {
-        if let Some(first) = words.first_mut() {
-            if let Some(s) = first.content.strip_prefix('(') {
-                first.content = s.to_owned();
-            }
+        if let Some(first) = words.first_mut()
+            && let Some(s) = first.content.strip_prefix('(')
+        {
+            first.content = s.to_owned();
         }
-        if let Some(last) = words.last_mut() {
-            if let Some(s) = last.content.strip_suffix(')') {
-                last.content = s.to_owned();
-            }
+        if let Some(last) = words.last_mut()
+            && let Some(s) = last.content.strip_suffix(')')
+        {
+            last.content = s.to_owned();
         }
     }
 
@@ -647,7 +646,7 @@ pub fn parse_lyrics_with_options(
         }
     }
 
-    let timing = explicit_timing.unwrap_or_else(|| {
+    let timing = explicit_timing.unwrap_or({
         if detected_any_words {
             LyricsTiming::Word
         } else if detected_any_line_times {

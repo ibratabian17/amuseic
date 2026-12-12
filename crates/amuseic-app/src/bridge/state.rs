@@ -227,26 +227,26 @@ pub(super) fn detect_system_locale() -> String {
 }
 
 pub(super) fn resolve_startup_locale() -> String {
-    if let Some(path) = settings_file_path() {
-        if path.exists() {
-            let settings = crate::settings::AppSettings::load_from_path(&path);
-            let trimmed = settings.app_language.trim();
-            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
-                return trimmed.to_owned();
-            }
+    if let Some(path) = settings_file_path()
+        && path.exists()
+    {
+        let settings = crate::settings::AppSettings::load_from_path(&path);
+        let trimmed = settings.app_language.trim();
+        if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+            return trimmed.to_owned();
         }
     }
     detect_system_locale()
 }
 
 fn resolve_startup_storefront(resolved_lang: &str) -> String {
-    if let Some(path) = settings_file_path() {
-        if path.exists() {
-            let settings = crate::settings::AppSettings::load_from_path(&path);
-            let trimmed = settings.auth_storefront.trim().to_ascii_lowercase();
-            if !trimmed.is_empty() {
-                return trimmed;
-            }
+    if let Some(path) = settings_file_path()
+        && path.exists()
+    {
+        let settings = crate::settings::AppSettings::load_from_path(&path);
+        let trimmed = settings.auth_storefront.trim().to_ascii_lowercase();
+        if !trimmed.is_empty() {
+            return trimmed;
         }
     }
     match resolved_lang {
@@ -336,40 +336,39 @@ pub(super) fn set_shared_locale(sf: &str, lang: &str) {
 
 pub(super) async fn sync_storefront_supported_languages(client: &AmpClient) {
     let (_, lang) = current_locale();
-    if let Ok(val) = amuseic_api::extended_endpoints::fetch_me_storefront(client, &lang).await {
-        if let Some(attrs) = val
+    if let Ok(val) = amuseic_api::extended_endpoints::fetch_me_storefront(client, &lang).await
+        && let Some(attrs) = val
             .get("data")
             .and_then(|d| d.as_array())
             .and_then(|arr| arr.first())
             .and_then(|item| item.get("attributes"))
-        {
-            let supported: Vec<String> = attrs
-                .get("supportedLanguageTags")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|x| x.as_str().map(ToOwned::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let default_lang = attrs
-                .get("defaultLanguageTag")
-                .and_then(|v| v.as_str())
-                .map(ToOwned::to_owned);
-            let mut g = shared_locale().write().unwrap_or_else(|e| e.into_inner());
-            if !supported.is_empty() {
-                g.supported_languages = supported;
-            }
-            if default_lang.is_some() {
-                g.default_language = default_lang;
-            }
-            g.language = normalize_amp_language(
-                &g.storefront,
-                &g.ui_language,
-                &g.supported_languages,
-                g.default_language.as_deref(),
-            );
+    {
+        let supported: Vec<String> = attrs
+            .get("supportedLanguageTags")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str().map(ToOwned::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let default_lang = attrs
+            .get("defaultLanguageTag")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let mut g = shared_locale().write().unwrap_or_else(|e| e.into_inner());
+        if !supported.is_empty() {
+            g.supported_languages = supported;
         }
+        if default_lang.is_some() {
+            g.default_language = default_lang;
+        }
+        g.language = normalize_amp_language(
+            &g.storefront,
+            &g.ui_language,
+            &g.supported_languages,
+            g.default_language.as_deref(),
+        );
     }
 }
 
@@ -470,10 +469,10 @@ pub(crate) fn app_support_dir() -> Option<std::path::PathBuf> {
             }
         }
     }
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-        if !xdg.trim().is_empty() {
-            return Some(std::path::PathBuf::from(xdg).join("amuseic"));
-        }
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
+        && !xdg.trim().is_empty()
+    {
+        return Some(std::path::PathBuf::from(xdg).join("amuseic"));
     }
     std::env::var("HOME")
         .ok()
@@ -654,12 +653,12 @@ async fn run_library_sync(epoch: u64, force_full: bool) {
     }
 
     let (songs_total, albums_total, artists_total, mv_total, recent_ids, pl_fp) = tokio::join!(
-        endpoints::fetch_library_collection_total(&client, &lang, "/v1/me/library/songs"),
-        endpoints::fetch_library_collection_total(&client, &lang, "/v1/me/library/albums"),
-        endpoints::fetch_library_collection_total(&client, &lang, "/v1/me/library/artists"),
-        endpoints::fetch_library_collection_total(&client, &lang, "/v1/me/library/music-videos"),
-        endpoints::fetch_library_recently_added_top_ids(&client, &lang, RECENTLY_ADDED_PROBE_LIMIT),
-        endpoints::fetch_library_playlist_fingerprints(&client, &lang),
+        endpoints::fetch_library_collection_total(client, &lang, "/v1/me/library/songs"),
+        endpoints::fetch_library_collection_total(client, &lang, "/v1/me/library/albums"),
+        endpoints::fetch_library_collection_total(client, &lang, "/v1/me/library/artists"),
+        endpoints::fetch_library_collection_total(client, &lang, "/v1/me/library/music-videos"),
+        endpoints::fetch_library_recently_added_top_ids(client, &lang, RECENTLY_ADDED_PROBE_LIMIT),
+        endpoints::fetch_library_playlist_fingerprints(client, &lang),
     );
 
     if !library_sync_is_current(epoch) {
@@ -713,7 +712,7 @@ async fn run_library_sync(epoch: u64, force_full: bool) {
 
         match collection {
             LibraryCollection::Playlists => {
-                match endpoints::fetch_library_all_playlists(&client, &lang).await {
+                match endpoints::fetch_library_all_playlists(client, &lang).await {
                     Ok(page) => {
                         let items: Vec<LockupItem> =
                             page.shelves.into_iter().flat_map(|s| s.items).collect();
@@ -730,7 +729,7 @@ async fn run_library_sync(epoch: u64, force_full: bool) {
                 }
             }
             LibraryCollection::MadeForYou => {
-                match endpoints::fetch_library_made_for_you(&client, &lang, None).await {
+                match endpoints::fetch_library_made_for_you(client, &lang, None).await {
                     Ok(page) => {
                         let items: Vec<LockupItem> =
                             page.shelves.into_iter().flat_map(|s| s.items).collect();
@@ -746,7 +745,7 @@ async fn run_library_sync(epoch: u64, force_full: bool) {
                 }
             }
             LibraryCollection::RecentlyAdded => {
-                match endpoints::fetch_library_recently_added(&client, &lang).await {
+                match endpoints::fetch_library_recently_added(client, &lang).await {
                     Ok(page) => {
                         let items: Vec<LockupItem> =
                             page.shelves.into_iter().flat_map(|s| s.items).collect();
@@ -765,7 +764,7 @@ async fn run_library_sync(epoch: u64, force_full: bool) {
                 }
             }
             LibraryCollection::Albums => {
-                match endpoints::fetch_library_albums(&client, &lang, None).await {
+                match endpoints::fetch_library_albums(client, &lang, None).await {
                     Ok(page) => {
                         let items: Vec<LockupItem> =
                             page.shelves.into_iter().flat_map(|s| s.items).collect();
@@ -781,7 +780,7 @@ async fn run_library_sync(epoch: u64, force_full: bool) {
                 }
             }
             LibraryCollection::Artists => {
-                match endpoints::fetch_library_artists(&client, &lang, None).await {
+                match endpoints::fetch_library_artists(client, &lang, None).await {
                     Ok(page) => {
                         let items: Vec<LockupItem> =
                             page.shelves.into_iter().flat_map(|s| s.items).collect();
@@ -797,7 +796,7 @@ async fn run_library_sync(epoch: u64, force_full: bool) {
                 }
             }
             LibraryCollection::Songs => {
-                match endpoints::warm_library_song_snapshot(&client, &lang, None).await {
+                match endpoints::warm_library_song_snapshot(client, &lang, None).await {
                     Ok(tracks) => {
                         if library_sync_is_current(epoch) {
                             store.save_songs(tracks.clone());
@@ -812,7 +811,7 @@ async fn run_library_sync(epoch: u64, force_full: bool) {
                 }
             }
             LibraryCollection::MusicVideos => {
-                match endpoints::fetch_library_music_videos(&client, &lang).await {
+                match endpoints::fetch_library_music_videos(client, &lang).await {
                     Ok(page) => {
                         let items: Vec<LockupItem> =
                             page.shelves.into_iter().flat_map(|s| s.items).collect();

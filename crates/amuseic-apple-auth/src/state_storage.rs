@@ -57,8 +57,7 @@ fn create_parent_dir_restricted(path: &Path) -> Result<(), String> {
     }
     #[cfg(not(unix))]
     {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("create dir {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| format!("create dir {}: {e}", parent.display()))?;
     }
     Ok(())
 }
@@ -135,10 +134,8 @@ fn read_keyfile_key(state_path: &Path) -> Option<[u8; 32]> {
 
 fn load_or_create_key(state_path: &Path, allow_keyring: bool) -> Result<([u8; 32], u8), String> {
     let try_kc = allow_keyring && use_os_keyring();
-    if try_kc {
-        if let Some(key) = read_keychain_key() {
-            return Ok((key, KEY_MODE_KEYCHAIN));
-        }
+    if try_kc && let Some(key) = read_keychain_key() {
+        return Ok((key, KEY_MODE_KEYCHAIN));
     }
     if let Some(key) = read_keyfile_key(state_path) {
         return Ok((key, KEY_MODE_KEYFILE));
@@ -159,21 +156,17 @@ fn load_or_create_key(state_path: &Path, allow_keyring: bool) -> Result<([u8; 32
     Ok((key, KEY_MODE_KEYFILE))
 }
 
-fn load_key_for_mode(
-    state_path: &Path,
-    mode: u8,
-    allow_keyring: bool,
-) -> Result<[u8; 32], String> {
+fn load_key_for_mode(state_path: &Path, mode: u8, allow_keyring: bool) -> Result<[u8; 32], String> {
     match mode {
         KEY_MODE_KEYCHAIN => {
             if !allow_keyring {
                 return Err("OS Keychain disabled for Apple Store state".into());
             }
-            read_keychain_key()
-                .ok_or_else(|| "missing Apple Store state key in OS Keychain".into())
+            read_keychain_key().ok_or_else(|| "missing Apple Store state key in OS Keychain".into())
         }
-        KEY_MODE_KEYFILE => read_keyfile_key(state_path)
-            .ok_or_else(|| "missing Apple Store state keyfile".into()),
+        KEY_MODE_KEYFILE => {
+            read_keyfile_key(state_path).ok_or_else(|| "missing Apple Store state keyfile".into())
+        }
         _ => Err(format!("unsupported Apple Store state key mode {mode}")),
     }
 }

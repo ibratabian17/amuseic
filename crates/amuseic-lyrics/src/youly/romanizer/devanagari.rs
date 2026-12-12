@@ -135,11 +135,11 @@ pub fn romanize_devanagari_word(chars: &[char]) -> String {
             }
 
             let mut matra = "";
-            if j < len {
-                if let Some(m) = deva_dep_vowel(chars[j]) {
-                    matra = m;
-                    j += 1;
-                }
+            if j < len
+                && let Some(m) = deva_dep_vowel(chars[j])
+            {
+                matra = m;
+                j += 1;
             }
             let mut nasal = "";
             if j < len && (chars[j] == '\u{0902}' || chars[j] == '\u{0901}') {

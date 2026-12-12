@@ -206,8 +206,10 @@ fn proof(
     let cipher = Aes128::new(&key);
     let mut previous = IV;
     for (source, destination) in plain
-        .chunks_exact(16)
-        .zip(packet[16..688].chunks_exact_mut(16))
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .zip(packet[16..688].as_chunks_mut::<16>().0.iter_mut())
     {
         let mut block = GenericArray::clone_from_slice(source);
         for (value, previous) in block.iter_mut().zip(previous) {

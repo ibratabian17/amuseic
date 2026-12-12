@@ -339,10 +339,10 @@ impl qobject::AuthBridge {
             return;
         }
         self.as_mut().set_apple_store_needs_2fa(false);
-        if let Ok(mut slot) = apple_account_2fa_sender().lock() {
-            if let Some(tx) = slot.take() {
-                let _ = tx.send(trimmed);
-            }
+        if let Ok(mut slot) = apple_account_2fa_sender().lock()
+            && let Some(tx) = slot.take()
+        {
+            let _ = tx.send(trimmed);
         }
     }
 
@@ -783,15 +783,15 @@ impl qobject::AuthBridge {
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or("")
                         .to_owned();
-                    if !new_pid.is_empty() && !tid.is_empty() {
-                        if let Err(e) =
+                    if !new_pid.is_empty()
+                        && !tid.is_empty()
+                        && let Err(e) =
                             endpoints::add_to_playlist(&client, &lang, &new_pid, &tid, &tkind).await
-                        {
-                            log_error(
-                                "library",
-                                &format!("Created playlist but failed to add item: {e}"),
-                            );
-                        }
+                    {
+                        log_error(
+                            "library",
+                            &format!("Created playlist but failed to add item: {e}"),
+                        );
                     }
                     if let Ok(pl_page) =
                         endpoints::fetch_library_all_playlists(&client, &lang).await
@@ -1315,13 +1315,11 @@ impl qobject::AuthBridge {
                 let mut err_msg = format!("Could not update profile: {e}");
                 if let Ok(sug) =
                     amuseic_api::extended_endpoints::fetch_suggested_handles(&client, &lang).await
-                {
-                    if let Some(alt) = sug
+                    && let Some(alt) = sug
                         .pointer("/results/suggestedHandles/0")
                         .and_then(serde_json::Value::as_str)
-                    {
-                        err_msg = format!("Handle unavailable. Try @{alt}");
-                    }
+                {
+                    err_msg = format!("Handle unavailable. Try @{alt}");
                 }
                 queue_social_error(qt_thread, err_msg);
                 return;
@@ -1481,12 +1479,12 @@ fn normalize_catalog_type(kind: &str) -> String {
 
 fn locate_auth_helper_bin() -> Option<PathBuf> {
     let bin_name = format!("amuseic-auth-helper{}", std::env::consts::EXE_SUFFIX);
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let candidate = dir.join(&bin_name);
-            if candidate.exists() {
-                return Some(candidate);
-            }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let candidate = dir.join(&bin_name);
+        if candidate.exists() {
+            return Some(candidate);
         }
     }
     None

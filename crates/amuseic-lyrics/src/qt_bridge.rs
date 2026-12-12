@@ -149,7 +149,6 @@ impl qobject::YouLyRendererBridge {
             .notify_lyric_click(target_ms, wall_time_ms);
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn set_measured_geometry(
         mut self: Pin<&mut Self>,
         words_json: &QString,

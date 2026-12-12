@@ -74,17 +74,12 @@ pub const KNOWN_LYRICS_SOURCES: [&str; 18] = [
     "customkpoe",
 ];
 
-
 pub fn get_primary_language_code(code: &str) -> String {
     let trimmed = code.trim();
     if trimmed.is_empty() {
         return String::new();
     }
-    trimmed
-        .split(|c| c == '-' || c == '_')
-        .next()
-        .unwrap_or("")
-        .to_string()
+    trimmed.split(['-', '_']).next().unwrap_or("").to_string()
 }
 
 pub fn get_language_script(tag: &str) -> String {
@@ -163,7 +158,6 @@ pub fn find_fallback_language(
 
     None
 }
-
 
 pub fn determine_final_display_mode(
     intended_mode: DisplayMode,
@@ -257,15 +251,15 @@ pub fn combine_lyrics_data(
             let mut merged = line.clone();
 
             if let Some(t) = tr {
-                if let Some(ref tt) = t.translated_text {
-                    if !tt.is_empty() {
-                        merged.translated_text = Some(tt.clone());
-                    }
+                if let Some(ref tt) = t.translated_text
+                    && !tt.is_empty()
+                {
+                    merged.translated_text = Some(tt.clone());
                 }
-                if let Some(ref bgt) = t.translated_background_text {
-                    if !bgt.is_empty() {
-                        merged.bg_translated_text = Some(bgt.clone());
-                    }
+                if let Some(ref bgt) = t.translated_background_text
+                    && !bgt.is_empty()
+                {
+                    merged.bg_translated_text = Some(bgt.clone());
                 }
             }
 
@@ -336,10 +330,11 @@ pub fn resolve_embedded_translations(
             }
             has_any = true;
             let mut combined = entry.text.clone();
-            if let Some(ref bg) = entry.background_text {
-                if !bg.is_empty() && !combined.contains(bg.as_str()) {
-                    combined = format!("{combined} ({bg})");
-                }
+            if let Some(ref bg) = entry.background_text
+                && !bg.is_empty()
+                && !combined.contains(bg.as_str())
+            {
+                combined = format!("{combined} ({bg})");
             }
             TranslationLineOverlay {
                 translated_text: Some(combined),
@@ -429,7 +424,6 @@ pub fn resolve_embedded_transliterations(
 
     if has_any { Some(overlays) } else { None }
 }
-
 
 pub fn detect_lyrics_provider_from_source(source: &str) -> &'static str {
     if source.is_empty() {

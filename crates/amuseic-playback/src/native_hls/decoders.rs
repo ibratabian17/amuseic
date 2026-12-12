@@ -1,4 +1,4 @@
-use super::probe::codec_to_audio_format;
+use super::probe::{audio_decoder_options, codec_to_audio_format};
 use super::segmented::{ActiveDecodeSource, SegmentedStreamState};
 use super::shared::SharedAudio;
 use crate::eac3::{Eac3Decoder, extract_fmp4_audio_samples};
@@ -10,30 +10,18 @@ use std::io::Cursor;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CODEC_TYPE_AAC, CODEC_TYPE_ALAC, DecoderOptions};
+use symphonia::core::audio::GenericAudioBufferRef;
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_ALAC};
+use symphonia::core::codecs::audio::{
+    AudioCodecId, AudioCodecParameters, AudioDecoder, CODEC_ID_NULL_AUDIO,
+};
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
-use symphonia::core::units::Time;
-
-fn ensure_sample_buffer(
-    sbuf_opt: &mut Option<SampleBuffer<f32>>,
-    frames: usize,
-    spec: symphonia::core::audio::SignalSpec,
-) -> &mut SampleBuffer<f32> {
-    let needed_samples = frames.saturating_mul(spec.channels.count().max(1));
-    let recreate = match sbuf_opt {
-        Some(sb) => sb.capacity() < needed_samples,
-        None => true,
-    };
-    if recreate {
-        *sbuf_opt = Some(SampleBuffer::<f32>::new(frames as u64, spec));
-    }
-    sbuf_opt.as_mut().unwrap()
-}
+use symphonia::core::packet::Packet;
+use symphonia::core::units::{Time, Timestamp};
 
 fn push_to_sing_pipe(stereo_44100: &[f32], shared: &SharedAudio) {
     if stereo_44100.is_empty() {
@@ -131,27 +119,29 @@ pub(super) fn run_next_track_decoder(
         ActiveDecodeSource::Progressive(bytes) => {
             let cursor = Cursor::new(ArcBytes(bytes));
             let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
-            let Ok(mut probed) = symphonia::default::get_probe().format(
+            let Ok(mut format) = symphonia::default::get_probe().probe(
                 &Hint::new(),
                 mss,
-                &FormatOptions::default(),
-                &MetadataOptions::default(),
+                FormatOptions::default(),
+                MetadataOptions::default(),
             ) else {
                 return;
             };
-            let Some(track) = probed.format.default_track() else {
+            let Some(track) = format.default_track(TrackType::Audio) else {
                 return;
             };
             let track_id = track.id;
-            let params = track.codec_params.clone();
+            let Some(params) = track.codec_params.as_ref().and_then(|p| p.audio()).cloned() else {
+                return;
+            };
             let src_rate = params.sample_rate.unwrap_or(44_100).max(1);
-            let Ok(mut decoder) =
-                symphonia::default::get_codecs().make(&params, &DecoderOptions::default())
+            let Ok(mut decoder) = symphonia::default::get_codecs()
+                .make_audio_decoder(&params, &audio_decoder_options())
             else {
                 return;
             };
             let mut resampler = StereoResampler::new();
-            let mut sbuf_opt: Option<SampleBuffer<f32>> = None;
+            let mut sample_buf: Vec<f32> = Vec::new();
             let mut stereo_scratch = Vec::new();
             while still_valid() {
                 let buffered = if is_promoted() {
@@ -163,19 +153,18 @@ pub(super) fn run_next_track_decoder(
                     std::thread::sleep(Duration::from_millis(25));
                     continue;
                 }
-                match probed.format.next_packet() {
-                    Ok(pkt) => {
-                        if pkt.track_id() != track_id {
+                match format.next_packet() {
+                    Ok(Some(pkt)) => {
+                        if pkt.track_id != track_id {
                             continue;
                         }
                         if let Ok(decoded) = decoder.decode(&pkt) {
-                            let spec = *decoded.spec();
-                            let ch = spec.channels.count();
-                            let rate = spec.rate.max(src_rate);
-                            let sbuf = ensure_sample_buffer(&mut sbuf_opt, decoded.frames(), spec);
-                            sbuf.copy_interleaved_ref(decoded);
+                            let spec = decoded.spec();
+                            let ch = spec.channels().count();
+                            let rate = spec.rate().max(src_rate);
+                            decoded.copy_to_vec_interleaved(&mut sample_buf);
                             push_interleaved_to_target(
-                                sbuf.samples(),
+                                &sample_buf,
                                 ch,
                                 rate,
                                 out_rate,
@@ -186,6 +175,7 @@ pub(super) fn run_next_track_decoder(
                             );
                         }
                     }
+                    Ok(None) => break,
                     Err(SymphoniaError::IoError(ref e))
                         if e.kind() == std::io::ErrorKind::UnexpectedEof =>
                     {
@@ -201,16 +191,12 @@ pub(super) fn run_next_track_decoder(
                 set_eof(&mut resampler, &mut stereo_scratch);
             }
         }
-        ActiveDecodeSource::LiveIcy { .. } => return,
+        ActiveDecodeSource::LiveIcy { .. } => (),
         ActiveDecodeSource::Segmented(stream) => {
             let mut resampler = StereoResampler::new();
-            let mut sbuf_opt: Option<SampleBuffer<f32>> = None;
+            let mut sample_buf: Vec<f32> = Vec::new();
             let mut stereo_scratch = Vec::new();
-            let mut persistent_decoder: Option<(
-                symphonia::core::codecs::CodecType,
-                u32,
-                Box<dyn symphonia::core::codecs::Decoder>,
-            )> = None;
+            let mut persistent_decoder: Option<(AudioCodecId, u32, Box<dyn AudioDecoder>)> = None;
             let mut use_fallback = false;
             let mut seg_idx = 0usize;
             let mut track_pos_us = 0u64;
@@ -254,31 +240,34 @@ pub(super) fn run_next_track_decoder(
                 combined.extend_from_slice(&seg_bytes);
                 let cursor = Cursor::new(combined);
                 let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
-                let Ok(mut probed) = symphonia::default::get_probe().format(
+                let Ok(mut format) = symphonia::default::get_probe().probe(
                     &Hint::new(),
                     mss,
-                    &FormatOptions::default(),
-                    &MetadataOptions::default(),
+                    FormatOptions::default(),
+                    MetadataOptions::default(),
                 ) else {
                     continue;
                 };
-                let Some(track) = probed.format.default_track() else {
+                let Some(track) = format.default_track(TrackType::Audio) else {
                     continue;
                 };
                 let track_id = track.id;
-                let mut params = track.codec_params.clone();
-                if params.codec == CODEC_TYPE_ALAC {
-                    if let Some(cfg) = crate::alac::extract_alac_config_from_init(&active_init) {
-                        params.sample_rate = Some(cfg.sample_rate);
-                    }
+                let Some(mut params) = track.codec_params.as_ref().and_then(|p| p.audio()).cloned()
+                else {
+                    continue;
+                };
+                if params.codec == CODEC_ID_ALAC
+                    && let Some(cfg) = crate::alac::extract_alac_config_from_init(&active_init)
+                {
+                    params.sample_rate = Some(cfg.sample_rate);
                 }
                 if is_promoted() {
                     let detected = codec_to_audio_format(params.codec);
-                    if let Ok(mut f) = shared.current_format.lock() {
-                        if *f != detected {
-                            *f = detected;
-                            let _ = shared.events.send(PlaybackEvent::FormatDetected(*f));
-                        }
+                    if let Ok(mut f) = shared.current_format.lock()
+                        && *f != detected
+                    {
+                        *f = detected;
+                        let _ = shared.events.send(PlaybackEvent::FormatDetected(*f));
                     }
                 }
                 let src_rate = params.sample_rate.unwrap_or(44_100).max(1);
@@ -293,35 +282,34 @@ pub(super) fn run_next_track_decoder(
                     .as_ref()
                     .is_some_and(|(c, sr, _)| *c == params.codec && *sr == src_rate);
                 if !reuse_ok {
-                    let Ok(mut new_dec) =
-                        symphonia::default::get_codecs().make(&params, &DecoderOptions::default())
+                    let Ok(mut new_dec) = symphonia::default::get_codecs()
+                        .make_audio_decoder(&params, &audio_decoder_options())
                     else {
                         continue;
                     };
-                    if use_fallback && cur_seg_idx > 0 && params.codec == CODEC_TYPE_AAC {
-                        if let Ok(prev_seg) =
+                    if use_fallback
+                        && cur_seg_idx > 0
+                        && params.codec == CODEC_ID_AAC
+                        && let Ok(prev_seg) =
                             rt_handle.block_on(stream.get_fallback_segment_by_idx(cur_seg_idx - 1))
-                        {
-                            prime_decoder_from_prev_segment(&mut new_dec, &active_init, &prev_seg);
-                        }
+                    {
+                        prime_decoder_from_prev_segment(&mut new_dec, &active_init, &prev_seg);
                     }
                     persistent_decoder = Some((params.codec, src_rate, new_dec));
                 }
                 let decoder = &mut persistent_decoder.as_mut().unwrap().2;
                 while still_valid() {
-                    match probed.format.next_packet() {
-                        Ok(pkt) => {
-                            if pkt.track_id() != track_id {
+                    match format.next_packet() {
+                        Ok(Some(pkt)) => {
+                            if pkt.track_id != track_id {
                                 continue;
                             }
                             if let Ok(decoded) = decoder.decode(&pkt) {
-                                let spec = *decoded.spec();
-                                let ch = spec.channels.count();
-                                let rate = spec.rate.max(src_rate);
-                                let sbuf =
-                                    ensure_sample_buffer(&mut sbuf_opt, decoded.frames(), spec);
-                                sbuf.copy_interleaved_ref(decoded);
-                                let raw = sbuf.samples();
+                                let spec = decoded.spec();
+                                let ch = spec.channels().count();
+                                let rate = spec.rate().max(src_rate);
+                                decoded.copy_to_vec_interleaved(&mut sample_buf);
+                                let raw = &sample_buf;
                                 let target_rate = if shared.sing.is_enabled() {
                                     DEMUCS_SAMPLE_RATE
                                 } else {
@@ -364,6 +352,7 @@ pub(super) fn run_next_track_decoder(
                                 );
                             }
                         }
+                        Ok(None) => break,
                         Err(SymphoniaError::IoError(ref e))
                             if e.kind() == std::io::ErrorKind::UnexpectedEof =>
                         {
@@ -393,25 +382,24 @@ impl AsRef<[u8]> for ArcBytes {
 }
 
 fn push_decoded_packet(
-    decoded: symphonia::core::audio::AudioBufferRef<'_>,
+    decoded: GenericAudioBufferRef<'_>,
     out_rate: u32,
     resampler: &mut StereoResampler,
     skip_src_frames: &mut u64,
-    sbuf_opt: &mut Option<SampleBuffer<f32>>,
+    sample_buf: &mut Vec<f32>,
     stereo_scratch: &mut Vec<f32>,
     shared: &SharedAudio,
 ) -> bool {
-    let spec = *decoded.spec();
-    let ch = spec.channels.count().max(1);
-    let rate = spec.rate.max(1);
+    let spec = decoded.spec();
+    let ch = spec.channels().count().max(1);
+    let rate = spec.rate().max(1);
     let total_frames = decoded.frames();
     if total_frames == 0 {
         return false;
     }
-    let sbuf = ensure_sample_buffer(sbuf_opt, total_frames, spec);
-    sbuf.copy_interleaved_ref(decoded);
+    decoded.copy_to_vec_interleaved(sample_buf);
     push_interleaved_f32(
-        sbuf.samples(),
+        sample_buf,
         ch,
         rate,
         out_rate,
@@ -489,7 +477,7 @@ fn flush_decoder_resampler(
 /// Primes a newly created AAC decoder with the preceding segment's packets so
 /// its MDCT overlap-add state is warm at the start of the target segment.
 fn prime_decoder_from_prev_segment(
-    decoder: &mut Box<dyn symphonia::core::codecs::Decoder>,
+    decoder: &mut Box<dyn AudioDecoder>,
     init_plain: &[u8],
     prev_seg: &[u8],
 ) {
@@ -498,19 +486,19 @@ fn prime_decoder_from_prev_segment(
     combined.extend_from_slice(prev_seg);
     let cursor = Cursor::new(combined);
     let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
-    let Ok(mut probed) = symphonia::default::get_probe().format(
+    let Ok(mut format) = symphonia::default::get_probe().probe(
         &Hint::new(),
         mss,
-        &FormatOptions::default(),
-        &MetadataOptions::default(),
+        FormatOptions::default(),
+        MetadataOptions::default(),
     ) else {
         return;
     };
-    let Some(track_id) = probed.format.default_track().map(|t| t.id) else {
+    let Some(track_id) = format.default_track(TrackType::Audio).map(|t| t.id) else {
         return;
     };
-    while let Ok(pkt) = probed.format.next_packet() {
-        if pkt.track_id() == track_id {
+    while let Ok(Some(pkt)) = format.next_packet() {
+        if pkt.track_id == track_id {
             let _ = decoder.decode(&pkt);
         }
     }
@@ -535,22 +523,20 @@ pub(super) fn run_passthrough_hls_decoder(
     let mut verified = false;
 
     loop {
-        if !shared.is_primary_gen_active(gen_id)
-            || shared.shutdown.load(Ordering::Relaxed)
-        {
+        if !shared.is_primary_gen_active(gen_id) || shared.shutdown.load(Ordering::Relaxed) {
             return true;
         }
-        if let Ok(mut seek_opt) = shared.seek_request_ms.lock() {
-            if let Some(target_ms) = seek_opt.take() {
-                local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
-                let (idx, intra) = stream.segment_index_for_ms(target_ms);
-                seg_idx = idx;
-                intra_seek_ms = intra;
-                pending_cue_ms = Some(target_ms);
-                shared.clear_samples();
-                shared.decode_eof.store(false, Ordering::Relaxed);
-                shared.reset_clock(target_ms);
-            }
+        if let Ok(mut seek_opt) = shared.seek_request_ms.lock()
+            && let Some(target_ms) = seek_opt.take()
+        {
+            local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
+            let (idx, intra) = stream.segment_index_for_ms(target_ms);
+            seg_idx = idx;
+            intra_seek_ms = intra;
+            pending_cue_ms = Some(target_ms);
+            shared.clear_samples();
+            shared.decode_eof.store(false, Ordering::Relaxed);
+            shared.reset_clock(target_ms);
         }
         if seg_idx >= stream.segment_count() {
             break;
@@ -666,32 +652,30 @@ pub(super) fn run_streaming_hls_decoder(
     let mut live_empty_polls = 0u32;
     let mut last_timed_meta: Option<crate::traits::TimedMetadata> = None;
     let mut eac3_dec = Eac3Decoder::new();
-    let mut sbuf_opt: Option<SampleBuffer<f32>> = None;
+    let mut sample_buf: Vec<f32> = Vec::new();
     let mut stereo_scratch = Vec::new();
-    let mut persistent_decoder: Option<(symphonia::core::codecs::CodecType, u32, Box<dyn symphonia::core::codecs::Decoder>)> = None;
+    let mut persistent_decoder: Option<(AudioCodecId, u32, Box<dyn AudioDecoder>)> = None;
 
     loop {
-        if !shared.is_primary_gen_active(gen_id)
-            || shared.shutdown.load(Ordering::Relaxed)
-        {
+        if !shared.is_primary_gen_active(gen_id) || shared.shutdown.load(Ordering::Relaxed) {
             return;
         }
 
-        if let Ok(mut seek_opt) = shared.seek_request_ms.lock() {
-            if let Some(target_ms) = seek_opt.take() {
-                local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
-                let (next_fb, next_idx, next_intra) = stream.segment_index_for_cursor(target_ms);
-                use_fallback = next_fb;
-                seg_idx = next_idx;
-                intra_seek_ms = next_intra;
-                track_pos_us = target_ms.saturating_mul(1000);
-                pending_cue_ms = Some(target_ms);
-                shared.clear_samples();
-                shared.decode_eof.store(false, Ordering::Relaxed);
-                shared.reset_clock(target_ms);
-                resampler.reset();
-                persistent_decoder = None;
-            }
+        if let Ok(mut seek_opt) = shared.seek_request_ms.lock()
+            && let Some(target_ms) = seek_opt.take()
+        {
+            local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
+            let (next_fb, next_idx, next_intra) = stream.segment_index_for_cursor(target_ms);
+            use_fallback = next_fb;
+            seg_idx = next_idx;
+            intra_seek_ms = next_intra;
+            track_pos_us = target_ms.saturating_mul(1000);
+            pending_cue_ms = Some(target_ms);
+            shared.clear_samples();
+            shared.decode_eof.store(false, Ordering::Relaxed);
+            shared.reset_clock(target_ms);
+            resampler.reset();
+            persistent_decoder = None;
         }
 
         let seg_count = stream.active_segment_count(use_fallback);
@@ -761,15 +745,14 @@ pub(super) fn run_streaming_hls_decoder(
             continue;
         }
 
-        if stream.is_live.load(Ordering::Relaxed) {
-            if let Some(meta) = crate::hls::extract_live_timed_metadata(&seg_bytes) {
-                if last_timed_meta.as_ref() != Some(&meta) {
-                    last_timed_meta = Some(meta.clone());
-                    let _ = shared
-                        .events
-                        .send(PlaybackEvent::TimedMetadataChanged(meta));
-                }
-            }
+        if stream.is_live.load(Ordering::Relaxed)
+            && let Some(meta) = crate::hls::extract_live_timed_metadata(&seg_bytes)
+            && last_timed_meta.as_ref() != Some(&meta)
+        {
+            last_timed_meta = Some(meta.clone());
+            let _ = shared
+                .events
+                .send(PlaybackEvent::TimedMetadataChanged(meta));
         }
 
         let mut combined_vec = Vec::with_capacity(active_init.len() + seg_bytes.len());
@@ -780,35 +763,39 @@ pub(super) fn run_streaming_hls_decoder(
         let cursor = Cursor::new(ArcBytes(Arc::clone(&combined)));
         let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
         let symphonia_ready = symphonia::default::get_probe()
-            .format(
+            .probe(
                 &Hint::new(),
                 mss,
-                &FormatOptions::default(),
-                &MetadataOptions::default(),
+                FormatOptions::default(),
+                MetadataOptions::default(),
             )
             .ok()
-            .and_then(|probed| {
-                let track = probed.format.default_track()?;
+            .and_then(|format| {
+                let track = format.default_track(TrackType::Audio)?;
                 let track_id = track.id;
-                let mut params = track.codec_params.clone();
+                let mut params = track
+                    .codec_params
+                    .as_ref()
+                    .and_then(|p| p.audio())
+                    .cloned()?;
                 // Symphonia can demux ec-3/ac-3 sample entries but has no decoder for them;
                 // route those through the AudioToolbox/E-AC-3 sample path instead of skipping.
-                if params.codec == symphonia::core::codecs::CODEC_TYPE_NULL
+                if params.codec == CODEC_ID_NULL_AUDIO
                     || symphonia::default::get_codecs()
-                        .make(&params, &DecoderOptions::default())
+                        .make_audio_decoder(&params, &audio_decoder_options())
                         .is_err()
                 {
                     return None;
                 }
-                if params.codec == CODEC_TYPE_ALAC {
-                    if let Some(cfg) = crate::alac::extract_alac_config_from_init(&active_init) {
-                        params.sample_rate = Some(cfg.sample_rate);
-                    }
+                if params.codec == CODEC_ID_ALAC
+                    && let Some(cfg) = crate::alac::extract_alac_config_from_init(&active_init)
+                {
+                    params.sample_rate = Some(cfg.sample_rate);
                 }
-                Some((probed, track_id, params))
+                Some((format, track_id, params))
             });
 
-        let Some((mut probed, track_id, params)) = symphonia_ready else {
+        let Some((mut format, track_id, params)) = symphonia_ready else {
             if let Ok(samples) = extract_fmp4_audio_samples(&combined) {
                 let mut sought_away = false;
                 let mut skip_src_frames = 0u64;
@@ -818,21 +805,21 @@ pub(super) fn run_streaming_hls_decoder(
                         return;
                     }
                     if shared.seek_seq.load(Ordering::SeqCst) != local_seek_seq {
-                        if let Ok(mut seek_opt) = shared.seek_request_ms.lock() {
-                            if let Some(target_ms) = seek_opt.take() {
-                                local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
-                                let (next_fb, next_idx, next_intra) =
-                                    stream.segment_index_for_cursor(target_ms);
-                                use_fallback = next_fb;
-                                seg_idx = next_idx;
-                                intra_seek_ms = next_intra;
-                                pending_cue_ms = Some(target_ms);
-                                shared.clear_samples();
-                                shared.decode_eof.store(false, Ordering::Relaxed);
-                                shared.reset_clock(target_ms);
-                                resampler.reset();
-                                eac3_dec.reset();
-                            }
+                        if let Ok(mut seek_opt) = shared.seek_request_ms.lock()
+                            && let Some(target_ms) = seek_opt.take()
+                        {
+                            local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
+                            let (next_fb, next_idx, next_intra) =
+                                stream.segment_index_for_cursor(target_ms);
+                            use_fallback = next_fb;
+                            seg_idx = next_idx;
+                            intra_seek_ms = next_intra;
+                            pending_cue_ms = Some(target_ms);
+                            shared.clear_samples();
+                            shared.decode_eof.store(false, Ordering::Relaxed);
+                            shared.reset_clock(target_ms);
+                            resampler.reset();
+                            eac3_dec.reset();
                         }
                         sought_away = true;
                         break;
@@ -853,11 +840,11 @@ pub(super) fn run_streaming_hls_decoder(
                                     / 1000;
                                 intra_seek_ms = 0;
                             }
-                            if let Ok(mut f) = shared.current_format.lock() {
-                                if *f != AudioFormat::Ec3 {
-                                    *f = AudioFormat::Ec3;
-                                    let _ = shared.events.send(PlaybackEvent::FormatDetected(*f));
-                                }
+                            if let Ok(mut f) = shared.current_format.lock()
+                                && *f != AudioFormat::Ec3
+                            {
+                                *f = AudioFormat::Ec3;
+                                let _ = shared.events.send(PlaybackEvent::FormatDetected(*f));
                             }
                         }
                         if push_interleaved_f32(
@@ -895,11 +882,11 @@ pub(super) fn run_streaming_hls_decoder(
         };
 
         let detected = codec_to_audio_format(params.codec);
-        if let Ok(mut f) = shared.current_format.lock() {
-            if *f != detected {
-                *f = detected;
-                let _ = shared.events.send(PlaybackEvent::FormatDetected(*f));
-            }
+        if let Ok(mut f) = shared.current_format.lock()
+            && *f != detected
+        {
+            *f = detected;
+            let _ = shared.events.send(PlaybackEvent::FormatDetected(*f));
         }
 
         let src_rate = params.sample_rate.unwrap_or(44_100).max(1);
@@ -907,19 +894,20 @@ pub(super) fn run_streaming_hls_decoder(
             .as_ref()
             .is_some_and(|(c, sr, _)| *c == params.codec && *sr == src_rate);
         if !reuse_ok {
-            let Ok(mut new_dec) =
-                symphonia::default::get_codecs().make(&params, &DecoderOptions::default())
+            let Ok(mut new_dec) = symphonia::default::get_codecs()
+                .make_audio_decoder(&params, &audio_decoder_options())
             else {
                 seg_idx += 1;
                 intra_seek_ms = 0;
                 continue;
             };
-            if use_fallback && seg_idx > 0 && params.codec == CODEC_TYPE_AAC {
-                if let Ok(prev_seg) =
+            if use_fallback
+                && seg_idx > 0
+                && params.codec == CODEC_ID_AAC
+                && let Ok(prev_seg) =
                     rt_handle.block_on(stream.get_fallback_segment_by_idx(seg_idx - 1))
-                {
-                    prime_decoder_from_prev_segment(&mut new_dec, &active_init, &prev_seg);
-                }
+            {
+                prime_decoder_from_prev_segment(&mut new_dec, &active_init, &prev_seg);
             }
             persistent_decoder = Some((params.codec, src_rate, new_dec));
         }
@@ -943,22 +931,22 @@ pub(super) fn run_streaming_hls_decoder(
             }
 
             if shared.seek_seq.load(Ordering::SeqCst) != local_seek_seq {
-                if let Ok(mut seek_opt) = shared.seek_request_ms.lock() {
-                    if let Some(target_ms) = seek_opt.take() {
-                        local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
-                        let (next_fb, next_idx, next_intra) =
-                            stream.segment_index_for_cursor(target_ms);
-                        use_fallback = next_fb;
-                        seg_idx = next_idx;
-                        intra_seek_ms = next_intra;
-                        track_pos_us = target_ms.saturating_mul(1000);
-                        pending_cue_ms = Some(target_ms);
-                        shared.clear_samples();
-                        shared.decode_eof.store(false, Ordering::Relaxed);
-                        shared.reset_clock(target_ms);
-                        resampler.reset();
-                        decoder.reset();
-                    }
+                if let Ok(mut seek_opt) = shared.seek_request_ms.lock()
+                    && let Some(target_ms) = seek_opt.take()
+                {
+                    local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
+                    let (next_fb, next_idx, next_intra) =
+                        stream.segment_index_for_cursor(target_ms);
+                    use_fallback = next_fb;
+                    seg_idx = next_idx;
+                    intra_seek_ms = next_intra;
+                    track_pos_us = target_ms.saturating_mul(1000);
+                    pending_cue_ms = Some(target_ms);
+                    shared.clear_samples();
+                    shared.decode_eof.store(false, Ordering::Relaxed);
+                    shared.reset_clock(target_ms);
+                    resampler.reset();
+                    decoder.reset();
                 }
                 sought_away = true;
                 break;
@@ -972,8 +960,9 @@ pub(super) fn run_streaming_hls_decoder(
                 break;
             }
 
-            let packet = match probed.format.next_packet() {
-                Ok(pkt) => pkt,
+            let packet = match format.next_packet() {
+                Ok(Some(pkt)) => pkt,
+                Ok(None) => break,
                 Err(SymphoniaError::IoError(err))
                     if err.kind() == std::io::ErrorKind::UnexpectedEof =>
                 {
@@ -985,7 +974,7 @@ pub(super) fn run_streaming_hls_decoder(
                 }
                 Err(_) => break,
             };
-            if packet.track_id() != track_id {
+            if packet.track_id != track_id {
                 continue;
             }
 
@@ -1001,7 +990,7 @@ pub(super) fn run_streaming_hls_decoder(
                         out_rate,
                         &mut resampler,
                         &mut skip_src_frames,
-                        &mut sbuf_opt,
+                        &mut sample_buf,
                         &mut stereo_scratch,
                         &shared,
                     ) {
@@ -1070,9 +1059,7 @@ fn run_eac3_progressive_decoder(
     let mut stereo_scratch = Vec::new();
 
     for raw_sample in samples {
-        if !shared.is_primary_gen_active(gen_id)
-            || shared.shutdown.load(Ordering::Relaxed)
-        {
+        if !shared.is_primary_gen_active(gen_id) || shared.shutdown.load(Ordering::Relaxed) {
             return true;
         }
         if !shared.wait_for_decoder_space(out_rate, gen_id, local_seek_seq) {
@@ -1091,11 +1078,11 @@ fn run_eac3_progressive_decoder(
                     skip_src_frames =
                         (start_ms.saturating_mul(u64::from(decoded.sample_rate.max(1)))) / 1000;
                 }
-                if let Ok(mut f) = shared.current_format.lock() {
-                    if *f == AudioFormat::Unknown {
-                        *f = AudioFormat::Ec3;
-                        let _ = shared.events.send(PlaybackEvent::FormatDetected(*f));
-                    }
+                if let Ok(mut f) = shared.current_format.lock()
+                    && *f == AudioFormat::Unknown
+                {
+                    *f = AudioFormat::Ec3;
+                    let _ = shared.events.send(PlaybackEvent::FormatDetected(*f));
                 }
             }
             push_interleaved_f32(
@@ -1127,11 +1114,11 @@ pub(super) fn run_symphonia_decoder(
 ) {
     let cursor = Cursor::new(ArcBytes(Arc::clone(&bytes)));
     let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
-    let Ok(mut probed) = symphonia::default::get_probe().format(
+    let Ok(mut format) = symphonia::default::get_probe().probe(
         &Hint::new(),
         mss,
-        &FormatOptions::default(),
-        &MetadataOptions::default(),
+        FormatOptions::default(),
+        MetadataOptions::default(),
     ) else {
         if run_eac3_progressive_decoder(&shared, &bytes, gen_id, out_rate, start_ms) {
             return;
@@ -1143,16 +1130,21 @@ pub(super) fn run_symphonia_decoder(
         return;
     };
 
-    let Some(track) = probed.format.default_track() else {
+    let Some(track) = format.default_track(TrackType::Audio) else {
         shared.set_state(BackendState::Error);
         return;
     };
     let track_id = track.id;
-    let mut params = track.codec_params.clone();
-    if params.codec == CODEC_TYPE_ALAC {
-        if let Some(cfg) = crate::alac::extract_alac_config_from_init(&bytes) {
-            params.sample_rate = Some(cfg.sample_rate);
-        }
+    let Some(mut params) = track.codec_params.as_ref().and_then(|p| p.audio()).cloned() else {
+        shared.set_state(BackendState::Error);
+        return;
+    };
+    let num_frames = track.num_frames;
+    let time_base = track.time_base;
+    if params.codec == CODEC_ID_ALAC
+        && let Some(cfg) = crate::alac::extract_alac_config_from_init(&bytes)
+    {
+        params.sample_rate = Some(cfg.sample_rate);
     }
     let src_rate = params.sample_rate.unwrap_or(44_100).max(1);
     let detected = codec_to_audio_format(params.codec);
@@ -1163,7 +1155,7 @@ pub(super) fn run_symphonia_decoder(
         let _ = shared.events.send(PlaybackEvent::FormatDetected(*f));
     }
 
-    if let Some(n_frames) = params.n_frames {
+    if let Some(n_frames) = num_frames {
         let dur_ms = (n_frames * 1000) / u64::from(src_rate);
         if dur_ms > 0 {
             shared.duration_ms.store(dur_ms, Ordering::Relaxed);
@@ -1171,10 +1163,9 @@ pub(super) fn run_symphonia_decoder(
     }
 
     let ts_delta_to_frames = |delta_ts: u64| -> u64 {
-        if let Some(tb) = params.time_base {
-            let t = tb.calc_time(delta_ts);
-            let secs = (t.seconds as f64) + t.frac;
-            (secs * f64::from(src_rate)).round().max(0.0) as u64
+        if let Some(tb) = time_base {
+            let t = tb.calc_time_saturating(Timestamp::new(delta_ts as i64));
+            (t.as_secs_f64() * f64::from(src_rate)).round().max(0.0) as u64
         } else {
             delta_ts
         }
@@ -1182,24 +1173,27 @@ pub(super) fn run_symphonia_decoder(
 
     let mut prog_skip_frames: u64 = 0;
     let mut pending_cue_ms: Option<u64> = if start_ms > 0 { Some(start_ms) } else { None };
-    if start_ms > 0 {
-        let secs = start_ms / 1000;
-        let frac = ((start_ms % 1000) as f64) / 1000.0;
-        if let Ok(seeked) = probed.format.seek(
+    if start_ms > 0
+        && let Ok(seeked) = format.seek(
             SeekMode::Accurate,
             SeekTo::Time {
-                time: Time::new(secs, frac),
+                time: Time::from_millis_u64(start_ms),
                 track_id: Some(track_id),
             },
-        ) {
-            if seeked.required_ts > seeked.actual_ts {
-                prog_skip_frames = ts_delta_to_frames(seeked.required_ts - seeked.actual_ts);
-            }
-        }
+        )
+        && seeked.required_ts > seeked.actual_ts
+    {
+        prog_skip_frames = ts_delta_to_frames(
+            seeked
+                .required_ts
+                .saturating_delta(seeked.actual_ts)
+                .get()
+                .max(0) as u64,
+        );
     }
 
     let Ok(mut decoder) =
-        symphonia::default::get_codecs().make(&params, &DecoderOptions::default())
+        symphonia::default::get_codecs().make_audio_decoder(&params, &audio_decoder_options())
     else {
         if run_eac3_progressive_decoder(&shared, &bytes, gen_id, out_rate, start_ms) {
             return;
@@ -1211,44 +1205,44 @@ pub(super) fn run_symphonia_decoder(
     let mut local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
     let mut resampler = StereoResampler::new();
     let mut decode_errors = 0u64;
-    let mut sbuf_opt: Option<SampleBuffer<f32>> = None;
+    let mut sample_buf: Vec<f32> = Vec::new();
     let mut stereo_scratch = Vec::new();
 
     loop {
-        if !shared.is_primary_gen_active(gen_id)
-            || shared.shutdown.load(Ordering::Relaxed)
-        {
+        if !shared.is_primary_gen_active(gen_id) || shared.shutdown.load(Ordering::Relaxed) {
             return;
         }
 
-        if shared.seek_seq.load(Ordering::SeqCst) != local_seek_seq {
-            if let Ok(mut seek_opt) = shared.seek_request_ms.lock() {
-                if let Some(target_ms) = seek_opt.take() {
-                    local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
-                    let secs = target_ms / 1000;
-                    let frac = ((target_ms % 1000) as f64) / 1000.0;
-                    prog_skip_frames = 0;
-                    if let Ok(seeked) = probed.format.seek(
-                        SeekMode::Accurate,
-                        SeekTo::Time {
-                            time: Time::new(secs, frac),
-                            track_id: Some(track_id),
-                        },
-                    ) {
-                        decoder.reset();
-                        shared.clear_samples();
-                        shared.decode_eof.store(false, Ordering::Relaxed);
-                        if seeked.required_ts > seeked.actual_ts {
-                            prog_skip_frames =
-                                ts_delta_to_frames(seeked.required_ts - seeked.actual_ts);
-                        }
-                        pending_cue_ms = Some(target_ms);
-                        shared.reset_clock(target_ms);
-                        resampler.reset();
-                    } else {
-                        shared.seeking.store(false, Ordering::SeqCst);
-                    }
+        if shared.seek_seq.load(Ordering::SeqCst) != local_seek_seq
+            && let Ok(mut seek_opt) = shared.seek_request_ms.lock()
+            && let Some(target_ms) = seek_opt.take()
+        {
+            local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
+            prog_skip_frames = 0;
+            if let Ok(seeked) = format.seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time: Time::from_millis_u64(target_ms),
+                    track_id: Some(track_id),
+                },
+            ) {
+                decoder.reset();
+                shared.clear_samples();
+                shared.decode_eof.store(false, Ordering::Relaxed);
+                if seeked.required_ts > seeked.actual_ts {
+                    prog_skip_frames = ts_delta_to_frames(
+                        seeked
+                            .required_ts
+                            .saturating_delta(seeked.actual_ts)
+                            .get()
+                            .max(0) as u64,
+                    );
                 }
+                pending_cue_ms = Some(target_ms);
+                shared.reset_clock(target_ms);
+                resampler.reset();
+            } else {
+                shared.seeking.store(false, Ordering::SeqCst);
             }
         }
 
@@ -1259,8 +1253,13 @@ pub(super) fn run_symphonia_decoder(
             continue;
         }
 
-        let packet = match probed.format.next_packet() {
-            Ok(pkt) => pkt,
+        let packet = match format.next_packet() {
+            Ok(Some(pkt)) => pkt,
+            Ok(None) => {
+                flush_decoder_resampler(&mut resampler, &mut stereo_scratch, &shared);
+                shared.signal_decode_eof();
+                return;
+            }
             Err(SymphoniaError::IoError(err))
                 if err.kind() == std::io::ErrorKind::UnexpectedEof =>
             {
@@ -1278,7 +1277,7 @@ pub(super) fn run_symphonia_decoder(
                 return;
             }
         };
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
 
@@ -1292,7 +1291,7 @@ pub(super) fn run_symphonia_decoder(
                     out_rate,
                     &mut resampler,
                     &mut prog_skip_frames,
-                    &mut sbuf_opt,
+                    &mut sample_buf,
                     &mut stereo_scratch,
                     &shared,
                 ) {
@@ -1311,7 +1310,7 @@ pub(super) fn run_symphonia_decoder(
                 if decode_errors <= 5 {
                     eprintln!(
                         "[amuseic-audio] packet decode error #{decode_errors} (len={}): {err}",
-                        packet.buf().len()
+                        packet.data.len()
                     );
                 }
             }
@@ -1358,10 +1357,10 @@ fn run_adts_live_decoder(
     out_rate: u32,
 ) {
     let mut buf: Vec<u8> = Vec::with_capacity(16_384);
-    let mut decoder_opt: Option<Box<dyn symphonia::core::codecs::Decoder>> = None;
+    let mut decoder_opt: Option<Box<dyn AudioDecoder>> = None;
     let mut resampler = StereoResampler::new();
     let mut skip_frames = 0u64;
-    let mut sbuf_opt: Option<SampleBuffer<f32>> = None;
+    let mut sample_buf: Vec<f32> = Vec::new();
     let mut stereo_scratch = Vec::new();
     let mut pts: u64 = 0;
     let max_buf_frames = (out_rate as usize) * 8;
@@ -1422,18 +1421,27 @@ fn run_adts_live_decoder(
         if decoder_opt.is_none() {
             let sr = ADTS_SAMPLE_RATES[sf_idx as usize];
             let aot = profile_idx + 1;
-            let asc = [(aot << 3) | (sf_idx >> 1), ((sf_idx & 1) << 7) | (ch_cfg << 3)];
-            let mut params = symphonia::core::codecs::CodecParameters::new();
+            let asc = [
+                (aot << 3) | (sf_idx >> 1),
+                ((sf_idx & 1) << 7) | (ch_cfg << 3),
+            ];
+            let mut params = AudioCodecParameters::new();
             params
-                .for_codec(CODEC_TYPE_AAC)
+                .for_codec(CODEC_ID_AAC)
                 .with_sample_rate(sr)
                 .with_extra_data(asc.to_vec().into_boxed_slice());
-            match symphonia::default::get_codecs().make(&params, &DecoderOptions::default()) {
+            match symphonia::default::get_codecs()
+                .make_audio_decoder(&params, &audio_decoder_options())
+            {
                 Ok(dec) => {
-                    eprintln!("[amuseic-radio] ADTS AAC decoder started: sr={sr} ch_cfg={ch_cfg} aot={aot}");
+                    eprintln!(
+                        "[amuseic-radio] ADTS AAC decoder started: sr={sr} ch_cfg={ch_cfg} aot={aot}"
+                    );
                     if let Ok(mut f) = shared.current_format.lock() {
                         *f = AudioFormat::Aac;
-                        let _ = shared.events.send(PlaybackEvent::FormatDetected(AudioFormat::Aac));
+                        let _ = shared
+                            .events
+                            .send(PlaybackEvent::FormatDetected(AudioFormat::Aac));
                     }
                     decoder_opt = Some(dec);
                 }
@@ -1446,10 +1454,10 @@ fn run_adts_live_decoder(
         }
 
         if let Some(ref mut decoder) = decoder_opt {
-            let pkt = symphonia::core::formats::Packet::new_from_slice(
+            let pkt = Packet::new(
                 0,
-                pts,
-                1024,
+                Timestamp::new(pts as i64),
+                symphonia::core::units::Duration::new(1024),
                 &buf[hdr_len..frame_len],
             );
             pts = pts.saturating_add(1024);
@@ -1459,7 +1467,7 @@ fn run_adts_live_decoder(
                     out_rate,
                     &mut resampler,
                     &mut skip_frames,
-                    &mut sbuf_opt,
+                    &mut sample_buf,
                     &mut stereo_scratch,
                     &shared,
                 );
@@ -1506,8 +1514,7 @@ pub(super) fn run_live_icy_decoder(
         while shared_net.generation.load(Ordering::SeqCst) == gen_id
             && !shared_net.shutdown.load(Ordering::Relaxed)
         {
-            let chunk_res =
-                tokio::time::timeout(Duration::from_secs(15), resp.chunk()).await;
+            let chunk_res = tokio::time::timeout(Duration::from_secs(15), resp.chunk()).await;
             match chunk_res {
                 Ok(Ok(Some(chunk))) => {
                     if chunk.is_empty() {
@@ -1566,7 +1573,10 @@ pub(super) fn run_live_icy_decoder(
         let base_ct = ct_low.split(';').next().unwrap_or(&ct_low).trim();
         hint.mime_type(base_ct);
     }
-    if ct_low.contains("mpeg") || ct_low.contains("mp3") || url.to_ascii_lowercase().contains(".mp3") {
+    if ct_low.contains("mpeg")
+        || ct_low.contains("mp3")
+        || url.to_ascii_lowercase().contains(".mp3")
+    {
         hint.with_extension("mp3");
     } else if ct_low.contains("ogg") {
         hint.with_extension("ogg");
@@ -1574,13 +1584,15 @@ pub(super) fn run_live_icy_decoder(
         hint.with_extension("aac");
     }
 
-    let Ok(mut probed) = symphonia::default::get_probe().format(
+    let Ok(mut format) = symphonia::default::get_probe().probe(
         &hint,
         mss,
-        &FormatOptions::default(),
-        &MetadataOptions::default(),
+        FormatOptions::default(),
+        MetadataOptions::default(),
     ) else {
-        eprintln!("[amuseic-radio] symphonia failed to probe live stream ct={content_type} url={url}");
+        eprintln!(
+            "[amuseic-radio] symphonia failed to probe live stream ct={content_type} url={url}"
+        );
         shared.set_state(BackendState::Error);
         let _ = shared.events.send(PlaybackEvent::Error(format!(
             "Unable to decode live radio stream ({content_type})"
@@ -1588,12 +1600,15 @@ pub(super) fn run_live_icy_decoder(
         return;
     };
 
-    let Some(track) = probed.format.default_track() else {
+    let Some(track) = format.default_track(TrackType::Audio) else {
         shared.set_state(BackendState::Error);
         return;
     };
     let track_id = track.id;
-    let params = track.codec_params.clone();
+    let Some(params) = track.codec_params.as_ref().and_then(|p| p.audio()).cloned() else {
+        shared.set_state(BackendState::Error);
+        return;
+    };
     eprintln!(
         "[amuseic-radio] probed live stream: codec={:?} rate={:?} ch={:?}",
         params.codec, params.sample_rate, params.channels
@@ -1605,7 +1620,7 @@ pub(super) fn run_live_icy_decoder(
     }
 
     let Ok(mut decoder) =
-        symphonia::default::get_codecs().make(&params, &DecoderOptions::default())
+        symphonia::default::get_codecs().make_audio_decoder(&params, &audio_decoder_options())
     else {
         shared.set_state(BackendState::Error);
         return;
@@ -1613,7 +1628,7 @@ pub(super) fn run_live_icy_decoder(
 
     let mut resampler = StereoResampler::new();
     let mut skip_frames = 0u64;
-    let mut sbuf_opt: Option<SampleBuffer<f32>> = None;
+    let mut sample_buf: Vec<f32> = Vec::new();
     let mut stereo_scratch = Vec::new();
     let max_buf_frames = (out_rate as usize) * 8;
 
@@ -1622,9 +1637,9 @@ pub(super) fn run_live_icy_decoder(
             std::thread::sleep(Duration::from_millis(20));
             continue;
         }
-        match probed.format.next_packet() {
-            Ok(packet) => {
-                if packet.track_id() != track_id {
+        match format.next_packet() {
+            Ok(Some(packet)) => {
+                if packet.track_id != track_id {
                     continue;
                 }
                 if let Ok(decoded) = decoder.decode(&packet) {
@@ -1633,17 +1648,16 @@ pub(super) fn run_live_icy_decoder(
                         out_rate,
                         &mut resampler,
                         &mut skip_frames,
-                        &mut sbuf_opt,
+                        &mut sample_buf,
                         &mut stereo_scratch,
                         &shared,
                     );
                 }
             }
-            Err(symphonia::core::errors::Error::ResetRequired) => {
+            Err(SymphoniaError::ResetRequired) => {
                 decoder.reset();
             }
-            Err(_) => break,
+            Ok(None) | Err(_) => break,
         }
     }
 }
-

@@ -119,10 +119,10 @@ impl GapRuntimeState {
             }
         };
 
-        if let Some(p_idx) = new_primary_idx {
-            if lines.get(p_idx).is_some_and(|l| l.is_gap) {
-                need_open(p_idx, self);
-            }
+        if let Some(p_idx) = new_primary_idx
+            && lines.get(p_idx).is_some_and(|l| l.is_gap)
+        {
+            need_open(p_idx, self);
         }
         for &idx in active_indices {
             if Some(idx) != new_primary_idx && lines.get(idx).is_some_and(|l| l.is_gap) {
@@ -351,10 +351,10 @@ pub fn plan_gap_changes(
         }
     };
 
-    if let Some(p_idx) = new_primary_idx {
-        if lines.get(p_idx).is_some_and(|l| l.is_gap) {
-            check_open(p_idx);
-        }
+    if let Some(p_idx) = new_primary_idx
+        && lines.get(p_idx).is_some_and(|l| l.is_gap)
+    {
+        check_open(p_idx);
     }
     for &idx in active_indices {
         if Some(idx) != new_primary_idx && lines.get(idx).is_some_and(|l| l.is_gap) {
@@ -376,12 +376,11 @@ pub fn plan_gap_changes(
         if force || gap_state.gap_close_scheduled.contains(&g_idx) {
             schedule_close.push(g_idx);
         } else {
-            if !(gap_state.cached_gap_height > 0.0) {
-                if let Some(&h) = measured_gap_heights.get(g_idx) {
-                    if h > 0.0 {
-                        gap_state.cached_gap_height = h;
-                    }
-                }
+            if !(gap_state.cached_gap_height > 0.0)
+                && let Some(&h) = measured_gap_heights.get(g_idx)
+                && h > 0.0
+            {
+                gap_state.cached_gap_height = h;
             }
             to_close.push(g_idx);
         }
@@ -430,7 +429,11 @@ pub fn eval_gap_loop_scale(elapsed_ms: f64) -> f64 {
     let cycle = elapsed_ms / GAP_LOOP_HALF_PERIOD_MS;
     let iter = cycle.floor() as u64;
     let frac = cycle - cycle.floor();
-    let raw_t = if iter % 2 == 0 { frac } else { 1.0 - frac };
+    let raw_t = if iter.is_multiple_of(2) {
+        frac
+    } else {
+        1.0 - frac
+    };
     let eased = cubic_bezier_y(raw_t, 0.25, 0.1, 0.25, 1.0);
     1.1 - 0.2 * eased
 }

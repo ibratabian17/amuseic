@@ -105,10 +105,10 @@ pub fn get_spring_easing(
     let settle_tail_ms = (js_round(settle_tail_ms / 20.0) * 20.0).max(10.0);
     let key = format!("{peak_time_ms}:{zeta}:{settle_tail_ms}:{mass}");
 
-    if let Ok(guard) = spring_cache().lock() {
-        if let Some(cached) = guard.get(&key) {
-            return cached;
-        }
+    if let Ok(guard) = spring_cache().lock()
+        && let Some(cached) = guard.get(&key)
+    {
+        return cached;
     }
 
     let peak_time_s = peak_time_ms / 1000.0;

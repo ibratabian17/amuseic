@@ -6,10 +6,10 @@ use std::collections::{HashMap, VecDeque};
 
 const MAX_VIDEO_CACHE_BYTES: usize = 48 * 1024 * 1024;
 use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use std::sync::Mutex as StdMutex;
 use tokio::sync::{Notify, RwLock, Semaphore};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -181,18 +181,28 @@ async fn fetch_and_cache_segment(
 
         let mut req = state.fetcher.client.get(&seg.url);
         if should_send_apple_auth(&seg.url) {
-            if let Some(dev) = state.fetcher.bearer_token.as_deref().filter(|s| !s.is_empty()) {
+            if let Some(dev) = state
+                .fetcher
+                .bearer_token
+                .as_deref()
+                .filter(|s| !s.is_empty())
+            {
                 req = req.header("Authorization", format!("Bearer {dev}"));
             }
-            if let Some(ut) = state.fetcher.user_token.as_deref().filter(|s| !s.is_empty()) {
+            if let Some(ut) = state
+                .fetcher
+                .user_token
+                .as_deref()
+                .filter(|s| !s.is_empty())
+            {
                 req = req.header("Media-User-Token", ut);
             }
         }
-        if let Some((len, off)) = seg.byterange {
-            if len > 0 {
-                let end = off.saturating_add(len).saturating_sub(1);
-                req = req.header("Range", format!("bytes={off}-{end}"));
-            }
+        if let Some((len, off)) = seg.byterange
+            && len > 0
+        {
+            let end = off.saturating_add(len).saturating_sub(1);
+            req = req.header("Range", format!("bytes={off}-{end}"));
         }
 
         let fetched = async {
@@ -268,11 +278,19 @@ pub async fn start_local_hls_server(media: HlsServeMedia) -> std::io::Result<Loc
     let prefetch_cursor = Arc::new(AtomicUsize::new(0));
     if let Some(ref st) = lazy_state {
         let mut video_count = 0usize;
-        while st.fetcher.segments.contains_key(&format!("/video/seg_{video_count}.m4s")) {
+        while st
+            .fetcher
+            .segments
+            .contains_key(&format!("/video/seg_{video_count}.m4s"))
+        {
             video_count += 1;
         }
         let mut audio_count = 0usize;
-        while st.fetcher.segments.contains_key(&format!("/audio/seg_{audio_count}.m4s")) {
+        while st
+            .fetcher
+            .segments
+            .contains_key(&format!("/audio/seg_{audio_count}.m4s"))
+        {
             audio_count += 1;
         }
         let max_idx = video_count.max(audio_count);
@@ -400,11 +418,11 @@ pub async fn start_local_hls_server(media: HlsServeMedia) -> std::io::Result<Loc
 
                 let mut range_hdr: Option<&str> = None;
                 for line in lines {
-                    if let Some((k, v)) = line.split_once(':') {
-                        if k.trim().eq_ignore_ascii_case("range") {
-                            range_hdr = Some(v.trim());
-                            break;
-                        }
+                    if let Some((k, v)) = line.split_once(':')
+                        && k.trim().eq_ignore_ascii_case("range")
+                    {
+                        range_hdr = Some(v.trim());
+                        break;
                     }
                 }
 
@@ -415,23 +433,22 @@ pub async fn start_local_hls_server(media: HlsServeMedia) -> std::io::Result<Loc
                         if let Some(num_str) = path
                             .rsplit_once("seg_")
                             .and_then(|(_, rest)| rest.strip_suffix(".m4s"))
+                            && let Ok(req_idx) = num_str.parse::<usize>()
                         {
-                            if let Ok(req_idx) = num_str.parse::<usize>() {
-                                cursor_req.store(req_idx.saturating_add(1), Ordering::Relaxed);
-                            }
+                            cursor_req.store(req_idx.saturating_add(1), Ordering::Relaxed);
                         }
-                        if !stop_req.load(Ordering::SeqCst) {
-                            if let Some(seg) = st.fetcher.segments.get(path) {
-                                for next_p in &seg.next_paths {
-                                    let st_bg = Arc::clone(st);
-                                    let p_bg = next_p.clone();
-                                    let stop_bg = stop_req.clone();
-                                    tokio::spawn(async move {
-                                        if !stop_bg.load(Ordering::SeqCst) {
-                                            let _ = fetch_and_cache_segment(&st_bg, &p_bg).await;
-                                        }
-                                    });
-                                }
+                        if !stop_req.load(Ordering::SeqCst)
+                            && let Some(seg) = st.fetcher.segments.get(path)
+                        {
+                            for next_p in &seg.next_paths {
+                                let st_bg = Arc::clone(st);
+                                let p_bg = next_p.clone();
+                                let stop_bg = stop_req.clone();
+                                tokio::spawn(async move {
+                                    if !stop_bg.load(Ordering::SeqCst) {
+                                        let _ = fetch_and_cache_segment(&st_bg, &p_bg).await;
+                                    }
+                                });
                             }
                         }
                         fetch_and_cache_segment(st, path).await
@@ -450,18 +467,17 @@ pub async fn start_local_hls_server(media: HlsServeMedia) -> std::io::Result<Loc
                 let mut start = 0usize;
                 let mut end = total.saturating_sub(1);
                 let mut is_partial = false;
-                if let Some(r) = range_hdr.and_then(|s| s.strip_prefix("bytes=")) {
-                    if let Some((a, b)) = r.split_once('-') {
-                        if let Ok(sa) = a.trim().parse::<usize>() {
-                            start = sa.min(total);
-                            end = b
-                                .trim()
-                                .parse::<usize>()
-                                .map(|eb| eb.min(total.saturating_sub(1)))
-                                .unwrap_or_else(|_| total.saturating_sub(1));
-                            is_partial = start <= end && total > 0;
-                        }
-                    }
+                if let Some(r) = range_hdr.and_then(|s| s.strip_prefix("bytes="))
+                    && let Some((a, b)) = r.split_once('-')
+                    && let Ok(sa) = a.trim().parse::<usize>()
+                {
+                    start = sa.min(total);
+                    end = b
+                        .trim()
+                        .parse::<usize>()
+                        .map(|eb| eb.min(total.saturating_sub(1)))
+                        .unwrap_or_else(|_| total.saturating_sub(1));
+                    is_partial = start <= end && total > 0;
                 }
 
                 let slice = if total == 0 || start >= total || start > end {

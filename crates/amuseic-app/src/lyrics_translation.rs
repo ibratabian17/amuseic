@@ -53,10 +53,10 @@ pub fn clear_translation_caches() {
 }
 
 fn get_cached_translation(key: &str, ttl_secs: Option<u64>) -> Option<ParsedLyrics> {
-    if let Ok(map) = SESSION_TRANS_CACHE.lock() {
-        if let Some(p) = map.get(key) {
-            return Some(p.clone());
-        }
+    if let Ok(map) = SESSION_TRANS_CACHE.lock()
+        && let Some(p) = map.get(key)
+    {
+        return Some(p.clone());
     }
     let ttl = ttl_secs?;
     let path = translation_cache_dir().join(format!("{}.json", fnv1a_hex(key)));
@@ -72,10 +72,10 @@ fn get_cached_translation(key: &str, ttl_secs: Option<u64>) -> Option<ParsedLyri
 
 fn put_session_translation(key: String, parsed: ParsedLyrics) {
     if let Ok(mut map) = SESSION_TRANS_CACHE.lock() {
-        if map.len() >= 128 {
-            if let Some(first) = map.keys().next().cloned() {
-                map.remove(&first);
-            }
+        if map.len() >= 128
+            && let Some(first) = map.keys().next().cloned()
+        {
+            map.remove(&first);
         }
         map.insert(key, parsed);
     }
@@ -127,9 +127,7 @@ fn contains_script(text: &str, script: &str) -> bool {
         return false;
     }
     match script {
-        "japanese" => text
-            .chars()
-            .any(|c| matches!(c as u32, 0x3040..=0x309F | 0x30A0..=0x30FF)),
+        "japanese" => text.chars().any(|c| matches!(c as u32, 0x3040..=0x30FF)),
         "korean" => text
             .chars()
             .any(|c| matches!(c as u32, 0xAC00..=0xD7AF | 0x1100..=0x11FF | 0x3130..=0x318F)),
@@ -965,11 +963,11 @@ async fn google_romanize_texts(texts: &[String]) -> Result<Vec<String>, String> 
                 any_ok = true;
                 for (bi, orig) in batch.iter().enumerate() {
                     let target_idx = valid_indices[chunk_start + bi];
-                    if let Some(r) = results.get(bi) {
-                        if !r.is_empty() {
-                            out[target_idx] = r.clone();
-                            continue;
-                        }
+                    if let Some(r) = results.get(bi)
+                        && !r.is_empty()
+                    {
+                        out[target_idx] = r.clone();
+                        continue;
                     }
                     out[target_idx] = orig.clone();
                 }
@@ -993,33 +991,34 @@ fn apply_romanized_results_to_parsed(
     let mut any_changed = false;
 
     for (idx, line) in parsed.lines.iter_mut().enumerate() {
-        if let Some(Some(chunks)) = line_rom_chunks.get(idx) {
-            if !chunks.is_empty() && chunks.len() == line.words.len() {
-                let mut new_words = Vec::with_capacity(line.words.len());
-                let mut full_joined = String::new();
-                for (w, c_text) in line.words.iter().zip(chunks.iter()) {
-                    let has_ws = c_text.ends_with(char::is_whitespace) || w.has_trailing_whitespace;
-                    let trimmed = c_text.trim_end().to_owned();
-                    full_joined.push_str(&trimmed);
-                    if has_ws {
-                        full_joined.push(' ');
-                    }
-                    new_words.push(LyricWord {
-                        begin_ms: w.begin_ms,
-                        end_ms: w.end_ms,
-                        part_type: w.part_type.clone(),
-                        content: trimmed,
-                        has_trailing_whitespace: has_ws,
-                    });
+        if let Some(Some(chunks)) = line_rom_chunks.get(idx)
+            && !chunks.is_empty()
+            && chunks.len() == line.words.len()
+        {
+            let mut new_words = Vec::with_capacity(line.words.len());
+            let mut full_joined = String::new();
+            for (w, c_text) in line.words.iter().zip(chunks.iter()) {
+                let has_ws = c_text.ends_with(char::is_whitespace) || w.has_trailing_whitespace;
+                let trimmed = c_text.trim_end().to_owned();
+                full_joined.push_str(&trimmed);
+                if has_ws {
+                    full_joined.push(' ');
                 }
-                let joined_trimmed = full_joined.trim().to_owned();
-                if !joined_trimmed.is_empty() && joined_trimmed != line.content.trim() {
-                    line.transliteration = new_words;
-                    line.transliteration_text = Some(joined_trimmed);
-                    any_changed = true;
-                }
-                continue;
+                new_words.push(LyricWord {
+                    begin_ms: w.begin_ms,
+                    end_ms: w.end_ms,
+                    part_type: w.part_type.clone(),
+                    content: trimmed,
+                    has_trailing_whitespace: has_ws,
+                });
             }
+            let joined_trimmed = full_joined.trim().to_owned();
+            if !joined_trimmed.is_empty() && joined_trimmed != line.content.trim() {
+                line.transliteration = new_words;
+                line.transliteration_text = Some(joined_trimmed);
+                any_changed = true;
+            }
+            continue;
         }
         if let Some(Some(text)) = line_rom_texts.get(idx) {
             let trimmed = text.trim();
@@ -1259,28 +1258,28 @@ fn is_ai_romanized_line_valid(orig: &ApiRomLine, ret: &Value, target_script: &st
     } else if !contains_script(trimmed, target_script) {
         return false;
     }
-    if let Some(ref orig_chunks) = orig.chunk {
-        if !orig_chunks.is_empty() {
-            let Some(ret_chunks) = ret.get("chunk").and_then(Value::as_array) else {
+    if let Some(ref orig_chunks) = orig.chunk
+        && !orig_chunks.is_empty()
+    {
+        let Some(ret_chunks) = ret.get("chunk").and_then(Value::as_array) else {
+            return false;
+        };
+        if ret_chunks.is_empty() {
+            return false;
+        }
+        for c in ret_chunks {
+            let Some(ct) = c.get("text").and_then(Value::as_str) else {
                 return false;
             };
-            if ret_chunks.is_empty() {
+            if ct.trim().is_empty() {
                 return false;
             }
-            for c in ret_chunks {
-                let Some(ct) = c.get("text").and_then(Value::as_str) else {
-                    return false;
-                };
-                if ct.trim().is_empty() {
+            if target_script == "latin" {
+                if !is_purely_latin_script(ct) {
                     return false;
                 }
-                if target_script == "latin" {
-                    if !is_purely_latin_script(ct) {
-                        return false;
-                    }
-                } else if !contains_script(ct, target_script) {
-                    return false;
-                }
+            } else if !contains_script(ct, target_script) {
+                return false;
             }
         }
     }
@@ -1331,19 +1330,19 @@ fn assemble_ai_romanized_parsed(
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| chunk_texts.join(""));
 
-        if let Some(ref orig_chunks) = orig.chunk {
-            if !orig_chunks.is_empty() {
-                let orig_syls: Vec<String> = orig_chunks.iter().map(|c| c.text.clone()).collect();
-                let guides = if chunk_texts.len() == orig_syls.len() {
-                    chunk_texts
-                } else {
-                    orig_syls.clone()
-                };
-                let aligned = align_romanization_anchors(&full_rom, &guides, &orig_syls);
-                aligned_texts[idx] = Some(aligned.concat());
-                aligned_chunks[idx] = Some(aligned);
-                continue;
-            }
+        if let Some(ref orig_chunks) = orig.chunk
+            && !orig_chunks.is_empty()
+        {
+            let orig_syls: Vec<String> = orig_chunks.iter().map(|c| c.text.clone()).collect();
+            let guides = if chunk_texts.len() == orig_syls.len() {
+                chunk_texts
+            } else {
+                orig_syls.clone()
+            };
+            let aligned = align_romanization_anchors(&full_rom, &guides, &orig_syls);
+            aligned_texts[idx] = Some(aligned.concat());
+            aligned_chunks[idx] = Some(aligned);
+            continue;
         }
         aligned_texts[idx] = Some(full_rom);
     }
@@ -1518,12 +1517,11 @@ async fn gemini_romanize_parsed(
                         None
                     }
                 });
-            if let Some(idx) = line_idx {
-                if idx < lyrics_for_api.len()
-                    && is_ai_romanized_line_valid(&lyrics_for_api[idx], ret_line, target_script)
-                {
-                    valid_map.insert(idx, ret_line.clone());
-                }
+            if let Some(idx) = line_idx
+                && idx < lyrics_for_api.len()
+                && is_ai_romanized_line_valid(&lyrics_for_api[idx], ret_line, target_script)
+            {
+                valid_map.insert(idx, ret_line.clone());
             }
         }
 
@@ -1700,12 +1698,11 @@ async fn openrouter_romanize_parsed(
                         None
                     }
                 });
-            if let Some(idx) = line_idx {
-                if idx < lyrics_for_api.len()
-                    && is_ai_romanized_line_valid(&lyrics_for_api[idx], ret_line, target_script)
-                {
-                    valid_map.insert(idx, ret_line.clone());
-                }
+            if let Some(idx) = line_idx
+                && idx < lyrics_for_api.len()
+                && is_ai_romanized_line_valid(&lyrics_for_api[idx], ret_line, target_script)
+            {
+                valid_map.insert(idx, ret_line.clone());
             }
         }
 
@@ -1823,10 +1820,8 @@ pub async fn translate_parsed_lyrics(
     );
     let ttl = config.cache_ttl_secs();
 
-    if !force_reload {
-        if let Some(cached) = get_cached_translation(&cache_key, ttl) {
-            return Ok(cached);
-        }
+    if !force_reload && let Some(cached) = get_cached_translation(&cache_key, ttl) {
+        return Ok(cached);
     }
 
     let mut lines_to_translate = Vec::new();
@@ -1834,13 +1829,12 @@ pub async fn translate_parsed_lyrics(
     let mut final_translations: Vec<Option<String>> = vec![None; parsed.lines.len()];
 
     for (idx, line) in parsed.lines.iter().enumerate() {
-        if !config.override_translate_target {
-            if let Some(ref existing) = line.translation {
-                if !existing.trim().is_empty() {
-                    final_translations[idx] = Some(existing.clone());
-                    continue;
-                }
-            }
+        if !config.override_translate_target
+            && let Some(ref existing) = line.translation
+            && !existing.trim().is_empty()
+        {
+            final_translations[idx] = Some(existing.clone());
+            continue;
         }
         if line.content.trim().is_empty() {
             continue;
@@ -1955,10 +1949,8 @@ pub async fn romanize_parsed_lyrics(
     );
     let ttl = config.cache_ttl_secs();
 
-    if !force_reload {
-        if let Some(cached) = get_cached_translation(&cache_key, ttl) {
-            return Ok(cached);
-        }
+    if !force_reload && let Some(cached) = get_cached_translation(&cache_key, ttl) {
+        return Ok(cached);
     }
 
     let candidates = resolve_romanization_providers(config, &target_script);

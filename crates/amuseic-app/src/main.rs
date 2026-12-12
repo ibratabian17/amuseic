@@ -10,6 +10,7 @@ mod integrations;
 mod library_cache;
 mod lyrics_prompts;
 mod lyrics_translation;
+mod panic_log;
 mod qml_patcher;
 mod settings;
 mod theme_manager;
@@ -30,12 +31,11 @@ fn parse_sing_model_arg() -> Option<std::path::PathBuf> {
             if !val.trim().is_empty() {
                 return Some(std::path::PathBuf::from(val));
             }
-        } else if arg == "--sing-model" {
-            if let Some(val) = args.next() {
-                if !val.trim().is_empty() {
-                    return Some(std::path::PathBuf::from(val));
-                }
-            }
+        } else if arg == "--sing-model"
+            && let Some(val) = args.next()
+            && !val.trim().is_empty()
+        {
+            return Some(std::path::PathBuf::from(val));
         }
     }
     std::env::var("AMUSEIC_SING_MODEL")
@@ -46,6 +46,8 @@ fn parse_sing_model_arg() -> Option<std::path::PathBuf> {
 }
 
 fn main() {
+    panic_log::install();
+
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--compile-sing-model" {

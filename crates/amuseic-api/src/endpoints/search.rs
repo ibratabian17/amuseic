@@ -98,20 +98,19 @@ pub async fn fetch_search_landing(
         .into_iter()
         .filter_map(|ident| mapper.resource(&ident.id, &ident.resource_type))
     {
-        if merged_title.is_none() {
-            if let Some(t) = rec
+        if merged_title.is_none()
+            && let Some(t) = rec
                 .pointer("/attributes/title/stringForDisplay")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
-            {
-                merged_title = Some(t.to_owned());
-            }
+        {
+            merged_title = Some(t.to_owned());
         }
         for res in mapper.related(rec, "contents") {
-            if let Some(l) = build_category_lockup(res) {
-                if seen_ids.insert(l.id.clone()) {
-                    merged_items.push(l);
-                }
+            if let Some(l) = build_category_lockup(res)
+                && seen_ids.insert(l.id.clone())
+            {
+                merged_items.push(l);
             }
         }
     }
@@ -130,10 +129,10 @@ pub async fn fetch_search_landing(
         let mut items = Vec::new();
         for rtype in ["activities", "apple-curators", "editorial-items"] {
             for v in mapper.resources_for_type(rtype) {
-                if let Some(l) = build_category_lockup(v) {
-                    if seen_ids.insert(l.id.clone()) {
-                        items.push(l);
-                    }
+                if let Some(l) = build_category_lockup(v)
+                    && seen_ids.insert(l.id.clone())
+                {
+                    items.push(l);
                 }
             }
         }
@@ -375,8 +374,10 @@ pub async fn fetch_track_artists_and_relations(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     {
-        let needs_catalog_artists =
-            artists.is_empty() || artists.iter().any(|a| a.id.starts_with("r.") || a.name.is_empty());
+        let needs_catalog_artists = artists.is_empty()
+            || artists
+                .iter()
+                .any(|a| a.id.starts_with("r.") || a.name.is_empty());
         if artist_id.is_empty()
             || album_id.is_empty()
             || artist_id.starts_with("r.")
@@ -415,10 +416,10 @@ pub async fn fetch_track_artists_and_relations(
         }
     }
 
-    if artist_id.is_empty() {
-        if let Some(first) = artists.first() {
-            artist_id = first.id.clone();
-        }
+    if artist_id.is_empty()
+        && let Some(first) = artists.first()
+    {
+        artist_id = first.id.clone();
     }
 
     (artist_id, album_id, artists)
@@ -463,14 +464,13 @@ pub async fn resolve_artist_id_by_name(
             .and_then(Value::as_str)
             .unwrap_or("")
             .trim();
-        if name.to_ascii_lowercase() == needle_lower {
-            if let Some(id) = item
+        if name.to_ascii_lowercase() == needle_lower
+            && let Some(id) = item
                 .get("id")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
-            {
-                return Some(id.to_owned());
-            }
+        {
+            return Some(id.to_owned());
         }
     }
     artists
@@ -546,10 +546,9 @@ pub(super) fn parse_search_suggestions_response(body: &Value) -> Vec<String> {
             if let Some(disp) = candidate
                 .map(|c| c.trim().to_owned())
                 .filter(|c| !c.is_empty())
+                && seen.insert(disp.to_lowercase())
             {
-                if seen.insert(disp.to_lowercase()) {
-                    suggestions.push(disp);
-                }
+                suggestions.push(disp);
             }
         }
     }
@@ -610,43 +609,42 @@ pub async fn fetch_search_results(
         .get_edge_json(&format!("/v1/catalog/{sf}/search"), &q)
         .await?;
 
-    if client.has_user_token().await {
-        if let Ok(social_body) =
+    if client.has_user_token().await
+        && let Ok(social_body) =
             crate::extended_endpoints::fetch_social_search(client, sf, lang, term).await
-        {
-            if let (Some(dst_res), Some(src_res)) = (
-                body.get_mut("resources").and_then(Value::as_object_mut),
-                social_body.get("resources").and_then(Value::as_object),
-            ) {
-                for (rtype, map) in src_res {
-                    if let Some(src_map) = map.as_object() {
-                        let entry = dst_res
-                            .entry(rtype.clone())
-                            .or_insert_with(|| Value::Object(serde_json::Map::new()));
-                        if let Some(dst_map) = entry.as_object_mut() {
-                            for (k, v) in src_map {
-                                dst_map.insert(k.clone(), v.clone());
-                            }
+    {
+        if let (Some(dst_res), Some(src_res)) = (
+            body.get_mut("resources").and_then(Value::as_object_mut),
+            social_body.get("resources").and_then(Value::as_object),
+        ) {
+            for (rtype, map) in src_res {
+                if let Some(src_map) = map.as_object() {
+                    let entry = dst_res
+                        .entry(rtype.clone())
+                        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                    if let Some(dst_map) = entry.as_object_mut() {
+                        for (k, v) in src_map {
+                            dst_map.insert(k.clone(), v.clone());
                         }
                     }
                 }
             }
-            if let (Some(dst_results), Some(src_results)) = (
-                body.get_mut("results").and_then(Value::as_object_mut),
-                social_body.get("results").and_then(Value::as_object),
-            ) {
-                for key in ["playlist", "profile", "top"] {
-                    if let Some(src_group) = src_results.get(key) {
-                        if let Some(dst_group) = dst_results.get_mut(key) {
-                            if let (Some(dst_arr), Some(src_arr)) = (
-                                dst_group.get_mut("data").and_then(Value::as_array_mut),
-                                src_group.get("data").and_then(Value::as_array),
-                            ) {
-                                dst_arr.extend(src_arr.iter().cloned());
-                            }
-                        } else {
-                            dst_results.insert(key.to_owned(), src_group.clone());
+        }
+        if let (Some(dst_results), Some(src_results)) = (
+            body.get_mut("results").and_then(Value::as_object_mut),
+            social_body.get("results").and_then(Value::as_object),
+        ) {
+            for key in ["playlist", "profile", "top"] {
+                if let Some(src_group) = src_results.get(key) {
+                    if let Some(dst_group) = dst_results.get_mut(key) {
+                        if let (Some(dst_arr), Some(src_arr)) = (
+                            dst_group.get_mut("data").and_then(Value::as_array_mut),
+                            src_group.get("data").and_then(Value::as_array),
+                        ) {
+                            dst_arr.extend(src_arr.iter().cloned());
                         }
+                    } else {
+                        dst_results.insert(key.to_owned(), src_group.clone());
                     }
                 }
             }
@@ -820,14 +818,14 @@ pub(super) fn parse_search_results_page(body: &Value, term: &str) -> PageData {
         }
     }
 
-    if shelves.is_empty() && subtitle.is_empty() {
-        if let Some(reason) = body
+    if shelves.is_empty()
+        && subtitle.is_empty()
+        && let Some(reason) = body
             .pointer("/meta/results/reason/text")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-        {
-            subtitle = reason.to_owned();
-        }
+    {
+        subtitle = reason.to_owned();
     }
 
     PageData {

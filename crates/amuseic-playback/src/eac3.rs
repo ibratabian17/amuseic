@@ -65,9 +65,7 @@ fn symmetric_dequant(bap: u8, code: i32) -> f32 {
             const T7: [f32; 7] = [-0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75];
             T7.get(code as usize).copied().unwrap_or(0.0)
         }
-        5 => {
-            ((code as f32) - 7.0) * (1.0 / 8.0)
-        }
+        5 => ((code as f32) - 7.0) * (1.0 / 8.0),
         6..=15 => {
             let bits = QUANT_BITS[bap as usize] as i32;
             let sign_ext = (code << (32 - bits)) >> (32 - bits);
@@ -419,7 +417,7 @@ impl Eac3Decoder {
                 false
             };
             let in_channels = (ACMOD_FBW_CHANNELS[acmod] + usize::from(lfe)) as u32;
-            return macos_dolby::decode_frame(
+            macos_dolby::decode_frame(
                 &mut self.os_decoder,
                 frame,
                 is_eac3,
@@ -431,7 +429,7 @@ impl Eac3Decoder {
                 sample_rate,
                 channels: 2,
                 samples,
-            });
+            })
         }
         #[cfg(windows)]
         {
@@ -440,11 +438,19 @@ impl Eac3Decoder {
                 let is_eac3 = bsid > 10;
                 let fscod = (frame[4] >> 6) & 0x03;
                 let sample_rate = if is_eac3 && fscod == 3 {
-                    SAMPLE_RATES.get(((frame[4] >> 4) & 0x03) as usize).copied().unwrap_or(48_000) / 2
+                    SAMPLE_RATES
+                        .get(((frame[4] >> 4) & 0x03) as usize)
+                        .copied()
+                        .unwrap_or(48_000)
+                        / 2
                 } else {
                     SAMPLE_RATES.get(fscod as usize).copied().unwrap_or(48_000)
                 };
-                let acmod = if is_eac3 { (frame[4] >> 1) & 0x07 } else { (frame[6] >> 5) & 0x07 } as usize;
+                let acmod = if is_eac3 {
+                    (frame[4] >> 1) & 0x07
+                } else {
+                    (frame[6] >> 5) & 0x07
+                } as usize;
                 let lfe = is_eac3 && (frame[4] & 0x01) != 0;
                 let in_channels = (ACMOD_FBW_CHANNELS[acmod] + usize::from(lfe)) as u32;
                 match crate::eac3_windows::decode_frame(
@@ -455,12 +461,18 @@ impl Eac3Decoder {
                     in_channels,
                 ) {
                     Ok(samples) if !samples.is_empty() => {
-                        return Ok(DecodedEac3Frame { sample_rate, channels: 2, samples });
+                        return Ok(DecodedEac3Frame {
+                            sample_rate,
+                            channels: 2,
+                            samples,
+                        });
                     }
                     Ok(_) => {}
                     Err(e) => {
                         if self.mf_decoder.is_none() {
-                            eprintln!("[amuseic-audio] Windows Dolby MFT unavailable ({e}); using software decoder");
+                            eprintln!(
+                                "[amuseic-audio] Windows Dolby MFT unavailable ({e}); using software decoder"
+                            );
                             self.mf_unavailable = true;
                         }
                     }
@@ -566,20 +578,12 @@ impl Eac3Decoder {
         }
         let _copyrightb = r.read(1);
         let _origbs = r.read(1);
-        if bsid == 6 {
-            if r.read_bool().unwrap_or(false) {
-                let _xbsi1 = r.read(14);
-            }
-            if r.read_bool().unwrap_or(false) {
-                let _xbsi2 = r.read(14);
-            }
-        } else {
-            if r.read_bool().unwrap_or(false) {
-                let _tc1 = r.read(14);
-            }
-            if r.read_bool().unwrap_or(false) {
-                let _tc2 = r.read(14);
-            }
+        // xbsi1/xbsi2 (bsid 6) and timecode1/timecode2 share the same layout: two optional 14-bit fields.
+        if r.read_bool().unwrap_or(false) {
+            let _xbsi1_or_tc1 = r.read(14);
+        }
+        if r.read_bool().unwrap_or(false) {
+            let _xbsi2_or_tc2 = r.read(14);
         }
         if r.read_bool().unwrap_or(false) {
             let addbsil = r.read(6).unwrap_or(0) as usize;
@@ -1086,7 +1090,7 @@ impl Eac3Decoder {
                 let end = self.ch_end_bin[ch];
                 let str_val = chexpstr[ch];
                 let grp_size = 3usize << (str_val - 1);
-                let ngrps = (end.saturating_sub(1) + grp_size - 1) / grp_size;
+                let ngrps = end.saturating_sub(1).div_ceil(grp_size);
                 self.decode_exponents(r, str_val, ngrps, absexp, false, ch)?;
                 let _gainrng = r.read(2).ok_or(())?;
             }
@@ -1150,7 +1154,6 @@ impl Eac3Decoder {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn decode_eac3_block_v2(
         &mut self,
         r: &mut BitReader<'_>,
@@ -1302,7 +1305,10 @@ impl Eac3Decoder {
         if self.cpl_in_use && cplexpstr != 0 {
             let absexp = r.read(4).ok_or(())? as i32;
             let grp_sz = 3usize << (cplexpstr - 1);
-            let ngrps = (self.cpl_end_bin.saturating_sub(self.cpl_start_bin) + grp_sz - 1) / grp_sz;
+            let ngrps = self
+                .cpl_end_bin
+                .saturating_sub(self.cpl_start_bin)
+                .div_ceil(grp_sz);
             self.decode_exponents(r, cplexpstr, ngrps, absexp << 1, true, 0)?;
         }
 
@@ -1312,7 +1318,7 @@ impl Eac3Decoder {
                 let absexp = r.read(4).ok_or(())? as i32;
                 let end = self.ch_end_bin[ch];
                 let grp_size = 3usize << (str_val - 1);
-                let ngrps = (end.saturating_sub(1) + grp_size - 1) / grp_size;
+                let ngrps = end.saturating_sub(1).div_ceil(grp_size);
                 self.decode_exponents(r, str_val, ngrps, absexp, false, ch)?;
                 let _gainrng = r.read(2).ok_or(())?;
             }
@@ -1541,7 +1547,7 @@ impl Eac3Decoder {
             let mut cpl_coeffs = [0.0f32; MAX_BINS];
             for bin in self.cpl_start_bin..self.cpl_end_bin.min(MAX_BINS) {
                 let bap = self.cpl_bap[bin];
-                let mant = if bap >= 6 && bap <= 15 {
+                let mant = if (6..=15).contains(&bap) {
                     let bits = QUANT_BITS[bap as usize] as usize;
                     symmetric_dequant(bap, r.read_signed(bits).unwrap_or(0))
                 } else if bap == 0 {
@@ -1637,7 +1643,7 @@ impl Eac3Decoder {
         out: &mut Vec<f32>,
     ) {
         let norm = match acmod {
-            0 | 1 | 2 => 1.0f32,
+            0..=2 => 1.0f32,
             3 | 4 => 1.0 / (1.0 + cmixlev.max(surmixlev)),
             5 | 6 => 1.0 / (1.0 + cmixlev + surmixlev),
             _ => 1.0 / (1.0 + cmixlev + surmixlev),

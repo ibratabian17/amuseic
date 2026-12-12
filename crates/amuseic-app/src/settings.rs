@@ -321,10 +321,10 @@ impl AppSettings {
             2
         };
         self.lastfm_scrobble_percent = self.lastfm_scrobble_percent.clamp(25, 95);
-        if self.wrapper_url.is_empty() {
-            if let Some(legacy) = self.extra.get("temariServerUrl").and_then(Value::as_str) {
-                self.wrapper_url = legacy.to_owned();
-            }
+        if self.wrapper_url.is_empty()
+            && let Some(legacy) = self.extra.get("temariServerUrl").and_then(Value::as_str)
+        {
+            self.wrapper_url = legacy.to_owned();
         }
         if self.wrapper_enabled.is_none() {
             self.wrapper_enabled = Some(!self.wrapper_url.trim().is_empty());

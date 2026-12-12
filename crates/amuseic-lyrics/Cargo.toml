@@ -21,3 +21,6 @@ cxx-qt-lib = { workspace = true, optional = true }
 
 [build-dependencies]
 cxx-qt-build = { workspace = true, optional = true }
+
+[lints]
+workspace = true

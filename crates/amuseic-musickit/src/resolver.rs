@@ -83,17 +83,17 @@ fn normalize_default_master_url(url: &str) -> String {
         return url.to_owned();
     };
     let filename = &prefix[slash_idx + 1..];
-    if let Some(rest) = filename.strip_prefix('P') {
-        if let Some(underscore_idx) = rest.find('_') {
-            let digits = &rest[..underscore_idx];
-            if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
-                return format!(
-                    "{}P{}_default{}",
-                    &url[..slash_idx + 1],
-                    digits,
-                    &url[m3u8_idx..]
-                );
-            }
+    if let Some(rest) = filename.strip_prefix('P')
+        && let Some(underscore_idx) = rest.find('_')
+    {
+        let digits = &rest[..underscore_idx];
+        if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+            return format!(
+                "{}P{}_default{}",
+                &url[..slash_idx + 1],
+                digits,
+                &url[m3u8_idx..]
+            );
         }
     }
     url.to_owned()
@@ -401,10 +401,10 @@ impl MKPlayableAssetResolver {
                     ));
                 }
             }
-            if let Some(cid) = cat_id.as_deref() {
-                if cid != item_id {
-                    asset_candidates.push((cid.to_owned(), "song".to_owned(), None));
-                }
+            if let Some(cid) = cat_id.as_deref()
+                && cid != item_id
+            {
+                asset_candidates.push((cid.to_owned(), "song".to_owned(), None));
             }
         } else {
             asset_candidates.push((item_id.to_owned(), normalized_kind.to_owned(), None));
@@ -415,18 +415,21 @@ impl MKPlayableAssetResolver {
         let mut station_play_params: Vec<(String, String)> = Vec::new();
         if is_live && !item_id.is_empty() {
             let sf = storekit.storefront_country_code().await;
-            let sf_code = if sf.trim().is_empty() { "us" } else { sf.trim() };
+            let sf_code = if sf.trim().is_empty() {
+                "us"
+            } else {
+                sf.trim()
+            };
             let sq = AmpQuery::new(lang).without_format_map().without_art_url();
             if let Ok(sbody) = client
                 .get_json(&format!("/v1/catalog/{sf_code}/stations/{item_id}"), &sq)
                 .await
             {
-                let pp = sbody
-                    .pointer("/data/0/attributes/playParams")
-                    .or_else(|| {
-                        sbody
-                            .pointer(&format!("/resources/stations/{item_id}/attributes/playParams"))
-                    });
+                let pp = sbody.pointer("/data/0/attributes/playParams").or_else(|| {
+                    sbody.pointer(&format!(
+                        "/resources/stations/{item_id}/attributes/playParams"
+                    ))
+                });
                 if let Some(obj) = pp.and_then(Value::as_object) {
                     for (k, v) in obj {
                         let val_str = match v {
@@ -517,25 +520,26 @@ impl MKPlayableAssetResolver {
                                 resolved.widevine_cert_url,
                                 resolved.fairplay_cert_url
                             );
-                            if resolved.requires_drm && !options.drm_available {
-                                if let Some(prev) = fallback_preview {
-                                    return Ok(ResolvedAsset {
-                                        url: prev,
-                                        is_preview: true,
-                                        audio_format: AudioFormat::Aac,
-                                        requires_drm: false,
-                                        key_server_url: resolved.key_server_url,
-                                        fairplay_cert_url: resolved.fairplay_cert_url,
-                                        widevine_cert_url: resolved.widevine_cert_url,
-                                        hls_session_data: HashMap::new(),
-                                        fallback_preview_url: None,
-                                        fallback_reason: Some(
-                                            "No Widevine .wvd CDM loaded (using preview)".into(),
-                                        ),
-                                        resolved_adam_id: Some(cand_id),
-                                        resolved_is_library: resolved_is_lib,
-                                    });
-                                }
+                            if resolved.requires_drm
+                                && !options.drm_available
+                                && let Some(prev) = fallback_preview
+                            {
+                                return Ok(ResolvedAsset {
+                                    url: prev,
+                                    is_preview: true,
+                                    audio_format: AudioFormat::Aac,
+                                    requires_drm: false,
+                                    key_server_url: resolved.key_server_url,
+                                    fairplay_cert_url: resolved.fairplay_cert_url,
+                                    widevine_cert_url: resolved.widevine_cert_url,
+                                    hls_session_data: HashMap::new(),
+                                    fallback_preview_url: None,
+                                    fallback_reason: Some(
+                                        "No Widevine .wvd CDM loaded (using preview)".into(),
+                                    ),
+                                    resolved_adam_id: Some(cand_id),
+                                    resolved_is_library: resolved_is_lib,
+                                });
                             }
                             return Ok(resolved);
                         }

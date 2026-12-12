@@ -513,11 +513,10 @@ fn push_snapshot_to_qt(
                             )
                             .await;
                             if let Ok(mut m) = cache.write() {
-                                if m.len() >= 256 {
-                                    if let Some(evict_key) = m.keys().next().cloned() {
+                                if m.len() >= 256
+                                    && let Some(evict_key) = m.keys().next().cloned() {
                                         m.remove(&evict_key);
                                     }
-                                }
                                 m.insert(cache_key, v.clone());
                             }
                             v
@@ -539,10 +538,10 @@ fn push_snapshot_to_qt(
 }
 
 fn parse_track_from_payload(val: &serde_json::Value) -> Option<TrackItem> {
-    if let Ok(t) = serde_json::from_value::<TrackItem>(val.clone()) {
-        if !t.id.is_empty() || !t.preview_url.is_empty() {
-            return Some(t);
-        }
+    if let Ok(t) = serde_json::from_value::<TrackItem>(val.clone())
+        && (!t.id.is_empty() || !t.preview_url.is_empty())
+    {
+        return Some(t);
     }
     None
 }
@@ -567,12 +566,11 @@ async fn resolve_tracks_from_payload_json(
 
     let has_full_track_fields = val.get("preview_url").and_then(|v| v.as_str()).is_some()
         || val.get("track_number").is_some();
-    if has_full_track_fields {
-        if let Some(t) = parse_track_from_payload(&val) {
-            if !t.preview_url.is_empty() || !t.id.is_empty() {
-                return Ok((vec![t], None));
-            }
-        }
+    if has_full_track_fields
+        && let Some(t) = parse_track_from_payload(&val)
+        && (!t.preview_url.is_empty() || !t.id.is_empty())
+    {
+        return Ok((vec![t], None));
     }
 
     if !id.is_empty() && kind == "downloaded-albums" {
@@ -712,16 +710,15 @@ impl qobject::PlayerBridge {
         let ctrl = Arc::clone(shared_controller());
         if let Some(dir) = amuseic_playback::widevine_cdm::default_wvd_config_path()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            && let Ok(saved) = std::fs::read_to_string(dir.join("audio_quality.txt"))
         {
-            if let Ok(saved) = std::fs::read_to_string(dir.join("audio_quality.txt")) {
-                let parsed = amuseic_playback::AudioQuality::from_str_key(&saved);
-                self.as_mut()
-                    .set_audio_quality(QString::from(parsed.as_str_key()));
-                let ctrl_q = Arc::clone(&ctrl);
-                shared_runtime().spawn(async move {
-                    ctrl_q.set_audio_quality(parsed).await;
-                });
-            }
+            let parsed = amuseic_playback::AudioQuality::from_str_key(&saved);
+            self.as_mut()
+                .set_audio_quality(QString::from(parsed.as_str_key()));
+            let ctrl_q = Arc::clone(&ctrl);
+            shared_runtime().spawn(async move {
+                ctrl_q.set_audio_quality(parsed).await;
+            });
         }
         let sing_eng = shared_hls_backend().sing_engine();
         self.as_mut().set_sing_available(sing_eng.is_available());
@@ -734,14 +731,14 @@ impl qobject::PlayerBridge {
                 .set_drm_device_info(QString::from(&format_wvd_info(&info)));
         }
         self.as_mut().refresh_apple_store_status();
-        if let Some(settings_path) = settings_file_path() {
-            if settings_path.exists() {
-                let settings = crate::settings::AppSettings::load_from_path(&settings_path);
-                ctrl.set_song_cache_config(
-                    settings.song_cache_enabled,
-                    settings.song_cache_max_mb.saturating_mul(1024 * 1024),
-                );
-            }
+        if let Some(settings_path) = settings_file_path()
+            && settings_path.exists()
+        {
+            let settings = crate::settings::AppSettings::load_from_path(&settings_path);
+            ctrl.set_song_cache_config(
+                settings.song_cache_enabled,
+                settings.song_cache_max_mb.saturating_mul(1024 * 1024),
+            );
         }
         let purged = ctrl.enforce_offline_lease();
         let initial_stats_json =
@@ -1052,14 +1049,12 @@ impl qobject::PlayerBridge {
             let seeds = vec![(sid.clone(), skind.clone(), None)];
             match endpoints::create_continuous_station(&client, &lang, &seeds).await {
                 Ok((station_id, mut tracks)) => {
-                    if tracks.is_empty() {
-                        if let Some(ref st_id) = station_id {
-                            if let Ok(next_tracks) =
-                                endpoints::fetch_station_next_tracks(&client, &lang, st_id).await
-                            {
-                                tracks = next_tracks;
-                            }
-                        }
+                    if tracks.is_empty()
+                        && let Some(ref st_id) = station_id
+                        && let Ok(next_tracks) =
+                            endpoints::fetch_station_next_tracks(&client, &lang, st_id).await
+                    {
+                        tracks = next_tracks;
                     }
                     if tracks.is_empty() {
                         let msg = format!("Create station returned no tracks for {skind}/{sid}");
@@ -1727,10 +1722,10 @@ impl qobject::PlayerBridge {
         self.as_mut().set_apple_store_needs_2fa(false);
         self.as_mut()
             .set_apple_store_status(QString::from("Verifying 2FA code..."));
-        if let Ok(mut slot) = apple_store_2fa_sender().lock() {
-            if let Some(tx) = slot.take() {
-                let _ = tx.send(trimmed);
-            }
+        if let Ok(mut slot) = apple_store_2fa_sender().lock()
+            && let Some(tx) = slot.take()
+        {
+            let _ = tx.send(trimmed);
         }
     }
 
@@ -2520,34 +2515,34 @@ async fn download_sing_model(
         let zip_part = cache_dir.join(format!("{mlmodelc_name}.zip.part"));
         let zip_dst = cache_dir.join(format!("{mlmodelc_name}.zip"));
         let mlmodelc_dir = cache_dir.join(mlmodelc_name);
-        if let Ok(resp) = http.get(zip_url).send().await {
-            if resp.status().is_success() {
-                stream_response_to_file(resp, &zip_part, qt_thread).await?;
-                std::fs::rename(&zip_part, &zip_dst).map_err(|e| format!("rename zip: {e}"))?;
-                let _ = std::fs::remove_dir_all(&mlmodelc_dir);
-                let cache_dir_owned = cache_dir.to_path_buf();
-                let zip_dst_owned = zip_dst.clone();
-                let ok = tokio::task::spawn_blocking(move || {
-                    std::process::Command::new("/usr/bin/ditto")
-                        .arg("-xk")
-                        .arg(&zip_dst_owned)
-                        .arg(&cache_dir_owned)
-                        .status()
-                        .map(|s| s.success())
-                        .unwrap_or(false)
-                })
-                .await
-                .unwrap_or(false);
-                let _ = std::fs::remove_file(&zip_dst);
-                if ok && mlmodelc_dir.is_dir() {
-                    let _ = qt_thread.queue(|mut q| {
-                        q.as_mut().set_sing_download_progress(0.95);
-                        q.as_mut()
-                            .set_sing_status(QString::from("Setting up for first use..."));
-                    });
-                    prewarm_mlmodelc_subprocess(&mlmodelc_dir).await?;
-                    return Ok(mlmodelc_dir);
-                }
+        if let Ok(resp) = http.get(zip_url).send().await
+            && resp.status().is_success()
+        {
+            stream_response_to_file(resp, &zip_part, qt_thread).await?;
+            std::fs::rename(&zip_part, &zip_dst).map_err(|e| format!("rename zip: {e}"))?;
+            let _ = std::fs::remove_dir_all(&mlmodelc_dir);
+            let cache_dir_owned = cache_dir.to_path_buf();
+            let zip_dst_owned = zip_dst.clone();
+            let ok = tokio::task::spawn_blocking(move || {
+                std::process::Command::new("/usr/bin/ditto")
+                    .arg("-xk")
+                    .arg(&zip_dst_owned)
+                    .arg(&cache_dir_owned)
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+            })
+            .await
+            .unwrap_or(false);
+            let _ = std::fs::remove_file(&zip_dst);
+            if ok && mlmodelc_dir.is_dir() {
+                let _ = qt_thread.queue(|mut q| {
+                    q.as_mut().set_sing_download_progress(0.95);
+                    q.as_mut()
+                        .set_sing_status(QString::from("Setting up for first use..."));
+                });
+                prewarm_mlmodelc_subprocess(&mlmodelc_dir).await?;
+                return Ok(mlmodelc_dir);
             }
         }
     }
@@ -2588,8 +2583,8 @@ async fn stream_response_to_file(
         file.write_all(&chunk)
             .map_err(|e| format!("write file: {e}"))?;
         downloaded += chunk.len() as u64;
-        if total > 0 {
-            let pct = ((downloaded * 100) / total).min(100) as i32;
+        if let Some(ratio) = (downloaded * 100).checked_div(total) {
+            let pct = ratio.min(100) as i32;
             if pct != last_pct {
                 last_pct = pct;
                 let frac = (downloaded as f64) / (total as f64);

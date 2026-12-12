@@ -19,6 +19,19 @@ only `[amuseic]` lines; the full log keeps ffmpeg, Qt, and playback noise.
 Log lines look like `[amuseic][INFO][library-sync] song traversal attempt 1`.
 Useful scopes: `library-sync`, `page`, `router`, `auth`, `debug`.
 
+## Panic log
+
+The app appends every Rust panic to `panic.log` in its data directory, with the
+time, thread, message, and backtrace. Apps launched from Finder have no
+`stderr`, so this file is the only record of a panic there.
+
+- macOS: `~/Library/Application Support/amuseic/panic.log`
+- Windows: `%APPDATA%\amuseic\panic.log`
+- Linux: `~/.config/amuseic/panic.log`
+
+Debug builds abort on the first panic so bugs surface at once. Release builds
+unwind, so a panic in a background task ends that task and the app keeps running.
+
 ## Control channel
 
 With `AMUSEIC_DEBUG_PORT` set (the script defaults it to `4789`), the app binds

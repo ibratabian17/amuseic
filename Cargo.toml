@@ -10,11 +10,22 @@ members = [
     "crates/amuseic-apple-auth",
     "crates/amuseic-app",
 ]
+# Path deps under the workspace dir join it implicitly; clippy stalls on kotone's generated guid_f1.rs.
+exclude = ["vendor/kotone-rs"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
+
+# Deliberate patterns: parallel-array indexing in DSP/bitstream code, wide FFI and render
+# entry points, NaN-aware `!(a < b)` comparisons, and short-lived enums whose large
+# variant is the common case.
+[workspace.lints.clippy]
+large_enum_variant = "allow"
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+neg_cmp_op_on_partial_ord = "allow"
 
 [workspace.dependencies]
 cxx = "1.0.205"
@@ -36,6 +47,9 @@ tao = "0.34"
 
 [profile.dev]
 incremental = false
+# Debug builds die on any panic so bugs surface immediately; release unwinds so a
+# panicking tokio task is dropped instead of taking the whole app down.
+panic = "abort"
 
 [profile.test]
 incremental = false
@@ -45,7 +59,6 @@ incremental = false
 opt-level = "s"
 lto = "fat"
 codegen-units = 1
-panic = "abort"
 strip = true
 
 [profile.release.package.amuseic-playback]

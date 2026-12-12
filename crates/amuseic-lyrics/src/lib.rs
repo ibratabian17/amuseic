@@ -11,9 +11,9 @@ pub use parser::{
     BackgroundVocal, LyricLine, LyricVerse, LyricWord, LyricsParseError, LyricsTiming,
     ParseOptions, ParsedLyrics, parse_lyrics, parse_lyrics_with_options,
 };
+pub use renderer::{LyricsRenderer, LyricsRendererKind};
 pub use sync::{LyricDisplayTelemetry, LyricDisplayTracker, LyricsSyncEngine, SyncState};
 pub use timestamp::parse_ttml_timestamp_ms;
-pub use renderer::{LyricsRenderer, LyricsRendererKind};
 pub use youly::romanizer as romanize;
 
 pub fn crate_name() -> &'static str {

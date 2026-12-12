@@ -28,7 +28,6 @@ pub const FONT_SIZE_RE_PATTERN: &str = r"(\d+(?:\.\d+)?)px";
 
 pub const WHITESPACE_ONLY_RE_PATTERN: &str = r"^\s+$";
 
-
 pub const MASK_LEAD_TRIM: f64 = 1.0;
 
 pub const WORD_OFFSET_MS: f64 = -100.0;
@@ -64,7 +63,6 @@ pub const POSITION_CLASSES: [&str; 11] = [
     "next-3",
     "next-4",
 ];
-
 
 pub const DUAL_SIDE_FLIP_PERCENT: i32 = 85;
 
@@ -167,7 +165,6 @@ pub const EMPHASIS_DRIFT_RESYNC_MS: f64 = 50.0;
 pub const EMPHASIS_FALL_MAX_MS: f64 = 500.0;
 pub const EMPHASIS_FALL_STEPS: usize = 30;
 
-
 pub const CSS_PADDING_BASE_EM: f64 = 1.0;
 pub const CSS_PADDING_LINE_PX: f64 = 10.0;
 pub const CSS_PADDING_GAP_EM: f64 = 0.4;
@@ -186,7 +183,6 @@ pub const CSS_SPRING_ZETA: f64 = 0.78;
 pub const CSS_SPRING_SETTLE_RATIO: f64 = 1.5;
 pub const CSS_SPRING_ZETA_RELAX: f64 = 0.8;
 pub const CSS_SPRING_SETTLE_RATIO_RELAX: f64 = 1.5;
-
 
 pub const MESH_RENDER_SCALE: f64 = 0.35;
 pub const MESH_RENDER_SCALE_LIGHTWEIGHT: f64 = 0.2;

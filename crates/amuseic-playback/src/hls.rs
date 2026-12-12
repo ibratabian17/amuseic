@@ -1,5 +1,3 @@
-use std::fmt;
-use std::sync::Arc;
 use crate::cenc;
 use crate::fairplay::{FairPlayCdmManager, FairPlayDecryptionMaterial};
 use crate::traits::{AudioFormat, AudioQuality, LoadSource, PlaybackError};
@@ -13,6 +11,8 @@ use base64::engine::general_purpose::STANDARD as B64;
 use futures::stream::{self, StreamExt};
 use reqwest::Client;
 use std::collections::HashMap;
+use std::fmt;
+use std::sync::Arc;
 use temari::rounds::Template as TemariTemplate;
 use url::Url;
 
@@ -20,6 +20,9 @@ const WIDEVINE_KEYFORMAT: &str = "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed";
 const FAIRPLAY_KEYFORMAT: &str = "com.apple.streamingkeydelivery";
 pub const DEFAULT_APPLE_KEY_SERVER: &str =
     "https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/acquireWebPlaybackLicense";
+
+/// `(CHANNELS, SAMPLE-RATE, BIT-DEPTH)` of an `#EXT-X-MEDIA` audio group.
+type AudioGroupAttrs = (Option<String>, Option<u32>, Option<u8>);
 
 pub fn should_send_apple_auth(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
@@ -238,10 +241,10 @@ pub fn parse_m3u8(base_url: &str, text: &str) -> Result<HlsPlaylist, PlaybackErr
     let base = Url::parse(base_url).ok();
     let resolve = |raw: &str| -> String {
         let trimmed = raw.trim().trim_matches('"');
-        if let Some(b) = &base {
-            if let Ok(u) = b.join(trimmed) {
-                return u.to_string();
-            }
+        if let Some(b) = &base
+            && let Ok(u) = b.join(trimmed)
+        {
+            return u.to_string();
         }
         trimmed.to_owned()
     };
@@ -249,8 +252,7 @@ pub fn parse_m3u8(base_url: &str, text: &str) -> Result<HlsPlaylist, PlaybackErr
     let mut is_master = false;
     let mut variants = Vec::new();
     let mut pending_stream: Option<(u64, String, Option<String>)> = None;
-    let mut audio_groups: HashMap<String, (Option<String>, Option<u32>, Option<u8>)> =
-        HashMap::new();
+    let mut audio_groups: HashMap<String, AudioGroupAttrs> = HashMap::new();
 
     let mut init_uri = None;
     let mut init_byterange = None;
@@ -269,33 +271,32 @@ pub fn parse_m3u8(base_url: &str, text: &str) -> Result<HlsPlaylist, PlaybackErr
         if line.is_empty() {
             continue;
         }
-        if line.starts_with("#EXT-X-SESSION-DATA:") {
-            let attrs = parse_attr_list(&line["#EXT-X-SESSION-DATA:".len()..]);
+        if let Some(rest) = line.strip_prefix("#EXT-X-SESSION-DATA:") {
+            let attrs = parse_attr_list(rest);
             if let (Some(id), Some(val)) = (attrs.get("DATA-ID"), attrs.get("VALUE")) {
                 session_data.insert(id.clone(), val.clone());
             }
-        } else if line.starts_with("#EXT-X-MEDIA:") {
-            let attrs = parse_attr_list(&line["#EXT-X-MEDIA:".len()..]);
+        } else if let Some(rest) = line.strip_prefix("#EXT-X-MEDIA:") {
+            let attrs = parse_attr_list(rest);
             if attrs
                 .get("TYPE")
                 .is_some_and(|t| t.eq_ignore_ascii_case("AUDIO"))
+                && let Some(group_id) = attrs.get("GROUP-ID")
             {
-                if let Some(group_id) = attrs.get("GROUP-ID") {
-                    let channels = attrs.get("CHANNELS").cloned();
-                    let sr = attrs
-                        .get("SAMPLE-RATE")
-                        .and_then(|v| v.parse::<u32>().ok())
-                        .or_else(|| parse_alac_group_id(group_id).map(|(r, _)| r));
-                    let bd = attrs
-                        .get("BIT-DEPTH")
-                        .and_then(|v| v.parse::<u8>().ok())
-                        .or_else(|| parse_alac_group_id(group_id).map(|(_, d)| d));
-                    audio_groups.insert(group_id.clone(), (channels, sr, bd));
-                }
+                let channels = attrs.get("CHANNELS").cloned();
+                let sr = attrs
+                    .get("SAMPLE-RATE")
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .or_else(|| parse_alac_group_id(group_id).map(|(r, _)| r));
+                let bd = attrs
+                    .get("BIT-DEPTH")
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .or_else(|| parse_alac_group_id(group_id).map(|(_, d)| d));
+                audio_groups.insert(group_id.clone(), (channels, sr, bd));
             }
-        } else if line.starts_with("#EXT-X-STREAM-INF:") {
+        } else if let Some(rest) = line.strip_prefix("#EXT-X-STREAM-INF:") {
             is_master = true;
-            let attrs = parse_attr_list(&line["#EXT-X-STREAM-INF:".len()..]);
+            let attrs = parse_attr_list(rest);
             let bw = attrs
                 .get("BANDWIDTH")
                 .and_then(|v| v.parse::<u64>().ok())
@@ -303,23 +304,21 @@ pub fn parse_m3u8(base_url: &str, text: &str) -> Result<HlsPlaylist, PlaybackErr
             let codecs = attrs.get("CODECS").cloned().unwrap_or_default();
             let audio_group = attrs.get("AUDIO").cloned();
             pending_stream = Some((bw, codecs, audio_group));
-        } else if line.starts_with("#EXT-X-MAP:") {
-            let attrs = parse_attr_list(&line["#EXT-X-MAP:".len()..]);
+        } else if let Some(rest) = line.strip_prefix("#EXT-X-MAP:") {
+            let attrs = parse_attr_list(rest);
             if let Some(u) = attrs.get("URI") {
                 init_uri = Some(resolve(u));
             }
             if let Some(br) = attrs.get("BYTERANGE") {
                 init_byterange = parse_byterange(br);
             }
-        } else if line.starts_with("#EXT-X-BYTERANGE:") {
-            pending_byterange = parse_byterange(&line["#EXT-X-BYTERANGE:".len()..]);
-        } else if line.starts_with("#EXT-X-KEY:") || line.starts_with("#EXT-X-SESSION-KEY:") {
-            let prefix_len = if line.starts_with("#EXT-X-SESSION-KEY:") {
-                "#EXT-X-SESSION-KEY:".len()
-            } else {
-                "#EXT-X-KEY:".len()
-            };
-            let attrs = parse_attr_list(&line[prefix_len..]);
+        } else if let Some(rest) = line.strip_prefix("#EXT-X-BYTERANGE:") {
+            pending_byterange = parse_byterange(rest);
+        } else if let Some(rest) = line
+            .strip_prefix("#EXT-X-KEY:")
+            .or_else(|| line.strip_prefix("#EXT-X-SESSION-KEY:"))
+        {
+            let attrs = parse_attr_list(rest);
             let method = attrs.get("METHOD").cloned().unwrap_or_default();
             if !method.is_empty() && !method.eq_ignore_ascii_case("NONE") {
                 is_encrypted = true;
@@ -339,8 +338,7 @@ pub fn parse_m3u8(base_url: &str, text: &str) -> Result<HlsPlaylist, PlaybackErr
                     iv,
                 });
             }
-        } else if line.starts_with("#EXTINF:") {
-            let rest = &line["#EXTINF:".len()..];
+        } else if let Some(rest) = line.strip_prefix("#EXTINF:") {
             let dur_str = rest.split(',').next().unwrap_or("0").trim();
             pending_dur = Some(dur_str.parse::<f64>().unwrap_or(0.0));
         } else if line.starts_with("#EXT-X-ENDLIST") {
@@ -654,12 +652,12 @@ pub async fn fetch_playable_audio_with_drm(
                 .as_ref()
                 .map(|f| (f.is_drm_encrypted, f.sample_count))
         );
-        if pssh_boxes.is_empty() {
-            if let Some(ref def) = tenc_defaults {
-                pssh_boxes.push(crate::widevine_cdm::build_pssh_box_from_kid(
-                    &def.default_kid,
-                ));
-            }
+        if pssh_boxes.is_empty()
+            && let Some(ref def) = tenc_defaults
+        {
+            pssh_boxes.push(crate::widevine_cdm::build_pssh_box_from_kid(
+                &def.default_kid,
+            ));
         }
         let has_encrypted_frag = frag_info.as_ref().is_some_and(|i| i.is_drm_encrypted)
             || tenc_defaults.as_ref().is_some_and(|d| d.is_protected);
@@ -880,7 +878,6 @@ pub async fn fetch_playable_audio_with_drm(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn acquire_keys_with_fallback(
     cdm: &WidevineCdmManager,
     client: &Client,
@@ -911,8 +908,7 @@ async fn acquire_keys_with_fallback(
                 .catalog_id
                 .as_deref()
                 .filter(|c| !c.is_empty() && source.adam_id.as_deref() != Some(*c))
-            {
-                if let Ok(k) = cdm
+                && let Ok(k) = cdm
                     .acquire_content_keys(
                         client,
                         pssh_candidates,
@@ -925,9 +921,8 @@ async fn acquire_keys_with_fallback(
                         user_token,
                     )
                     .await
-                {
-                    return Ok(k);
-                }
+            {
+                return Ok(k);
             }
             Err(err)
         }
@@ -979,7 +974,12 @@ fn fairplay_media_id(source: &LoadSource) -> &str {
         .adam_id
         .as_deref()
         .filter(|s| is_numeric_media_id(s))
-        .or_else(|| source.catalog_id.as_deref().filter(|s| is_numeric_media_id(s)))
+        .or_else(|| {
+            source
+                .catalog_id
+                .as_deref()
+                .filter(|s| is_numeric_media_id(s))
+        })
         .or(source.adam_id.as_deref())
         .or(source.catalog_id.as_deref())
         .unwrap_or("0")
@@ -995,23 +995,24 @@ fn fairplay_key_uris(keys: &[HlsKeyEntry], fallback_key_uri: Option<&str>) -> Ve
             || k.uri
                 .as_deref()
                 .is_some_and(|u| u.to_ascii_lowercase().starts_with("skd://"));
-        if let Some(uri) = k.uri.as_deref() {
-            if is_fp && !uri.contains("P000000000") && !uris.iter().any(|u| u == uri) {
-                uris.push(uri.to_owned());
-            }
+        if let Some(uri) = k.uri.as_deref()
+            && is_fp
+            && !uri.contains("P000000000")
+            && !uris.iter().any(|u| u == uri)
+        {
+            uris.push(uri.to_owned());
         }
     }
-    if uris.is_empty() {
-        if let Some(uri) = fallback_key_uri {
-            if uri.to_ascii_lowercase().starts_with("skd://") && !uri.contains("P000000000") {
-                uris.push(uri.to_owned());
-            }
-        }
+    if uris.is_empty()
+        && let Some(uri) = fallback_key_uri
+        && uri.to_ascii_lowercase().starts_with("skd://")
+        && !uri.contains("P000000000")
+    {
+        uris.push(uri.to_owned());
     }
     uris
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn acquire_hls_encryption(
     cdm: &WidevineCdmManager,
     fairplay: &FairPlayCdmManager,
@@ -1067,88 +1068,89 @@ async fn acquire_hls_encryption(
         .unwrap_or_default();
 
     let mut pssh_candidates = Vec::new();
-    if let Some(b64_part) = active_wv_uri.split_once(";base64,").map(|(_, b)| b) {
-        if let Ok(decoded) = B64.decode(b64_part.trim()) {
-            pssh_candidates.push(decoded);
-        }
+    if let Some(b64_part) = active_wv_uri.split_once(";base64,").map(|(_, b)| b)
+        && let Ok(decoded) = B64.decode(b64_part.trim())
+    {
+        pssh_candidates.push(decoded);
     }
     if let Some(raw_init) = init_raw {
         pssh_candidates.extend(cenc::extract_pssh_boxes(raw_init));
     }
-    if pssh_candidates.is_empty() {
-        if let Some(ref def) = tenc_defaults {
-            pssh_candidates.push(crate::widevine_cdm::build_pssh_box_from_kid(
-                &def.default_kid,
-            ));
-        }
+    if pssh_candidates.is_empty()
+        && let Some(ref def) = tenc_defaults
+    {
+        pssh_candidates.push(crate::widevine_cdm::build_pssh_box_from_kid(
+            &def.default_kid,
+        ));
     }
 
-    if let Some(fp_uri) = fp_entry.and_then(|k| k.uri.as_deref()) {
-        if fp_uri.contains("P000000000") && wv_entry.is_none() {
-            let kids = target_kids_from_defaults(tenc_defaults.as_ref());
-            let mut content_keys = HashMap::with_capacity(kids.len());
-            for kid in kids {
-                content_keys.insert(kid, cenc::ENHANCED_HLS_PREFETCH_KEY);
-            }
-            return Ok(HlsStreamEncryption {
-                defaults: tenc_defaults,
-                keys: content_keys,
-                fairplay_templates: HashMap::new(),
-            });
+    if let Some(fp_uri) = fp_entry.and_then(|k| k.uri.as_deref())
+        && fp_uri.contains("P000000000")
+        && wv_entry.is_none()
+    {
+        let kids = target_kids_from_defaults(tenc_defaults.as_ref());
+        let mut content_keys = HashMap::with_capacity(kids.len());
+        for kid in kids {
+            content_keys.insert(kid, cenc::ENHANCED_HLS_PREFETCH_KEY);
         }
+        return Ok(HlsStreamEncryption {
+            defaults: tenc_defaults,
+            keys: content_keys,
+            fairplay_templates: HashMap::new(),
+        });
     }
 
-    if fairplay.is_loaded() {
-        if let Some(fp_uri) = fp_entry.and_then(|k| k.uri.as_deref()) {
-            let adam_id = fairplay_media_id(source);
-            match fairplay
-                .acquire_materials_for_uris(
-                    client,
-                    &[fp_uri.to_owned()],
-                    adam_id,
-                    source.is_library,
-                    source.key_server_url.as_deref(),
-                    source.fairplay_cert_url.as_deref(),
-                    bearer_token,
-                    user_token,
-                )
-                .await
-            {
-                Ok(materials) => {
-                    let kids = target_kids_from_defaults(tenc_defaults.as_ref());
-                    let mut content_keys = HashMap::new();
-                    let mut fairplay_templates = HashMap::new();
-                    for mat in materials.into_values() {
-                        match mat {
-                            FairPlayDecryptionMaterial::ContentKey(k) => {
-                                for kid in &kids {
-                                    content_keys.insert(*kid, k);
-                                }
+    if fairplay.is_loaded()
+        && let Some(fp_uri) = fp_entry.and_then(|k| k.uri.as_deref())
+    {
+        let adam_id = fairplay_media_id(source);
+        match fairplay
+            .acquire_materials_for_uris(
+                client,
+                &[fp_uri.to_owned()],
+                adam_id,
+                source.is_library,
+                source.key_server_url.as_deref(),
+                source.fairplay_cert_url.as_deref(),
+                bearer_token,
+                user_token,
+            )
+            .await
+        {
+            Ok(materials) => {
+                let kids = target_kids_from_defaults(tenc_defaults.as_ref());
+                let mut content_keys = HashMap::new();
+                let mut fairplay_templates = HashMap::new();
+                for mat in materials.into_values() {
+                    match mat {
+                        FairPlayDecryptionMaterial::ContentKey(k) => {
+                            for kid in &kids {
+                                content_keys.insert(*kid, k);
                             }
-                            FairPlayDecryptionMaterial::TemariTemplate(tmpl) => {
-                                for kid in &kids {
-                                    fairplay_templates.insert(*kid, Arc::clone(&tmpl));
-                                }
+                        }
+                        FairPlayDecryptionMaterial::TemariTemplate(tmpl) => {
+                            for kid in &kids {
+                                fairplay_templates.insert(*kid, Arc::clone(&tmpl));
                             }
                         }
                     }
-                    eprintln!(
-                        "[amuseic-drm] FairPlay decryption ready: {} key(s), {} template(s)",
-                        content_keys.len(),
-                        fairplay_templates.len()
-                    );
-                    return Ok(HlsStreamEncryption {
-                        defaults: tenc_defaults,
-                        keys: content_keys,
-                        fairplay_templates,
-                    });
                 }
-                Err(fp_err) => {
-                    if !cdm.is_loaded() || (wv_entry.is_none() && pssh_candidates.is_empty()) {
-                        return Err(fp_err);
-                    }
-                    eprintln!("[amuseic-drm] FairPlay key failed ({fp_err}); trying Widevine");
+                eprintln!(
+                    "[amuseic-drm] FairPlay decryption ready: {} key(s), {} template(s)",
+                    content_keys.len(),
+                    fairplay_templates.len()
+                );
+                return Ok(HlsStreamEncryption {
+                    defaults: tenc_defaults,
+                    keys: content_keys,
+                    fairplay_templates,
+                });
+            }
+            Err(fp_err) => {
+                if !cdm.is_loaded() || (wv_entry.is_none() && pssh_candidates.is_empty()) {
+                    return Err(fp_err);
                 }
+                eprintln!("[amuseic-drm] FairPlay key failed ({fp_err}); trying Widevine");
             }
         }
     }
@@ -1237,12 +1239,12 @@ fn parse_pls_stream_url(text: &str) -> Option<String> {
             continue;
         };
         let kl = k.trim().to_ascii_lowercase();
-        if let Some(num_str) = kl.strip_prefix("file") {
-            if let Ok(idx) = num_str.parse::<u32>() {
-                let u = v.trim();
-                if u.starts_with("http://") || u.starts_with("https://") {
-                    entries.push((idx, u.to_owned()));
-                }
+        if let Some(num_str) = kl.strip_prefix("file")
+            && let Ok(idx) = num_str.parse::<u32>()
+        {
+            let u = v.trim();
+            if u.starts_with("http://") || u.starts_with("https://") {
+                entries.push((idx, u.to_owned()));
             }
         }
     }
@@ -1267,11 +1269,11 @@ async fn fetch_url_bytes_with_range(
             req = req.header("Media-User-Token", ut);
         }
     }
-    if let Some((start, len)) = byterange {
-        if len > 0 {
-            let end = start.saturating_add(len).saturating_sub(1);
-            req = req.header("Range", format!("bytes={start}-{end}"));
-        }
+    if let Some((start, len)) = byterange
+        && len > 0
+    {
+        let end = start.saturating_add(len).saturating_sub(1);
+        req = req.header("Range", format!("bytes={start}-{end}"));
     }
     let resp = req
         .send()
@@ -1313,13 +1315,13 @@ async fn fetch_url_bytes_with_range(
         .await
         .map(|b| b.to_vec())
         .map_err(|e| PlaybackError::Io(e.to_string()))?;
-    if status == reqwest::StatusCode::OK {
-        if let Some((start, len)) = byterange {
-            if len > 0 && start < bytes.len() {
-                let end = start.saturating_add(len).min(bytes.len());
-                return Ok(bytes[start..end].to_vec());
-            }
-        }
+    if status == reqwest::StatusCode::OK
+        && let Some((start, len)) = byterange
+        && len > 0
+        && start < bytes.len()
+    {
+        let end = start.saturating_add(len).min(bytes.len());
+        return Ok(bytes[start..end].to_vec());
     }
     Ok(bytes)
 }
@@ -1359,11 +1361,11 @@ pub async fn prepare_audio_stream_with_drm(
     if effective_url.to_ascii_lowercase().contains(".pls") {
         let pls_bytes =
             fetch_url_bytes_with_range(client, &effective_url, None, None, None).await?;
-        if let Ok(pls_text) = std::str::from_utf8(&pls_bytes) {
-            if let Some(target) = parse_pls_stream_url(pls_text) {
-                eprintln!("[amuseic-radio] parsed PLS -> {target}");
-                effective_url = target;
-            }
+        if let Ok(pls_text) = std::str::from_utf8(&pls_bytes)
+            && let Some(target) = parse_pls_stream_url(pls_text)
+        {
+            eprintln!("[amuseic-radio] parsed PLS -> {target}");
+            effective_url = target;
         }
     }
 
@@ -1421,31 +1423,30 @@ pub async fn prepare_audio_stream_with_drm(
     };
 
     let source_url = effective_url.as_str();
-    if !is_m3u8 && first.len() < 16_384 {
-        if let Ok(txt) = std::str::from_utf8(&first) {
-            if txt.to_ascii_lowercase().contains("[playlist]") {
-                if let Some(target) = parse_pls_stream_url(txt) {
-                    eprintln!("[amuseic-radio] parsed inline PLS -> {target}");
-                    return Ok(PreparedAudioStream::LiveIcy {
-                        stream_url: target,
-                        content_type: "audio/aac".into(),
-                        format: AudioFormat::Aac,
-                    });
-                }
-            }
-        }
+    if !is_m3u8
+        && first.len() < 16_384
+        && let Ok(txt) = std::str::from_utf8(&first)
+        && txt.to_ascii_lowercase().contains("[playlist]")
+        && let Some(target) = parse_pls_stream_url(txt)
+    {
+        eprintln!("[amuseic-radio] parsed inline PLS -> {target}");
+        return Ok(PreparedAudioStream::LiveIcy {
+            stream_url: target,
+            content_type: "audio/aac".into(),
+            format: AudioFormat::Aac,
+        });
     }
 
     if !is_m3u8 && !first.starts_with(b"#EXTM3U") {
         let mut pssh_boxes = cenc::extract_pssh_boxes(&first);
         let (_, tenc_defaults) = cenc::parse_and_unencrypt_init(&first)?;
         let frag_info = inspect_fmp4_segment(&first).ok();
-        if pssh_boxes.is_empty() {
-            if let Some(ref def) = tenc_defaults {
-                pssh_boxes.push(crate::widevine_cdm::build_pssh_box_from_kid(
-                    &def.default_kid,
-                ));
-            }
+        if pssh_boxes.is_empty()
+            && let Some(ref def) = tenc_defaults
+        {
+            pssh_boxes.push(crate::widevine_cdm::build_pssh_box_from_kid(
+                &def.default_kid,
+            ));
         }
         let has_encrypted_frag = frag_info.as_ref().is_some_and(|i| i.is_drm_encrypted)
             || tenc_defaults.as_ref().is_some_and(|d| d.is_protected);
@@ -1750,16 +1751,16 @@ async fn parse_media_playlist_parts(
             let mut init_plain = init_raw.clone().unwrap_or_default();
             let mut tenc_defaults = None;
             let mut init_protected = false;
-            if let Some(ref raw_init) = init_raw {
-                if let Ok((unenc, defs)) = cenc::parse_and_unencrypt_init(raw_init) {
-                    init_protected = defs.as_ref().is_some_and(|d| {
-                        d.is_protected || d.extra_descriptions.iter().any(|e| e.is_protected)
-                    });
-                    if init_protected || is_encrypted {
-                        init_plain = unenc;
-                    }
-                    tenc_defaults = defs;
+            if let Some(ref raw_init) = init_raw
+                && let Ok((unenc, defs)) = cenc::parse_and_unencrypt_init(raw_init)
+            {
+                init_protected = defs.as_ref().is_some_and(|d| {
+                    d.is_protected || d.extra_descriptions.iter().any(|e| e.is_protected)
+                });
+                if init_protected || is_encrypted {
+                    init_plain = unenc;
                 }
+                tenc_defaults = defs;
             }
 
             let needs_drm = is_encrypted || init_protected;
@@ -1855,7 +1856,6 @@ async fn try_prepare_alac_prefetch_with_fallback(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn prepare_media_playlist_with_cdm(
     client: &Client,
     source: &LoadSource,
@@ -2044,10 +2044,10 @@ pub fn parse_master_media_tracks(
     let base = Url::parse(base_url).ok();
     let resolve = |raw: &str| -> String {
         let trimmed = raw.trim().trim_matches('"');
-        if let Some(b) = &base {
-            if let Ok(u) = b.join(trimmed) {
-                return u.to_string();
-            }
+        if let Some(b) = &base
+            && let Ok(u) = b.join(trimmed)
+        {
+            return u.to_string();
         }
         trimmed.to_owned()
     };
@@ -2061,8 +2061,8 @@ pub fn parse_master_media_tracks(
         if line.is_empty() {
             continue;
         }
-        if line.starts_with("#EXT-X-MEDIA:") {
-            let attrs = parse_attr_list(&line["#EXT-X-MEDIA:".len()..]);
+        if let Some(rest) = line.strip_prefix("#EXT-X-MEDIA:") {
+            let attrs = parse_attr_list(rest);
             let media_type = attrs.get("TYPE").cloned().unwrap_or_default();
             let Some(uri) = attrs.get("URI").filter(|s| !s.is_empty()) else {
                 continue;
@@ -2077,8 +2077,8 @@ pub fn parse_master_media_tracks(
                     .get("DEFAULT")
                     .is_some_and(|v| v.eq_ignore_ascii_case("YES")),
             });
-        } else if line.starts_with("#EXT-X-STREAM-INF:") {
-            let attrs = parse_attr_list(&line["#EXT-X-STREAM-INF:".len()..]);
+        } else if let Some(rest) = line.strip_prefix("#EXT-X-STREAM-INF:") {
+            let attrs = parse_attr_list(rest);
             let bw = attrs
                 .get("BANDWIDTH")
                 .and_then(|v| v.parse::<u64>().ok())
@@ -2097,27 +2097,26 @@ pub fn parse_master_media_tracks(
             let audio_group = attrs.get("AUDIO").cloned().unwrap_or_default();
             let sub_group = attrs.get("SUBTITLES").cloned().unwrap_or_default();
             pending = Some((bw, codecs, w, h, audio_group, sub_group));
-        } else if !line.starts_with('#') {
-            if let Some((bandwidth, codecs, width, height, audio_group, subtitles_group)) =
+        } else if !line.starts_with('#')
+            && let Some((bandwidth, codecs, width, height, audio_group, subtitles_group)) =
                 pending.take()
-            {
-                videos.push(HlsVideoVariant {
-                    bandwidth,
-                    codecs,
-                    width,
-                    height,
-                    audio_group,
-                    subtitles_group,
-                    uri: resolve(line),
-                });
-            }
+        {
+            videos.push(HlsVideoVariant {
+                bandwidth,
+                codecs,
+                width,
+                height,
+                audio_group,
+                subtitles_group,
+                uri: resolve(line),
+            });
         }
     }
     (renditions, videos)
 }
 
 fn parse_vtt_timestamp_ms(ts: &str) -> Option<u64> {
-    let clean = ts.trim().split_whitespace().next()?;
+    let clean = ts.split_whitespace().next()?;
     let (hms, ms_str) = clean.rsplit_once('.').or_else(|| clean.rsplit_once(','))?;
     let ms = ms_str.get(..ms_str.len().min(3))?.parse::<u64>().ok()?;
     let parts: Vec<&str> = hms.split(':').collect();
@@ -2210,11 +2209,11 @@ async fn prepare_lazy_media_track(
                 req = req.header("Media-User-Token", ut);
             }
         }
-        if let Some((len, off)) = range {
-            if len > 0 {
-                let end = off.saturating_add(len).saturating_sub(1);
-                req = req.header("Range", format!("bytes={off}-{end}"));
-            }
+        if let Some((len, off)) = range
+            && len > 0
+        {
+            let end = off.saturating_add(len).saturating_sub(1);
+            req = req.header("Range", format!("bytes={off}-{end}"));
         }
         let resp = req
             .send()
@@ -2232,11 +2231,9 @@ async fn prepare_lazy_media_track(
             .await
             .map(|b| b.to_vec())
             .map_err(|e| PlaybackError::Io(e.to_string()))?;
-        if !partial {
-            if let Some((len, off)) = range {
-                let end = off.saturating_add(len).min(bytes.len());
-                return Ok(bytes[off.min(bytes.len())..end].to_vec());
-            }
+        if !partial && let Some((len, off)) = range {
+            let end = off.saturating_add(len).min(bytes.len());
+            return Ok(bytes[off.min(bytes.len())..end].to_vec());
         }
         Ok(bytes)
     };
@@ -2283,18 +2280,18 @@ async fn prepare_lazy_media_track(
             .or(key_uri)
             .unwrap_or_default();
         let mut pssh_candidates = Vec::new();
-        if let Some(b64_part) = active_key_uri.split_once(";base64,").map(|(_, b)| b) {
-            if let Ok(decoded) = B64.decode(b64_part.trim()) {
-                pssh_candidates.push(decoded);
-            }
+        if let Some(b64_part) = active_key_uri.split_once(";base64,").map(|(_, b)| b)
+            && let Ok(decoded) = B64.decode(b64_part.trim())
+        {
+            pssh_candidates.push(decoded);
         }
         pssh_candidates.extend(cenc::extract_pssh_boxes(&raw_init));
-        if pssh_candidates.is_empty() {
-            if let Ok((_, Some(def))) = cenc::parse_and_unencrypt_init(&raw_init) {
-                pssh_candidates.push(crate::widevine_cdm::build_pssh_box_from_kid(
-                    &def.default_kid,
-                ));
-            }
+        if pssh_candidates.is_empty()
+            && let Ok((_, Some(def))) = cenc::parse_and_unencrypt_init(&raw_init)
+        {
+            pssh_candidates.push(crate::widevine_cdm::build_pssh_box_from_kid(
+                &def.default_kid,
+            ));
         }
         let key_server = source
             .key_server_url
@@ -2438,12 +2435,12 @@ pub async fn fetch_playable_video_with_cdm(
                     "encrypted progressive video requires Widevine .wvd CDM".into(),
                 ));
             }
-            if pssh_boxes.is_empty() {
-                if let Some(ref def) = tenc_defaults {
-                    pssh_boxes.push(crate::widevine_cdm::build_pssh_box_from_kid(
-                        &def.default_kid,
-                    ));
-                }
+            if pssh_boxes.is_empty()
+                && let Some(ref def) = tenc_defaults
+            {
+                pssh_boxes.push(crate::widevine_cdm::build_pssh_box_from_kid(
+                    &def.default_kid,
+                ));
             }
             let key_server = source
                 .key_server_url
@@ -2520,53 +2517,54 @@ pub async fn fetch_playable_video_with_cdm(
     let video_fut = prepare_lazy_media_track(client, &chosen_video.uri, "video", source, cdm);
     let audio_fut = async {
         match chosen_audio {
-            Some(ref a) => {
-                Ok::<_, PlaybackError>(Some(
-                    prepare_lazy_media_track(client, &a.uri, "audio", source, cdm).await?,
-                ))
-            }
+            Some(ref a) => Ok::<_, PlaybackError>(Some(
+                prepare_lazy_media_track(client, &a.uri, "audio", source, cdm).await?,
+            )),
             None => Ok(None),
         }
     };
     let subs_fut = async {
         let work = async {
-            let fetched_tracks: Vec<Option<SubtitleTrack>> = stream::iter(sub_renditions.into_iter().take(6))
-                .map(|sr| async move {
-                    let sub_pl_bytes = get_raw(sr.uri.clone()).await.ok()?;
-                    let sub_pl_text = String::from_utf8(sub_pl_bytes).ok()?;
-                    let HlsPlaylist::Media { segments, .. } = parse_m3u8(&sr.uri, &sub_pl_text).ok()? else {
-                        return None;
-                    };
-                    let seg_urls: Vec<String> = segments.into_iter().map(|s| s.uri).collect();
-                    let fetched: Vec<Result<Vec<u8>, PlaybackError>> = stream::iter(seg_urls)
-                        .map(|u| get_raw(u))
-                        .buffered(6)
-                        .collect()
-                        .await;
-                    let mut all_cues = Vec::new();
-                    for chunk in fetched.into_iter().flatten() {
-                        if let Ok(s) = String::from_utf8(chunk) {
-                            all_cues.extend(parse_webvtt(&s));
+            let fetched_tracks: Vec<Option<SubtitleTrack>> =
+                stream::iter(sub_renditions.into_iter().take(6))
+                    .map(|sr| async move {
+                        let sub_pl_bytes = get_raw(sr.uri.clone()).await.ok()?;
+                        let sub_pl_text = String::from_utf8(sub_pl_bytes).ok()?;
+                        let HlsPlaylist::Media { segments, .. } =
+                            parse_m3u8(&sr.uri, &sub_pl_text).ok()?
+                        else {
+                            return None;
+                        };
+                        let seg_urls: Vec<String> = segments.into_iter().map(|s| s.uri).collect();
+                        let fetched: Vec<Result<Vec<u8>, PlaybackError>> = stream::iter(seg_urls)
+                            .map(&get_raw)
+                            .buffered(6)
+                            .collect()
+                            .await;
+                        let mut all_cues = Vec::new();
+                        for chunk in fetched.into_iter().flatten() {
+                            if let Ok(s) = String::from_utf8(chunk) {
+                                all_cues.extend(parse_webvtt(&s));
+                            }
                         }
-                    }
-                    all_cues.sort_by_key(|c| c.start_ms);
-                    all_cues.dedup_by(|a, b| a.start_ms == b.start_ms && a.text == b.text);
-                    if all_cues.is_empty() {
-                        return None;
-                    }
-                    Some(SubtitleTrack {
-                        language: sr.language,
-                        name: if sr.name.is_empty() {
-                            "Subtitles".into()
-                        } else {
-                            sr.name
-                        },
-                        cues: all_cues,
+                        all_cues.sort_by_key(|c| c.start_ms);
+                        all_cues.dedup_by(|a, b| a.start_ms == b.start_ms && a.text == b.text);
+                        if all_cues.is_empty() {
+                            return None;
+                        }
+                        Some(SubtitleTrack {
+                            language: sr.language,
+                            name: if sr.name.is_empty() {
+                                "Subtitles".into()
+                            } else {
+                                sr.name
+                            },
+                            cues: all_cues,
+                        })
                     })
-                })
-                .buffer_unordered(6)
-                .collect()
-                .await;
+                    .buffer_unordered(6)
+                    .collect()
+                    .await;
             fetched_tracks.into_iter().flatten().collect::<Vec<_>>()
         };
         tokio::time::timeout(std::time::Duration::from_millis(1500), work)
@@ -2648,13 +2646,11 @@ pub fn extract_live_timed_metadata(segment_bytes: &[u8]) -> Option<crate::traits
         if box_size < 8 || offset + box_size > segment_bytes.len() {
             break;
         }
-        if box_type == b"emsg" {
-            if let Some(payload) = parse_emsg_payload(&segment_bytes[offset + 8..offset + box_size])
-            {
-                if let Some(meta) = parse_id3_timed_metadata(payload) {
-                    return Some(meta);
-                }
-            }
+        if box_type == b"emsg"
+            && let Some(payload) = parse_emsg_payload(&segment_bytes[offset + 8..offset + box_size])
+            && let Some(meta) = parse_id3_timed_metadata(payload)
+        {
+            return Some(meta);
         }
         offset += box_size;
     }
@@ -2739,10 +2735,11 @@ fn parse_id3_timed_metadata(data: &[u8]) -> Option<crate::traits::TimedMetadata>
             b"TPE1" => meta.artist = decode_id3_text(frame_body),
             b"TALB" => meta.album = decode_id3_text(frame_body),
             b"WXXX" => {
-                if let Some((desc, url)) = decode_id3_wxxx(frame_body) {
-                    if desc.starts_with("artwork") && meta.artwork_url.is_empty() {
-                        meta.artwork_url = url;
-                    }
+                if let Some((desc, url)) = decode_id3_wxxx(frame_body)
+                    && desc.starts_with("artwork")
+                    && meta.artwork_url.is_empty()
+                {
+                    meta.artwork_url = url;
                 }
             }
             _ => {}
@@ -2807,7 +2804,9 @@ fn decode_id3_encoded_str(enc: u8, bytes: &[u8]) -> String {
                 (true, bytes)
             };
             let units: Vec<u16> = data
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| {
                     if be {
                         u16::from_be_bytes([c[0], c[1]])
@@ -2825,7 +2824,7 @@ fn decode_id3_encoded_str(enc: u8, bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod timed_metadata_tests {
-    use super::{extract_live_timed_metadata, fairplay_key_uris, HlsKeyEntry};
+    use super::{HlsKeyEntry, extract_live_timed_metadata, fairplay_key_uris};
 
     fn id3_text_frame(id: &[u8; 4], text: &str) -> Vec<u8> {
         let mut body = vec![3u8];

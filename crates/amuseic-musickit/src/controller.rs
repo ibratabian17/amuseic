@@ -386,7 +386,7 @@ impl MusicKitController {
         let sr_hz = self.backend.sample_rate_hz();
         let bit_depth = self.backend.bit_depth();
         let format_khz = if sr_hz > 0 {
-            if sr_hz % 1000 == 0 {
+            if sr_hz.is_multiple_of(1000) {
                 format!("{} kHz", sr_hz / 1000)
             } else {
                 format!("{:.1} kHz", (sr_hz as f64) / 1000.0)
@@ -724,7 +724,7 @@ impl MusicKitController {
                         if self.populate_autoplay_tracks().await {
                             let next_outcome = {
                                 let mut g = self.inner.write().await;
-                                g.queue.next()
+                                g.queue.advance()
                             };
                             if let AdvanceOutcome::MoveTo(_) = next_outcome {
                                 let _ = self.start_current_item().await;
@@ -1135,13 +1135,11 @@ impl MusicKitController {
         if next_loudness_db.is_none()
             && self.sound_check_enabled.load(Ordering::Relaxed)
             && (!next_item.id.is_empty() || next_cid.is_some())
-        {
-            if let Some(na) = self
+            && let Some(na) = self
                 .fetch_audio_analysis_cached(sf, lang, &next_item.id, next_cid)
                 .await
-            {
-                next_loudness_db = na.loudness_db;
-            }
+        {
+            next_loudness_db = na.loudness_db;
         }
 
         (plan, next_loudness_db)
@@ -1200,7 +1198,7 @@ impl MusicKitController {
         if is_video {
             return;
         }
-        let Some(mut next_item) = next_item_opt else {
+        let Some(next_item) = next_item_opt else {
             return;
         };
         if next_item.kind.contains("video") || (next_item.is_live && !full_prepare) {
@@ -1285,7 +1283,7 @@ impl MusicKitController {
             let Ok(resolved) = ctrl
                 .resolver
                 .resolve_asset(
-                    &mut next_item,
+                    &next_item,
                     &opts,
                     &ctrl.client,
                     &ctrl.instance.storekit,
@@ -1579,13 +1577,13 @@ impl MusicKitController {
         my_seq: u64,
     ) -> Result<Option<PlaySource>, ControllerError> {
         let dev_tok = self.client.developer_token(false).await.ok();
-        if let Some(ref dev) = dev_tok {
-            if self.instance.storekit.developer_token().await.is_empty() {
-                self.instance
-                    .storekit
-                    .set_developer_token(dev.as_str())
-                    .await;
-            }
+        if let Some(ref dev) = dev_tok
+            && self.instance.storekit.developer_token().await.is_empty()
+        {
+            self.instance
+                .storekit
+                .set_developer_token(dev.as_str())
+                .await;
         }
         let is_auth = self
             .instance
@@ -1723,10 +1721,7 @@ impl MusicKitController {
                 if let Err(err) = load_res {
                     if is_temp_cache {
                         let cid = media_item.play_params.catalog_id.as_deref().unwrap_or("");
-                        tracing::warn!(
-                            "evicting corrupt temp cache for {}: {err}",
-                            media_item.id
-                        );
+                        tracing::warn!("evicting corrupt temp cache for {}: {err}", media_item.id);
                         self.offline
                             .remove_temp_cache(&media_item.id, cid, audio_quality);
                     }
@@ -1931,7 +1926,6 @@ impl MusicKitController {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn post_start_tasks(
         &self,
         media_item: &MediaItem,
@@ -1942,59 +1936,61 @@ impl MusicKitController {
         loaded_is_preview: bool,
         is_local: bool,
     ) -> Result<(), ControllerError> {
-        if let Some(bg_cache_source) = bg_cache_source {
-            if !loaded_is_preview && !media_item.is_live && self.offline.is_cache_enabled() {
-                let tid = media_item.id.clone();
-                let cid = media_item
-                    .play_params
-                    .catalog_id
-                    .clone()
-                    .unwrap_or_default();
-                let canon = canonical_track_id(&tid, &cid);
-                if !canon.is_empty() && self.offline.try_begin_temp_cache(&canon, audio_quality) {
-                    let offline = Arc::clone(&self.offline);
-                    let backend = Arc::clone(&self.backend);
-                    let sem = Arc::clone(&self.temp_cache_sem);
-                    let detected_fmt = self.backend.current_format();
-                    let dur_ms = be_dur.max(media_item.duration_ms);
-                    tokio::spawn(async move {
-                        struct TempCacheGuard {
-                            offline: Arc<OfflineStorageManager>,
-                            canon: String,
-                            quality: AudioQuality,
+        if let Some(bg_cache_source) = bg_cache_source
+            && !loaded_is_preview
+            && !media_item.is_live
+            && self.offline.is_cache_enabled()
+        {
+            let tid = media_item.id.clone();
+            let cid = media_item
+                .play_params
+                .catalog_id
+                .clone()
+                .unwrap_or_default();
+            let canon = canonical_track_id(&tid, &cid);
+            if !canon.is_empty() && self.offline.try_begin_temp_cache(&canon, audio_quality) {
+                let offline = Arc::clone(&self.offline);
+                let backend = Arc::clone(&self.backend);
+                let sem = Arc::clone(&self.temp_cache_sem);
+                let detected_fmt = self.backend.current_format();
+                let dur_ms = be_dur.max(media_item.duration_ms);
+                tokio::spawn(async move {
+                    struct TempCacheGuard {
+                        offline: Arc<OfflineStorageManager>,
+                        canon: String,
+                        quality: AudioQuality,
+                    }
+                    impl Drop for TempCacheGuard {
+                        fn drop(&mut self) {
+                            self.offline.finish_temp_cache(&self.canon, self.quality);
                         }
-                        impl Drop for TempCacheGuard {
-                            fn drop(&mut self) {
-                                self.offline.finish_temp_cache(&self.canon, self.quality);
-                            }
-                        }
-                        let _guard = TempCacheGuard {
-                            offline: Arc::clone(&offline),
-                            canon,
-                            quality: audio_quality,
+                    }
+                    let _guard = TempCacheGuard {
+                        offline: Arc::clone(&offline),
+                        canon,
+                        quality: audio_quality,
+                    };
+                    let Ok(_permit) = sem.acquire_owned().await else {
+                        return;
+                    };
+                    if let Ok((bytes, fetched_fmt)) =
+                        backend.fetch_full_audio(bg_cache_source).await
+                    {
+                        let eff_fmt = if fetched_fmt != AudioFormat::Unknown {
+                            fetched_fmt
+                        } else {
+                            detected_fmt
                         };
-                        let Ok(_permit) = sem.acquire_owned().await else {
-                            return;
-                        };
-                        if let Ok((bytes, fetched_fmt)) =
-                            backend.fetch_full_audio(bg_cache_source).await
-                        {
-                            let eff_fmt = if fetched_fmt != AudioFormat::Unknown {
-                                fetched_fmt
-                            } else {
-                                detected_fmt
-                            };
-                            let _ = offline.store_temp_cache(
-                                &tid,
-                                &cid,
-                                audio_quality,
-                                eff_fmt,
-                                dur_ms,
-                                &bytes,
-                            );
-                        }
-                    });
-                }
+                        let _ = offline.store_temp_cache(
+                            &tid,
+                            &cid,
+                            audio_quality,
+                            eff_fmt,
+                            dur_ms,
+                            &bytes,
+                        );
+                    }
+                });
             }
         }
 
@@ -2003,19 +1999,20 @@ impl MusicKitController {
             .await
             .map_err(|e| ControllerError::Playback(e.to_string()))?;
         let mut effective_pos = 0u64;
-        if let Some(resume_ms) = resume_pos {
-            if resume_ms > 0 && (is_local || !media_item.is_live) {
-                let target = if be_dur > 0 {
-                    resume_ms.min(be_dur.saturating_sub(1000))
-                } else {
-                    resume_ms
-                };
-                if target > 0 && self.backend.seek(target).await.is_ok() {
-                    effective_pos = target;
-                    let mut g = self.inner.write().await;
-                    g.position_ms = target;
-                    g.active_play_started_ms = Some(target);
-                }
+        if let Some(resume_ms) = resume_pos
+            && resume_ms > 0
+            && (is_local || !media_item.is_live)
+        {
+            let target = if be_dur > 0 {
+                resume_ms.min(be_dur.saturating_sub(1000))
+            } else {
+                resume_ms
+            };
+            if target > 0 && self.backend.seek(target).await.is_ok() {
+                effective_pos = target;
+                let mut g = self.inner.write().await;
+                g.position_ms = target;
+                g.active_play_started_ms = Some(target);
             }
         }
 
@@ -2064,17 +2061,17 @@ impl MusicKitController {
                             }
                         }
                     };
-                    if sound_check_on {
-                        if let Some(loudness_db) = analysis_opt.and_then(|a| a.loudness_db) {
-                            let still_current = inner
-                                .read()
-                                .await
-                                .queue
-                                .current_item()
-                                .is_some_and(|c| c.id == song_id);
-                            if still_current {
-                                backend.set_current_loudness_db(Some(loudness_db));
-                            }
+                    if sound_check_on
+                        && let Some(loudness_db) = analysis_opt.and_then(|a| a.loudness_db)
+                    {
+                        let still_current = inner
+                            .read()
+                            .await
+                            .queue
+                            .current_item()
+                            .is_some_and(|c| c.id == song_id);
+                        if still_current {
+                            backend.set_current_loudness_db(Some(loudness_db));
                         }
                     }
                 });
@@ -2262,7 +2259,7 @@ impl MusicKitController {
                 if self.populate_autoplay_tracks().await {
                     let next_outcome = {
                         let mut g = self.inner.write().await;
-                        g.queue.next()
+                        g.queue.advance()
                     };
                     if let AdvanceOutcome::MoveTo(_) = next_outcome {
                         let _ = self.start_current_item().await;
@@ -2317,13 +2314,13 @@ impl MusicKitController {
         let outcome = {
             let mut g = self.inner.write().await;
             g.pending_resume_position_ms = None;
-            g.queue.next()
+            g.queue.advance()
         };
         match outcome {
             AdvanceOutcome::MoveTo(_) => self.start_current_item().await,
             AdvanceOutcome::NeedAutoplay => {
                 if self.populate_autoplay_tracks().await {
-                    let next_out = self.inner.write().await.queue.next();
+                    let next_out = self.inner.write().await.queue.advance();
                     if let AdvanceOutcome::MoveTo(_) = next_out {
                         return self.start_current_item().await;
                     }
@@ -2663,16 +2660,15 @@ impl MusicKitController {
         }
         match endpoints::create_continuous_station(&self.client, &lang, &seeds).await {
             Ok((new_sid, mut tracks)) => {
-                if tracks.is_empty() {
-                    if let Some(ref st_id) = new_sid {
-                        match endpoints::fetch_station_next_tracks(&self.client, &lang, st_id).await
-                        {
-                            Ok(next_tracks) => tracks = next_tracks,
-                            Err(err) => {
-                                tracing::warn!(
-                                    "autoplay fallback fetch_station_next_tracks({st_id}) failed: {err}"
-                                );
-                            }
+                if tracks.is_empty()
+                    && let Some(ref st_id) = new_sid
+                {
+                    match endpoints::fetch_station_next_tracks(&self.client, &lang, st_id).await {
+                        Ok(next_tracks) => tracks = next_tracks,
+                        Err(err) => {
+                            tracing::warn!(
+                                "autoplay fallback fetch_station_next_tracks({st_id}) failed: {err}"
+                            );
                         }
                     }
                 }
@@ -2786,7 +2782,7 @@ impl MusicKitController {
             let g = self.inner.read().await;
             (g.locale_sf.clone(), g.locale_lang.clone(), g.audio_quality)
         };
-        let mut media_item = MediaItem::from_track_item(&track, None);
+        let media_item = MediaItem::from_track_item(&track, None);
         if media_item.is_live
             || matches!(
                 media_item.kind.as_str(),
@@ -2799,13 +2795,13 @@ impl MusicKitController {
         }
 
         let dev_tok = self.client.developer_token(false).await.ok();
-        if let Some(ref dev) = dev_tok {
-            if self.instance.storekit.developer_token().await.is_empty() {
-                self.instance
-                    .storekit
-                    .set_developer_token(dev.as_str())
-                    .await;
-            }
+        if let Some(ref dev) = dev_tok
+            && self.instance.storekit.developer_token().await.is_empty()
+        {
+            self.instance
+                .storekit
+                .set_developer_token(dev.as_str())
+                .await;
         }
         let is_auth = self
             .instance
@@ -2828,7 +2824,7 @@ impl MusicKitController {
         let resolved = self
             .resolver
             .resolve_asset(
-                &mut media_item,
+                &media_item,
                 &opts,
                 &self.client,
                 &self.instance.storekit,
@@ -2907,20 +2903,14 @@ impl MusicKitController {
         } else {
             tid.as_str()
         };
-        if !lyrics_id.is_empty() {
-            if let Ok(payload) =
+        if !lyrics_id.is_empty()
+            && let Ok(payload) =
                 endpoints::fetch_song_lyrics(&self.client, &sf, &lang, lyrics_id).await
-            {
-                if !payload.ttml.trim().is_empty() {
-                    let _ = self.offline.store_offline_lyrics(
-                        &tid,
-                        &cid,
-                        "ttml",
-                        "apple",
-                        &payload.ttml,
-                    );
-                }
-            }
+            && !payload.ttml.trim().is_empty()
+        {
+            let _ = self
+                .offline
+                .store_offline_lyrics(&tid, &cid, "ttml", "apple", &payload.ttml);
         }
         Ok(rec)
     }

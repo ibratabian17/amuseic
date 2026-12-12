@@ -61,18 +61,17 @@ impl WidevineCdmManager {
         }
         if let Ok(p) = std::env::var("AMUSEIC_WVD_PATH") {
             let trimmed = p.trim();
-            if !trimmed.is_empty() {
-                if let Ok(info) = self.load_wvd_file(Path::new(trimmed)) {
-                    return Some(info);
-                }
+            if !trimmed.is_empty()
+                && let Ok(info) = self.load_wvd_file(Path::new(trimmed))
+            {
+                return Some(info);
             }
         }
-        if let Some(cfg_path) = default_wvd_config_path() {
-            if cfg_path.is_file() {
-                if let Ok(info) = self.load_wvd_file(&cfg_path) {
-                    return Some(info);
-                }
-            }
+        if let Some(cfg_path) = default_wvd_config_path()
+            && cfg_path.is_file()
+            && let Ok(info) = self.load_wvd_file(&cfg_path)
+        {
+            return Some(info);
         }
         if let Ok(info) = self
             .load_wvd_bytes_with_label(BUNDLED_DEFAULT_WVD_B64.as_bytes(), "bundled-default".into())
@@ -149,7 +148,6 @@ impl WidevineCdmManager {
         Ok(info)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn acquire_content_keys(
         &self,
         http: &Client,
@@ -272,10 +270,10 @@ impl WidevineCdmManager {
     }
 
     async fn fetch_service_cert(&self, http: &Client, url: &str) -> Result<Vec<u8>, PlaybackError> {
-        if let Ok(g) = self.state.lock() {
-            if let Some(cached) = g.cert_cache.get(url) {
-                return Ok(cached.clone());
-            }
+        if let Ok(g) = self.state.lock()
+            && let Some(cached) = g.cert_cache.get(url)
+        {
+            return Ok(cached.clone());
         }
         let resp = http
             .get(url)
@@ -450,7 +448,7 @@ pub fn extract_apple_license_b64(json: &Value) -> Result<String, String> {
             .or_else(|| entry.get("customerMessage"))
             .or_else(|| entry.get("errorMessage"))
             .and_then(Value::as_str)
-            .unwrap_or_else(|| match status {
+            .unwrap_or(match status {
                 -1004 => "device limit reached",
                 -1017 => "geo-blocked",
                 -1021 => "subscription or entitlement invalid",

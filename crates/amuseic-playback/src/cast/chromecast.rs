@@ -264,7 +264,7 @@ impl ChromecastSession {
                     break;
                 }
                 tick_count = tick_count.wrapping_add(1);
-                if tick_count % 5 == 0 {
+                if tick_count.is_multiple_of(5) {
                     let _ = hb_tx.send(CastMessage {
                         source_id: SENDER_ID.to_owned(),
                         destination_id: RECEIVER_ID.to_owned(),
@@ -376,66 +376,66 @@ impl ChromecastSession {
                                 }
                             }
                         }
-                    } else if msg_type == "MEDIA_STATUS" {
-                        if let Some(st0) = val.pointer("/status/0") {
-                            if let Some(msid) = st0.get("mediaSessionId").and_then(|v| v.as_i64()) {
-                                rd_media_sid.store(msid, Ordering::SeqCst);
-                            }
-                            let pstate = st0
-                                .get("playerState")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("");
-                            let rate = st0
-                                .get("playbackRate")
-                                .and_then(|v| v.as_f64())
-                                .filter(|r| r.is_finite() && *r > 0.0)
-                                .unwrap_or(1.0);
-                            if pstate == "PLAYING" && last_player_state == "PAUSED" {
-                                let _ = rd_events.send(CastRemoteEvent::Playing);
-                            } else if pstate == "PAUSED" && last_player_state == "PLAYING" {
-                                let _ = rd_events.send(CastRemoteEvent::Paused);
-                            }
-                            if pstate == "PLAYING" || pstate == "PAUSED" {
-                                last_player_state = pstate.to_owned();
-                            }
+                    } else if msg_type == "MEDIA_STATUS"
+                        && let Some(st0) = val.pointer("/status/0")
+                    {
+                        if let Some(msid) = st0.get("mediaSessionId").and_then(|v| v.as_i64()) {
+                            rd_media_sid.store(msid, Ordering::SeqCst);
+                        }
+                        let pstate = st0
+                            .get("playerState")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let rate = st0
+                            .get("playbackRate")
+                            .and_then(|v| v.as_f64())
+                            .filter(|r| r.is_finite() && *r > 0.0)
+                            .unwrap_or(1.0);
+                        if pstate == "PLAYING" && last_player_state == "PAUSED" {
+                            let _ = rd_events.send(CastRemoteEvent::Playing);
+                        } else if pstate == "PAUSED" && last_player_state == "PLAYING" {
+                            let _ = rd_events.send(CastRemoteEvent::Paused);
+                        }
+                        if pstate == "PLAYING" || pstate == "PAUSED" {
+                            last_player_state = pstate.to_owned();
+                        }
 
-                            let remote_dur = st0
-                                .pointer("/media/duration")
-                                .and_then(|v| v.as_f64())
-                                .filter(|d| d.is_finite() && *d > 0.0)
-                                .map(|d| (d * 1000.0).round() as u64);
-                            if let Some(d_ms) = remote_dur {
+                        let remote_dur = st0
+                            .pointer("/media/duration")
+                            .and_then(|v| v.as_f64())
+                            .filter(|d| d.is_finite() && *d > 0.0)
+                            .map(|d| (d * 1000.0).round() as u64);
+                        if let Some(d_ms) = remote_dur
+                            && let Ok(mut clk) = rd_clock.lock()
+                        {
+                            clk.duration_ms = d_ms;
+                        }
+                        if let Some(ct) = st0.get("currentTime").and_then(|v| v.as_f64()) {
+                            if ct.is_finite() && ct >= 0.0 {
+                                let new_ms = (ct * 1000.0).round() as u64;
+                                let jumped = if let Ok(clk) = rd_clock.lock() {
+                                    clk.valid
+                                        && clk
+                                            .estimated_position_ms()
+                                            .is_some_and(|est| est.abs_diff(new_ms) > 2800)
+                                } else {
+                                    false
+                                };
                                 if let Ok(mut clk) = rd_clock.lock() {
-                                    clk.duration_ms = d_ms;
-                                }
-                            }
-                            if let Some(ct) = st0.get("currentTime").and_then(|v| v.as_f64()) {
-                                if ct.is_finite() && ct >= 0.0 {
-                                    let new_ms = (ct * 1000.0).round() as u64;
-                                    let jumped = if let Ok(clk) = rd_clock.lock() {
-                                        clk.valid
-                                            && clk
-                                                .estimated_position_ms()
-                                                .is_some_and(|est| est.abs_diff(new_ms) > 2800)
-                                    } else {
-                                        false
-                                    };
-                                    if let Ok(mut clk) = rd_clock.lock() {
-                                        clk.position_ms = new_ms;
-                                        clk.updated_at = Instant::now();
-                                        clk.playback_rate = rate;
-                                        clk.is_playing = pstate == "PLAYING";
-                                        clk.valid = true;
-                                    }
-                                    if jumped && (pstate == "PLAYING" || pstate == "PAUSED") {
-                                        let _ = rd_events.send(CastRemoteEvent::Seeked(new_ms));
-                                    }
-                                }
-                            } else if !pstate.is_empty() {
-                                if let Ok(mut clk) = rd_clock.lock() {
+                                    clk.position_ms = new_ms;
+                                    clk.updated_at = Instant::now();
+                                    clk.playback_rate = rate;
                                     clk.is_playing = pstate == "PLAYING";
+                                    clk.valid = true;
+                                }
+                                if jumped && (pstate == "PLAYING" || pstate == "PAUSED") {
+                                    let _ = rd_events.send(CastRemoteEvent::Seeked(new_ms));
                                 }
                             }
+                        } else if !pstate.is_empty()
+                            && let Ok(mut clk) = rd_clock.lock()
+                        {
+                            clk.is_playing = pstate == "PLAYING";
                         }
                     }
                 }

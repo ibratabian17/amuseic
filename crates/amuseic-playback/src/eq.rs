@@ -227,8 +227,16 @@ impl BiquadState {
         let y = c.b0 * x + self.z1;
         let nz1 = c.b1 * x - c.a1 * y + self.z2;
         let nz2 = c.b2 * x - c.a2 * y;
-        self.z1 = if nz1.is_finite() && nz1.abs() >= 1e-24 { nz1 } else { 0.0 };
-        self.z2 = if nz2.is_finite() && nz2.abs() >= 1e-24 { nz2 } else { 0.0 };
+        self.z1 = if nz1.is_finite() && nz1.abs() >= 1e-24 {
+            nz1
+        } else {
+            0.0
+        };
+        self.z2 = if nz2.is_finite() && nz2.abs() >= 1e-24 {
+            nz2
+        } else {
+            0.0
+        };
         if y.is_finite() { y } else { 0.0 }
     }
 }
@@ -470,7 +478,8 @@ impl EqAudioProcessor {
         }
 
         // Smooth gain & balance per sample to eliminate zipper noise
-        self.cur_preamp_gain += self.smooth_coeff * (self.target_preamp_gain - self.cur_preamp_gain);
+        self.cur_preamp_gain +=
+            self.smooth_coeff * (self.target_preamp_gain - self.cur_preamp_gain);
         self.cur_bal_l += self.smooth_coeff * (self.target_bal_l - self.cur_bal_l);
         self.cur_bal_r += self.smooth_coeff * (self.target_bal_r - self.cur_bal_r);
 
@@ -557,6 +566,12 @@ impl EqAudioProcessor {
             (l as f32).clamp(-0.999, 0.999),
             (r as f32).clamp(-0.999, 0.999),
         )
+    }
+}
+
+impl Default for EqAudioProcessor {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

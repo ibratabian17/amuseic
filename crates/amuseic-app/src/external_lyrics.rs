@@ -188,13 +188,13 @@ impl LyricsConfig {
             deduped.retain(|p| p != "customKpoe");
         }
 
-        if self.prefer_unison_video && is_video {
-            if let Some(pos) = deduped.iter().position(|p| p == "unison") {
-                if pos > 0 {
-                    let u = deduped.remove(pos);
-                    deduped.insert(0, u);
-                }
-            }
+        if self.prefer_unison_video
+            && is_video
+            && let Some(pos) = deduped.iter().position(|p| p == "unison")
+            && pos > 0
+        {
+            let u = deduped.remove(pos);
+            deduped.insert(0, u);
         }
 
         deduped
@@ -298,10 +298,10 @@ pub fn get_cached_session_lyrics(key: &str) -> Option<CachedLyricsEntry> {
 
 pub fn put_cached_session_lyrics(key: String, entry: CachedLyricsEntry) {
     if let Ok(mut map) = SESSION_LYRICS_CACHE.lock() {
-        if map.len() >= 128 {
-            if let Some(first_key) = map.keys().next().cloned() {
-                map.remove(&first_key);
-            }
+        if map.len() >= 128
+            && let Some(first_key) = map.keys().next().cloned()
+        {
+            map.remove(&first_key);
         }
         map.insert(key, entry);
     }
@@ -312,10 +312,11 @@ pub fn put_song_provider_cache(song_key: &str, provider: &str, parsed: ParsedLyr
         return;
     }
     if let Ok(mut map) = SONG_PROVIDERS_CACHE.lock() {
-        if map.len() >= 32 && !map.contains_key(song_key) {
-            if let Some(first_key) = map.keys().next().cloned() {
-                map.remove(&first_key);
-            }
+        if map.len() >= 32
+            && !map.contains_key(song_key)
+            && let Some(first_key) = map.keys().next().cloned()
+        {
+            map.remove(&first_key);
         }
         map.entry(song_key.to_owned())
             .or_default()
@@ -324,13 +325,10 @@ pub fn put_song_provider_cache(song_key: &str, provider: &str, parsed: ParsedLyr
 }
 
 pub fn get_song_provider_cache(song_key: &str, provider: &str) -> Option<ParsedLyrics> {
-    SONG_PROVIDERS_CACHE
-        .lock()
-        .ok()
-        .and_then(|map| {
-            map.get(song_key)
-                .and_then(|m| m.get(&provider.to_ascii_lowercase()).cloned())
-        })
+    SONG_PROVIDERS_CACHE.lock().ok().and_then(|map| {
+        map.get(song_key)
+            .and_then(|m| m.get(&provider.to_ascii_lowercase()).cloned())
+    })
 }
 
 pub fn get_cached_external_disk(key: &str, ttl_secs: Option<u64>) -> Option<CachedLyricsEntry> {
@@ -436,7 +434,10 @@ impl TrackLyricsQuery {
         } else {
             String::new()
         };
-        format!("{} - {} - {} - {}", self.title, self.artist, self.album, dur)
+        format!(
+            "{} - {} - {} - {}",
+            self.title, self.artist, self.album, dur
+        )
     }
 }
 
@@ -499,10 +500,10 @@ fn serde_urlencoded_pairs(pairs: &[(&str, String)]) -> String {
 fn prioritized_kpoe_servers() -> Vec<String> {
     let last = LAST_KPOE_SERVER.lock().ok().and_then(|g| g.clone());
     let mut out = Vec::with_capacity(KPOE_SERVERS.len());
-    if let Some(ref l) = last {
-        if KPOE_SERVERS.contains(&l.as_str()) {
-            out.push(l.clone());
-        }
+    if let Some(ref l) = last
+        && KPOE_SERVERS.contains(&l.as_str())
+    {
+        out.push(l.clone());
     }
     for &srv in KPOE_SERVERS {
         if last.as_deref() != Some(srv) {
@@ -545,10 +546,10 @@ async fn fetch_kpoe_from_base(
         if !attempt.album.is_empty() {
             params.push(("album", attempt.album.clone()));
         }
-        if let Some(ref isrc) = attempt.isrc {
-            if !isrc.trim().is_empty() {
-                params.push(("isrc", isrc.trim().to_owned()));
-            }
+        if let Some(ref isrc) = attempt.isrc
+            && !isrc.trim().is_empty()
+        {
+            params.push(("isrc", isrc.trim().to_owned()));
         }
         if force_reload {
             params.push(("forceReload", "true".to_owned()));
@@ -570,8 +571,6 @@ async fn fetch_kpoe_from_base(
                 }
                 return Some(parsed);
             }
-        } else if resp.status().as_u16() == 403 {
-            return None;
         } else if resp.status().as_u16() != 404 {
             return None;
         }
@@ -587,8 +586,7 @@ async fn fetch_kpoe(
     opts: &ParseOptions,
 ) -> Option<ParsedLyrics> {
     if let Some(custom) = custom_url.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(p) =
-            fetch_kpoe_from_base(custom, query, source_order, force_reload, opts).await
+        if let Some(p) = fetch_kpoe_from_base(custom, query, source_order, force_reload, opts).await
         {
             return Some(p);
         }
@@ -703,10 +701,10 @@ fn clean_base_title(s: &str) -> String {
     let lower = stripped.to_lowercase();
     let mut cut_at = lower.len();
     for marker in [" feat. ", " feat ", " ft. ", " ft ", " with "] {
-        if let Some(pos) = lower.find(marker) {
-            if pos < cut_at {
-                cut_at = pos;
-            }
+        if let Some(pos) = lower.find(marker)
+            && pos < cut_at
+        {
+            cut_at = pos;
         }
     }
     normalize_match_str(&lower[..cut_at])
@@ -734,14 +732,14 @@ fn pick_best_lrcred_match<'a>(query: &TrackLyricsQuery, results: &'a [Value]) ->
     }
     if let Some(ref isrc) = query.isrc {
         let target = isrc.trim().to_ascii_uppercase();
-        if !target.is_empty() {
-            if let Some(m) = results.iter().find(|r| {
+        if !target.is_empty()
+            && let Some(m) = results.iter().find(|r| {
                 r.get("isrc")
                     .and_then(Value::as_str)
                     .is_some_and(|s| s.trim().eq_ignore_ascii_case(&target))
-            }) {
-                return Some(m);
-            }
+            })
+        {
+            return Some(m);
         }
     }
 
@@ -772,7 +770,9 @@ fn pick_best_lrcred_match<'a>(query: &TrackLyricsQuery, results: &'a [Value]) ->
         }
 
         let item_duration = r.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
-        if target_duration > 0.0 && item_duration > 0.0 && (item_duration - target_duration).abs() > 2.0
+        if target_duration > 0.0
+            && item_duration > 0.0
+            && (item_duration - target_duration).abs() > 2.0
         {
             continue;
         }
@@ -1024,10 +1024,8 @@ pub async fn fetch_external_specific(
 ) -> Option<(String, ParsedLyrics)> {
     let p = provider.trim().to_ascii_lowercase();
     let song_key = query.cache_key();
-    if !force_reload {
-        if let Some(cached) = get_song_provider_cache(&song_key, &p) {
-            return Some((p, cached));
-        }
+    if !force_reload && let Some(cached) = get_song_provider_cache(&song_key, &p) {
+        return Some((p, cached));
     }
 
     let kpoe_order = config.normalized_kpoe_source_order();
@@ -1097,12 +1095,11 @@ pub async fn fetch_external_best(
 
     for (priority, prov) in providers.iter().enumerate() {
         let q = query.clone();
-        let o = opts.clone();
+        let o = *opts;
         let cfg = config.clone();
         let prov_owned = prov.clone();
         set.spawn(async move {
-            let parsed =
-                fetch_external_specific(&prov_owned, &q, &cfg, force_reload, &o).await;
+            let parsed = fetch_external_specific(&prov_owned, &q, &cfg, force_reload, &o).await;
             (priority, parsed)
         });
     }
@@ -1114,11 +1111,11 @@ pub async fn fetch_external_best(
             if pending.contains(&i) {
                 continue;
             }
-            if let Some((_, _, sc)) = slot {
-                if best_idx.is_none() || *sc > best_score {
-                    best_score = *sc;
-                    best_idx = Some(i);
-                }
+            if let Some((_, _, sc)) = slot
+                && (best_idx.is_none() || *sc > best_score)
+            {
+                best_score = *sc;
+                best_idx = Some(i);
             }
         }
         best_idx.map(|i| (i, best_score))
@@ -1230,13 +1227,19 @@ mod tests {
         };
 
         put_cached_external_disk_at(&path, &entry, 1_000_000);
-        let hit =
-            get_cached_external_disk_at(&path, 1_000_000 + CACHE_TTL_AGGRESSIVE_SECS - 1, CACHE_TTL_AGGRESSIVE_SECS);
+        let hit = get_cached_external_disk_at(
+            &path,
+            1_000_000 + CACHE_TTL_AGGRESSIVE_SECS - 1,
+            CACHE_TTL_AGGRESSIVE_SECS,
+        );
         assert!(hit.is_some());
         assert_eq!(hit.unwrap().provider, "lrclib");
 
-        let miss =
-            get_cached_external_disk_at(&path, 1_000_000 + CACHE_TTL_AGGRESSIVE_SECS, CACHE_TTL_AGGRESSIVE_SECS);
+        let miss = get_cached_external_disk_at(
+            &path,
+            1_000_000 + CACHE_TTL_AGGRESSIVE_SECS,
+            CACHE_TTL_AGGRESSIVE_SECS,
+        );
         assert!(miss.is_none());
         assert!(!path.exists());
         let _ = std::fs::remove_dir_all(&dir);

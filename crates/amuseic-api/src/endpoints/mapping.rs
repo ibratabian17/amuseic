@@ -110,10 +110,9 @@ pub(super) fn resolve_or_inline<'a>(mapper: &'a ResourceMapper, item: &'a Value)
     if let (Some(id), Some(kind)) = (
         item.get("id").and_then(Value::as_str),
         item.get("type").and_then(Value::as_str),
-    ) {
-        if let Some(resolved) = mapper.resource(id, kind) {
-            return resolved;
-        }
+    ) && let Some(resolved) = mapper.resource(id, kind)
+    {
+        return resolved;
     }
     item
 }
@@ -307,13 +306,12 @@ pub(super) fn hero_card_artwork_from_value(v: &Value, w: u32, h: u32) -> Option<
         if let Some(raw) = v
             .pointer(&format!("/attributes/editorialArtwork/{key}/url"))
             .and_then(Value::as_str)
+            && !raw.is_empty()
         {
-            if !raw.is_empty() {
-                return Some((
-                    format_artwork_url_js(raw, w, h, Some("sr"), None, ArtworkFormat::Webp, 2.0),
-                    is_22_9,
-                ));
-            }
+            return Some((
+                format_artwork_url_js(raw, w, h, Some("sr"), None, ArtworkFormat::Webp, 2.0),
+                is_22_9,
+            ));
         }
     }
     None
@@ -815,10 +813,10 @@ pub(super) fn track_with_catalog_fallback(
                 .unwrap_or(0);
         }
     }
-    if t.artist_id.is_empty() {
-        if let Some(first) = t.artists.first() {
-            t.artist_id = first.id.clone();
-        }
+    if t.artist_id.is_empty()
+        && let Some(first) = t.artists.first()
+    {
+        t.artist_id = first.id.clone();
     }
     t
 }
@@ -868,7 +866,10 @@ async fn fetch_artist_names_by_ids(
         let q = AmpQuery::new(lang)
             .param("ids", &joined)
             .param("fields[artists]", "name,url");
-        let Ok(body) = client.get_json(&format!("/v1/catalog/{sf}/artists"), &q).await else {
+        let Ok(body) = client
+            .get_json(&format!("/v1/catalog/{sf}/artists"), &q)
+            .await
+        else {
             continue;
         };
         let mapper = ResourceMapper::from_response(&body);
@@ -916,10 +917,10 @@ pub(super) async fn hydrate_artist_credits_names(
         return;
     }
     for cr in credits.iter_mut() {
-        if cr.name.is_empty() {
-            if let Some(nm) = names.get(&cr.id) {
-                cr.name = nm.clone();
-            }
+        if cr.name.is_empty()
+            && let Some(nm) = names.get(&cr.id)
+        {
+            cr.name = nm.clone();
         }
     }
 }
@@ -1011,9 +1012,7 @@ pub(super) async fn hydrate_tracks_artists(
         {
             tr.artists = new_credits.clone();
         }
-        if (tr.artist_id.is_empty() || tr.artist_id.starts_with("r."))
-            && !tr.artists.is_empty()
-        {
+        if (tr.artist_id.is_empty() || tr.artist_id.starts_with("r.")) && !tr.artists.is_empty() {
             tr.artist_id = tr.artists[0].id.clone();
         }
     }
@@ -1035,10 +1034,10 @@ pub(super) async fn hydrate_tracks_artists(
         if !names.is_empty() {
             for tr in tracks.iter_mut() {
                 for cr in &mut tr.artists {
-                    if cr.name.is_empty() {
-                        if let Some(nm) = names.get(&cr.id) {
-                            cr.name = nm.clone();
-                        }
+                    if cr.name.is_empty()
+                        && let Some(nm) = names.get(&cr.id)
+                    {
+                        cr.name = nm.clone();
                     }
                 }
             }
@@ -1249,11 +1248,11 @@ pub(super) async fn hydrate_library_detail_user_states(
             tr.rating = rating;
             tr.is_favorited = rating == 1;
         }
-        if !tr.is_favorited {
-            if let Some(&(_, rating)) = cat_track_states.get(&tr.catalog_id) {
-                tr.rating = rating;
-                tr.is_favorited = rating == 1;
-            }
+        if !tr.is_favorited
+            && let Some(&(_, rating)) = cat_track_states.get(&tr.catalog_id)
+        {
+            tr.rating = rating;
+            tr.is_favorited = rating == 1;
         }
     }
 }

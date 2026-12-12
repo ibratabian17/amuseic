@@ -53,6 +53,9 @@ struct SeigGroupEntry {
     constant_iv: Vec<u8>,
 }
 
+/// Samples that share one Temari decryption template, as `(offset, len)` ranges.
+type TemariBatch = (Arc<TemariTemplate>, Vec<(usize, usize)>);
+
 fn read_box_header(buf: &[u8], pos: usize) -> Option<(usize, usize, [u8; 4])> {
     if pos + 8 > buf.len() {
         return None;
@@ -90,7 +93,9 @@ fn extract_init_timing(buf: &[u8]) -> Option<(u32, u64)> {
     let mut timescale = None;
     let mut elst_media_time = 0u64;
     walk_init_timing(buf, 0, buf.len(), &mut timescale, &mut elst_media_time);
-    timescale.filter(|&ts| ts > 0).map(|ts| (ts, elst_media_time))
+    timescale
+        .filter(|&ts| ts > 0)
+        .map(|ts| (ts, elst_media_time))
 }
 
 fn walk_init_timing(
@@ -304,14 +309,13 @@ fn walk_stsd_mut(
             if stripped.is_none() && entry_end > payload_start + 16 {
                 let mut k = payload_start + 8;
                 while k + 12 <= entry_end {
-                    if &buf[k + 4..k + 8] == b"sinf" {
-                        if let Some((_, ssize, _)) = read_box_header(&buf[..entry_end], k) {
-                            if ssize >= 12 {
-                                stripped = inspect_and_strip_sinf(buf, k, k + ssize);
-                                if stripped.is_some() {
-                                    break;
-                                }
-                            }
+                    if &buf[k + 4..k + 8] == b"sinf"
+                        && let Some((_, ssize, _)) = read_box_header(&buf[..entry_end], k)
+                        && ssize >= 12
+                    {
+                        stripped = inspect_and_strip_sinf(buf, k, k + ssize);
+                        if stripped.is_some() {
+                            break;
                         }
                     }
                     k += 1;
@@ -518,23 +522,15 @@ pub fn decrypt_fragment_buffer_with_temari(
             }
         } else if &fourcc == b"moof" {
             pending_moof = Some(pos);
-        } else if &fourcc == b"mdat" {
-            if let Some(moof_pos) = pending_moof.take() {
-                let Some(def) = top_defaults.as_ref() else {
-                    return Err(PlaybackError::DrmRequired(
-                        "fMP4 moof+mdat encountered before sinf/tenc defaults".into(),
-                    ));
-                };
-                decrypt_moof_mdat_pair(
-                    &mut out,
-                    moof_pos,
-                    pos,
-                    hdr,
-                    def,
-                    keys,
-                    fairplay_templates,
-                )?;
-            }
+        } else if &fourcc == b"mdat"
+            && let Some(moof_pos) = pending_moof.take()
+        {
+            let Some(def) = top_defaults.as_ref() else {
+                return Err(PlaybackError::DrmRequired(
+                    "fMP4 moof+mdat encountered before sinf/tenc defaults".into(),
+                ));
+            };
+            decrypt_moof_mdat_pair(&mut out, moof_pos, pos, hdr, def, keys, fairplay_templates)?;
         }
         pos += size;
     }
@@ -636,13 +632,14 @@ fn decrypt_moof_mdat_pair(
 
     let mut sample_cursor = mdat_pos + mdat_hdr;
     let mut idx = 0usize;
-    let mut temari_batches: Vec<(Arc<TemariTemplate>, Vec<(usize, usize)>)> = Vec::new();
+    let mut temari_batches: Vec<TemariBatch> = Vec::new();
 
     for (data_offset, sample_sizes) in trun_runs {
-        if let Some(off) = data_offset {
-            if off >= 0 && (moof_pos + off as usize) >= mdat_pos {
-                sample_cursor = moof_pos + off as usize;
-            }
+        if let Some(off) = data_offset
+            && off >= 0
+            && (moof_pos + off as usize) >= mdat_pos
+        {
+            sample_cursor = moof_pos + off as usize;
         }
         for sample_len_u32 in sample_sizes {
             let sample_len = sample_len_u32 as usize;
@@ -718,8 +715,9 @@ fn decrypt_moof_mdat_pair(
                         .then(|| fairplay_templates.values().next().unwrap())
                 }) {
                     if subsamples.is_empty() {
-                        if let Some((_, ranges)) =
-                            temari_batches.iter_mut().find(|(t, _)| Arc::ptr_eq(t, tmpl))
+                        if let Some((_, ranges)) = temari_batches
+                            .iter_mut()
+                            .find(|(t, _)| Arc::ptr_eq(t, tmpl))
                         {
                             ranges.push((sample_cursor, sample_len));
                         } else {
@@ -762,11 +760,7 @@ fn decrypt_moof_mdat_pair(
     Ok(())
 }
 
-fn decrypt_temari_subsamples(
-    sample: &mut [u8],
-    tmpl: &TemariTemplate,
-    subsamples: &[(u16, u32)],
-) {
+fn decrypt_temari_subsamples(sample: &mut [u8], tmpl: &TemariTemplate, subsamples: &[(u16, u32)]) {
     let mut encrypted = Vec::new();
     let mut positions = Vec::with_capacity(subsamples.len());
     let mut pos = 0usize;

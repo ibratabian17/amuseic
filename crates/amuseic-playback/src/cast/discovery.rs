@@ -16,13 +16,10 @@ const SVC_RAOP: &str = "_raop._tcp.local";
 /// Discovers Chromecast (mDNS), AirPlay (mDNS), and DLNA/UPnP (SSDP) devices
 /// concurrently on the local network.
 pub async fn discover_all(http: &Client, timeout: Duration) -> Vec<CastDevice> {
-    let (mdns_res, ssdp_res) = tokio::join!(
-        discover_mdns(timeout),
-        discover_ssdp(http, timeout),
-    );
+    let (mdns_res, ssdp_res) = tokio::join!(discover_mdns(timeout), discover_ssdp(http, timeout),);
 
     let mut by_id: HashMap<String, CastDevice> = HashMap::new();
-    for dev in mdns_res.into_iter().chain(ssdp_res.into_iter()) {
+    for dev in mdns_res.into_iter().chain(ssdp_res) {
         by_id
             .entry(dev.id.clone())
             .and_modify(|existing| {
@@ -327,11 +324,7 @@ fn clean_mdns_instance_name(instance: &str, svc: &str) -> String {
     if let Some(stripped) = instance.strip_suffix(&suffix) {
         return stripped.to_owned();
     }
-    instance
-        .split('.')
-        .next()
-        .unwrap_or(instance)
-        .to_owned()
+    instance.split('.').next().unwrap_or(instance).to_owned()
 }
 
 async fn discover_ssdp(http: &Client, timeout: Duration) -> Vec<CastDevice> {
@@ -368,12 +361,12 @@ async fn discover_ssdp(http: &Client, timeout: Duration) -> Vec<CastDevice> {
             Ok(Ok((n, _))) => {
                 let text = String::from_utf8_lossy(&buf[..n]);
                 for line in text.lines() {
-                    if let Some((k, v)) = line.split_once(':') {
-                        if k.trim().eq_ignore_ascii_case("LOCATION") {
-                            let loc = v.trim();
-                            if loc.starts_with("http://") || loc.starts_with("https://") {
-                                locations.insert(loc.to_owned());
-                            }
+                    if let Some((k, v)) = line.split_once(':')
+                        && k.trim().eq_ignore_ascii_case("LOCATION")
+                    {
+                        let loc = v.trim();
+                        if loc.starts_with("http://") || loc.starts_with("https://") {
+                            locations.insert(loc.to_owned());
                         }
                     }
                 }
@@ -445,15 +438,15 @@ pub async fn fetch_dlna_description(http: &Client, location: &str) -> Option<Cas
                         _ => {}
                     }
                 }
-                if !ctrl_url.is_empty() {
-                    if let Ok(resolved) = base_url.join(ctrl_url) {
-                        if svc_type.contains("AVTransport") && av_transport_url.is_none() {
-                            av_transport_url = Some(resolved.to_string());
-                        } else if svc_type.contains("RenderingControl")
-                            && rendering_control_url.is_none()
-                        {
-                            rendering_control_url = Some(resolved.to_string());
-                        }
+                if !ctrl_url.is_empty()
+                    && let Ok(resolved) = base_url.join(ctrl_url)
+                {
+                    if svc_type.contains("AVTransport") && av_transport_url.is_none() {
+                        av_transport_url = Some(resolved.to_string());
+                    } else if svc_type.contains("RenderingControl")
+                        && rendering_control_url.is_none()
+                    {
+                        rendering_control_url = Some(resolved.to_string());
                     }
                 }
             }

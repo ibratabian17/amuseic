@@ -235,10 +235,11 @@ impl ClockState {
         self.anchor_media_sec = current_time_sec;
         self.anchor_perf_ms = Some(sync_meta.and_then(|m| m.timestamp_ms).unwrap_or(now_ms));
 
-        if let Some(rate) = sync_meta.and_then(|m| m.playback_rate) {
-            if rate.is_finite() && rate > 0.0 {
-                self.playback_rate = rate;
-            }
+        if let Some(rate) = sync_meta.and_then(|m| m.playback_rate)
+            && rate.is_finite()
+            && rate > 0.0
+        {
+            self.playback_rate = rate;
         }
         if let Some(playing) = sync_meta.and_then(|m| m.is_playing) {
             self.is_playing = playing;
@@ -325,7 +326,7 @@ pub fn get_line_index_at_time(lines: &[TimedLine], time_ms: f64, start_hint_inde
                 return start_hint_index + 1;
             }
         }
-        if start_hint_index - 1 >= 0 {
+        if start_hint_index > 0 {
             let prev_line = &lines[hi - 1];
             if time_ms >= prev_line.start_time_ms && time_ms < prev_line.end_time_ms {
                 return start_hint_index - 1;
@@ -545,12 +546,12 @@ pub fn update_lyrics_highlight_with_fade_durations(
         .last_highlight_time
         .is_some_and(|last| (last - adjusted_input) > BACKWARD_SEEK_THRESHOLD_MS);
     let mut current_time = adjusted_input;
-    if !is_force_scroll && !is_backward_seek {
-        if let Some(last) = state.last_highlight_time {
-            if current_time < last {
-                current_time = last;
-            }
-        }
+    if !is_force_scroll
+        && !is_backward_seek
+        && let Some(last) = state.last_highlight_time
+        && current_time < last
+    {
+        current_time = last;
     }
     state.last_highlight_time = Some(current_time);
 
@@ -562,12 +563,11 @@ pub fn update_lyrics_highlight_with_fade_durations(
 
     let scroll_look_ahead_ms = -state.suggested_line_offset_ms;
     let mut predictive_time = current_time + scroll_look_ahead_ms;
-    if !is_seek {
-        if let Some(last_pred) = state.last_predictive_time {
-            if predictive_time < last_pred {
-                predictive_time = last_pred;
-            }
-        }
+    if !is_seek
+        && let Some(last_pred) = state.last_predictive_time
+        && predictive_time < last_pred
+    {
+        predictive_time = last_pred;
     }
     state.last_predictive_time = Some(predictive_time);
 
@@ -699,10 +699,10 @@ pub fn update_lyrics_highlight_with_fade_durations(
                 .map(|l| l.end_time_ms)
                 .unwrap_or(f64::NEG_INFINITY);
             for &idx in &state.active_line_indices {
-                if let Some(l) = lines.get(idx) {
-                    if l.end_time_ms > max_prev_end_ms {
-                        max_prev_end_ms = l.end_time_ms;
-                    }
+                if let Some(l) = lines.get(idx)
+                    && l.end_time_ms > max_prev_end_ms
+                {
+                    max_prev_end_ms = l.end_time_ms;
                 }
             }
             let inactive_after = (predictive_time - max_prev_end_ms)
@@ -710,10 +710,10 @@ pub fn update_lyrics_highlight_with_fade_durations(
 
             if !exited_gap_line && !exited_last_lyric_line && !inactive_after {
                 for &idx in &state.active_line_indices {
-                    if let Some(l) = lines.get(idx) {
-                        if !l.is_gap {
-                            raw_active_indices.push(idx);
-                        }
+                    if let Some(l) = lines.get(idx)
+                        && !l.is_gap
+                    {
+                        raw_active_indices.push(idx);
                     }
                 }
             }

@@ -11,8 +11,6 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
-
-
 fn probe_ffmpeg_path() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(explicit) = std::env::var("AMUSEIC_FFMPEG_PATH") {
@@ -41,10 +39,10 @@ fn probe_ffmpeg_path() -> Option<PathBuf> {
             .stderr(Stdio::null());
         #[cfg(target_os = "windows")]
         cmd.creation_flags(0x08000000);
-        if let Ok(status) = cmd.status() {
-            if status.success() {
-                return Some(cand);
-            }
+        if let Ok(status) = cmd.status()
+            && status.success()
+        {
+            return Some(cand);
         }
     }
     None
@@ -68,7 +66,7 @@ pub fn is_ffmpeg_available() -> bool {
 
 pub(super) fn detect_best_h264_encoder(ffmpeg: &Path) -> &'static str {
     static ENCODER: OnceLock<&'static str> = OnceLock::new();
-    *ENCODER.get_or_init(|| {
+    ENCODER.get_or_init(|| {
         let mut cmd = Command::new(ffmpeg);
         cmd.args(["-hide_banner", "-encoders"])
             .stdin(Stdio::null())
@@ -206,7 +204,11 @@ impl TvFfmpegPipeline {
                 ]);
             }
             "libx264" => {
-                let preset = if width >= 1920 && fps >= 60 { "ultrafast" } else { "veryfast" };
+                let preset = if width >= 1920 && fps >= 60 {
+                    "ultrafast"
+                } else {
+                    "veryfast"
+                };
                 cmd.args([
                     "-preset",
                     preset,
@@ -266,7 +268,7 @@ impl TvFfmpegPipeline {
 
         let stop = Arc::new(AtomicBool::new(false));
         let mut initial_frame = vec![0u8; frame_bytes];
-        for px in initial_frame.chunks_exact_mut(4) {
+        for px in initial_frame.as_chunks_mut::<4>().0 {
             px[0] = 14;
             px[1] = 14;
             px[2] = 20;
@@ -327,10 +329,10 @@ impl TvFfmpegPipeline {
                 let mut next_tick = Instant::now();
                 let mut scratch = vec![0u8; frame_bytes];
                 while !video_stop.load(Ordering::Relaxed) {
-                    if let Ok(guard) = video_latest.lock() {
-                        if guard.len() == frame_bytes {
-                            scratch.copy_from_slice(&guard);
-                        }
+                    if let Ok(guard) = video_latest.lock()
+                        && guard.len() == frame_bytes
+                    {
+                        scratch.copy_from_slice(&guard);
                     }
                     if stdin.write_all(&scratch).is_err() {
                         break;
@@ -387,11 +389,11 @@ impl TvFfmpegPipeline {
 
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Ok(mut guard) = self.child.lock() {
-            if let Some(mut c) = guard.take() {
-                let _ = c.kill();
-                let _ = c.wait();
-            }
+        if let Ok(mut guard) = self.child.lock()
+            && let Some(mut c) = guard.take()
+        {
+            let _ = c.kill();
+            let _ = c.wait();
         }
     }
 }

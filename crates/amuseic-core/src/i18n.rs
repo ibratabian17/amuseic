@@ -325,10 +325,7 @@ mod tests {
             cat.t("Amuseic.Detail.UpdatedDate", &[("date", "Today")]),
             "Updated Today"
         );
-        assert_eq!(
-            cat.plural("Amuseic.Detail.Duration.Song", 1, &[]),
-            "1 song"
-        );
+        assert_eq!(cat.plural("Amuseic.Detail.Duration.Song", 1, &[]), "1 song");
         assert_eq!(
             cat.plural("Amuseic.Detail.Duration.Song", 12, &[]),
             "12 songs"
@@ -342,5 +339,4 @@ mod tests {
             "3 Friends Listening"
         );
     }
-
 }

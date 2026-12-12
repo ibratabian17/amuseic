@@ -34,10 +34,10 @@ fn main() {
     }
 
     fn find_qt_tool(tool: &str, env_override: &str) -> PathBuf {
-        if let Ok(p) = std::env::var(env_override) {
-            if !p.trim().is_empty() {
-                return PathBuf::from(p);
-            }
+        if let Ok(p) = std::env::var(env_override)
+            && !p.trim().is_empty()
+        {
+            return PathBuf::from(p);
         }
         let tool_exe = host_tool_name(tool);
         for key in ["QT_HOST_BINS", "QT_HOST_LIBEXECS"] {
@@ -78,7 +78,10 @@ fn main() {
     // Runs qsb unless dst is already newer than src; an unconditional bake
     // rewrites the .qsb on every build and dirties the build script.
     fn bake_shader(qsb: &Path, src: &Path, dst: &Path) {
-        let up_to_date = match (dst.metadata().and_then(|m| m.modified()), src.metadata().and_then(|m| m.modified())) {
+        let up_to_date = match (
+            dst.metadata().and_then(|m| m.modified()),
+            src.metadata().and_then(|m| m.modified()),
+        ) {
             (Ok(d), Ok(s)) => d >= s,
             _ => false,
         };
@@ -221,10 +224,16 @@ fn main() {
 
     let moc = find_qt_tool("moc", "MOC_PATH");
     let moc_headers = [
-        (manifest_dir.join("src/text_blur_rhi.h"), "moc_text_blur_rhi.cpp"),
+        (
+            manifest_dir.join("src/text_blur_rhi.h"),
+            "moc_text_blur_rhi.cpp",
+        ),
         (official_line_h.clone(), "moc_lyriclineitem.cpp"),
         (official_spring_h.clone(), "moc_lyricsspringengine.cpp"),
-        (manifest_dir.join("src/yourlyrics_bridge.h"), "moc_yourlyrics_bridge.cpp"),
+        (
+            manifest_dir.join("src/yourlyrics_bridge.h"),
+            "moc_yourlyrics_bridge.cpp",
+        ),
     ];
     let mut moc_outputs = Vec::new();
     for (hdr_path, out_name) in moc_headers {

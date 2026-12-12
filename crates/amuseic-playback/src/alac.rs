@@ -56,10 +56,11 @@ pub fn extract_alac_config_from_init(init_bytes: &[u8]) -> Option<AlacConfig> {
         if size < 8 || pos + size > init_bytes.len() {
             break;
         }
-        if fourcc == b"alac" && size >= 36 {
-            if let Some(cfg) = AlacConfig::from_alac_box_payload(&init_bytes[pos + 8..pos + size]) {
-                return Some(cfg);
-            }
+        if fourcc == b"alac"
+            && size >= 36
+            && let Some(cfg) = AlacConfig::from_alac_box_payload(&init_bytes[pos + 8..pos + size])
+        {
+            return Some(cfg);
         }
         if matches!(
             fourcc,
@@ -72,21 +73,13 @@ pub fn extract_alac_config_from_init(init_bytes: &[u8]) -> Option<AlacConfig> {
             } else {
                 pos + 8
             };
-            if start < pos + size {
-                if let Some(cfg) = extract_alac_config_from_init(&init_bytes[start..pos + size]) {
-                    return Some(cfg);
-                }
+            if start < pos + size
+                && let Some(cfg) = extract_alac_config_from_init(&init_bytes[start..pos + size])
+            {
+                return Some(cfg);
             }
         }
         pos += size;
     }
     None
-}
-
-pub fn ensure_alac_end_marker(packet: &mut Vec<u8>) {
-    if packet.is_empty() {
-        return;
-    }
-    let last = *packet.last().unwrap();
-    let _ = last;
 }

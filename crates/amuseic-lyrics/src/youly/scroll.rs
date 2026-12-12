@@ -279,12 +279,12 @@ impl ScrollRuntime {
     }
 
     pub fn poll_user_scroll_idle(&mut self, now_ms: f64) -> bool {
-        if let Some(deadline) = self.user_scroll_idle_deadline_ms {
-            if now_ms >= deadline {
-                self.is_user_controlling_scroll = false;
-                self.user_scroll_idle_deadline_ms = None;
-                return true;
-            }
+        if let Some(deadline) = self.user_scroll_idle_deadline_ms
+            && now_ms >= deadline
+        {
+            self.is_user_controlling_scroll = false;
+            self.user_scroll_idle_deadline_ms = None;
+            return true;
         }
         false
     }
@@ -340,7 +340,6 @@ impl ScrollRuntime {
         (delay - elapsed).max(0.0)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn scroll_to_active_line(
         &mut self,
         lines: &[LineGeometry],
@@ -405,7 +404,6 @@ impl ScrollRuntime {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn animate_scroll(
         &mut self,
         lines: &[LineGeometry],
@@ -501,15 +499,14 @@ impl ScrollRuntime {
         self.is_animating = false;
 
         let mut pending = self.pending_update.take()?;
-        if !self.is_user_controlling_scroll {
-            if let Some(p_top) = primary_offset_top {
-                pending = scroll_padding_top - p_top;
-            }
+        if !self.is_user_controlling_scroll
+            && let Some(p_top) = primary_offset_top
+        {
+            pending = scroll_padding_top - p_top;
         }
         Some(pending)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn animate_bg_vocal_reflow(
         &mut self,
         line_count: usize,
@@ -639,7 +636,6 @@ impl ScrollRuntime {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn animate_display_mode_in_place_flip(
         &mut self,
         before_tops: &[(usize, f64)],
@@ -655,19 +651,19 @@ impl ScrollRuntime {
         let mut new_scroll_top = None;
         let mut scroll_top_after = scroll_top_before;
 
-        if let (Some(a_before), Some(a_idx)) = (anchor_top_before, anchor_idx) {
-            if let Some(a_geom) = after_geoms.get(a_idx) {
-                let anchor_delta = a_geom.offset_top - a_before;
-                if anchor_delta.abs() >= FLIP_EPSILON_PX {
-                    let max_scroll = (scroll_height_after - client_height).max(0.0);
-                    let next_top = (scroll_top_before + anchor_delta).clamp(0.0, max_scroll);
-                    applied = next_top - scroll_top_before;
-                    scroll_top_after = next_top;
-                    new_scroll_top = Some(next_top);
-                    self.current_scroll_offset = -next_top;
-                    if let Some(p) = &mut self.pending_update {
-                        *p -= applied;
-                    }
+        if let (Some(a_before), Some(a_idx)) = (anchor_top_before, anchor_idx)
+            && let Some(a_geom) = after_geoms.get(a_idx)
+        {
+            let anchor_delta = a_geom.offset_top - a_before;
+            if anchor_delta.abs() >= FLIP_EPSILON_PX {
+                let max_scroll = (scroll_height_after - client_height).max(0.0);
+                let next_top = (scroll_top_before + anchor_delta).clamp(0.0, max_scroll);
+                applied = next_top - scroll_top_before;
+                scroll_top_after = next_top;
+                new_scroll_top = Some(next_top);
+                self.current_scroll_offset = -next_top;
+                if let Some(p) = &mut self.pending_update {
+                    *p -= applied;
                 }
             }
         }
@@ -799,7 +795,6 @@ pub fn capture_scroll_snapshot(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn plan_animate_scroll(
     lines: &[LineGeometry],
     snapshot: &ScrollSnapshot,
@@ -845,12 +840,13 @@ pub fn plan_animate_scroll(
     } else {
         cfg.zeta
     };
-    if cfg.dynamic_zeta && !force_scroll {
-        if let Some(gap_t) = scroll_gap_t {
-            zeta = cfg.zeta_tight + (cfg.zeta_wide - cfg.zeta_tight) * gap_t;
-            if is_relax_mode {
-                zeta = 0.95_f64.min(zeta + 0.05);
-            }
+    if cfg.dynamic_zeta
+        && !force_scroll
+        && let Some(gap_t) = scroll_gap_t
+    {
+        zeta = cfg.zeta_tight + (cfg.zeta_wide - cfg.zeta_tight) * gap_t;
+        if is_relax_mode {
+            zeta = 0.95_f64.min(zeta + 0.05);
         }
     }
     zeta = js_round(zeta.clamp(0.3, 0.97) * 50.0) / 50.0;

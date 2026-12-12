@@ -114,15 +114,15 @@ pub async fn fetch_library_artist_detail(
         .map(|alb| {
             let mut l = lockup_from_value(alb);
             let cat = mapper.related(alb, "catalog").into_iter().next();
-            if l.artwork_url.is_empty() {
-                if let Some(c) = cat {
-                    l.artwork_url = artwork_from_value(c, 300);
-                }
+            if l.artwork_url.is_empty()
+                && let Some(c) = cat
+            {
+                l.artwork_url = artwork_from_value(c, 300);
             }
-            if l.catalog_id.is_empty() {
-                if let Some(c) = cat {
-                    l.catalog_id = c.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
-                }
+            if l.catalog_id.is_empty()
+                && let Some(c) = cat
+            {
+                l.catalog_id = c.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
             }
             let rel = attr_str(alb, "releaseDate");
             let rel = if rel.is_empty() {
@@ -713,14 +713,12 @@ pub async fn fetch_library_playlist_detail_for_storefront(
         &mut page,
     )
     .await;
-    if page.can_edit {
-        if let Ok(sug_shelf) =
+    if page.can_edit
+        && let Ok(sug_shelf) =
             fetch_playlist_suggested_songs_shelf(client, lang, id, &page.tracks).await
-        {
-            if !sug_shelf.tracks.is_empty() {
-                page.shelves.push(sug_shelf);
-            }
-        }
+        && !sug_shelf.tracks.is_empty()
+    {
+        page.shelves.push(sug_shelf);
     }
     Ok(page)
 }
@@ -965,7 +963,9 @@ async fn collect_paginated_library_items(
         .and_then(Value::as_u64);
     let offsets: Vec<usize> = match total {
         Some(total) => (step..total as usize).step_by(step).collect(),
-        None => (1..=max_pages_without_total).map(|page| page * step).collect(),
+        None => (1..=max_pages_without_total)
+            .map(|page| page * step)
+            .collect(),
     };
     let mut seen: std::collections::HashSet<String> =
         items.iter().map(|item| item.id.clone()).collect();
@@ -995,10 +995,7 @@ async fn collect_paginated_library_items(
             }
         }
     }
-    eprintln!(
-        "[amuseic-api] library-list collected {} items",
-        items.len()
-    );
+    eprintln!("[amuseic-api] library-list collected {} items", items.len());
     Ok(items)
 }
 
@@ -1033,8 +1030,8 @@ fn library_songs_query_with_limit(
     limit: usize,
 ) -> AmpQuery {
     let mut q = AmpQuery::new(lang)
-        .param("offset", &offset.to_string())
-        .param("limit", &limit.to_string())
+        .param("offset", offset.to_string())
+        .param("limit", limit.to_string())
         .param("meta", "sorts")
         .param("include[library-songs]", "albums,artists,catalog")
         .param("include[songs]", "artists")

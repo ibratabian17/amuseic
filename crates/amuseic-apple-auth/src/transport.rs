@@ -60,16 +60,16 @@ fn parse_store_plist(body: &[u8]) -> Result<plist::Value, String> {
     if let Ok(v) = plist::Value::from_reader(std::io::Cursor::new(body)) {
         return Ok(v);
     }
-    if let Ok(text) = std::str::from_utf8(body) {
-        if let (Some(begin), Some(end)) = (text.find("<plist"), text.find("</plist>")) {
-            if end > begin {
-                let slice = &text[begin..end + "</plist>".len()];
-                return plist::Value::from_reader_xml(std::io::Cursor::new(slice.as_bytes()))
-                    .map_err(|e| format!("xml slice parse error: {e}"));
-            }
-        }
+    if let Ok(text) = std::str::from_utf8(body)
+        && let (Some(begin), Some(end)) = (text.find("<plist"), text.find("</plist>"))
+        && end > begin
+    {
+        let slice = &text[begin..end + "</plist>".len()];
+        return plist::Value::from_reader_xml(std::io::Cursor::new(slice.as_bytes()))
+            .map_err(|e| format!("xml slice parse error: {e}"));
     }
-    plist::Value::from_reader(std::io::Cursor::new(body)).map_err(|e| format!("plist parse error: {e}"))
+    plist::Value::from_reader(std::io::Cursor::new(body))
+        .map_err(|e| format!("plist parse error: {e}"))
 }
 
 fn store_login_response(url: &Url, method: &str, status: u16, body: &[u8]) -> Option<Vec<u8>> {
@@ -95,7 +95,9 @@ fn store_login_response(url: &Url, method: &str, status: u16, body: &[u8]) -> Op
                 modified = true;
             }
         }
-        return modified.then(|| serde_json::to_vec(&json_val).ok()).flatten();
+        return modified
+            .then(|| serde_json::to_vec(&json_val).ok())
+            .flatten();
     }
 
     let mut val = match parse_store_plist(body) {
@@ -105,9 +107,18 @@ fn store_login_response(url: &Url, method: &str, status: u16, body: &[u8]) -> Op
                 let preview: String = body
                     .iter()
                     .take(80)
-                    .map(|&b| if b.is_ascii_graphic() || b == b' ' { b as char } else { '.' })
+                    .map(|&b| {
+                        if b.is_ascii_graphic() || b == b' ' {
+                            b as char
+                        } else {
+                            '.'
+                        }
+                    })
                     .collect();
-                eprintln!("[amuseic-store-http] plist parse failed ({err}); len={} head={preview:?}", body.len());
+                eprintln!(
+                    "[amuseic-store-http] plist parse failed ({err}); len={} head={preview:?}",
+                    body.len()
+                );
             }
             return None;
         }
@@ -131,7 +142,10 @@ fn store_login_response(url: &Url, method: &str, status: u16, body: &[u8]) -> Op
                 format!("{k}:{kind}")
             })
             .collect();
-        eprintln!("[amuseic-store-http] {path} keys=[{}]", key_types.join(", "));
+        eprintln!(
+            "[amuseic-store-http] {path} keys=[{}]",
+            key_types.join(", ")
+        );
     }
     let mut modified = false;
 
@@ -164,18 +178,21 @@ fn store_login_response(url: &Url, method: &str, status: u16, body: &[u8]) -> Op
                     .or_else(|| v.as_unsigned_integer().map(|n| n.to_string()))
             })
             .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()));
-        let no_failure = ["failureType", "errorCode"].into_iter().all(|k| {
-            match dict.get(k) {
+        let no_failure = ["failureType", "errorCode"]
+            .into_iter()
+            .all(|k| match dict.get(k) {
                 None => true,
                 Some(v) => {
                     v.as_string().is_some_and(|s| s.is_empty() || s == "0")
                         || v.as_signed_integer() == Some(0)
                 }
-            }
-        });
+            });
         if status_ok && allowed && has_token && has_dsid && no_failure {
             let mut action = plist::Dictionary::new();
-            action.insert("kind".into(), plist::Value::String("SetUserAndReset".into()));
+            action.insert(
+                "kind".into(),
+                plist::Value::String("SetUserAndReset".into()),
+            );
             dict.insert("action".into(), plist::Value::Dictionary(action));
             modified = true;
         }
@@ -203,6 +220,10 @@ fn alloc_buffer(bytes: &[u8]) -> Result<aauth_client_buffer, ()> {
     Ok(buf)
 }
 
+/// # Safety
+///
+/// `context` must point to a live `StoreTransport`, and non-null `request` and `response`
+/// must be valid for the duration of the call.
 pub unsafe extern "C" fn transport_callback(
     context: *mut c_void,
     request: *const aauth_http_request,
@@ -232,18 +253,15 @@ pub unsafe extern "C" fn transport_callback(
     };
 
     let mut headers = HeaderMap::new();
-    if !req.headers_json.is_null() {
-        if let Ok(hdr_str) = unsafe { CStr::from_ptr(req.headers_json) }.to_str() {
-            if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(hdr_str) {
-                for (k, v) in map {
-                    if let (Ok(name), Some(val_str)) =
-                        (HeaderName::from_bytes(k.as_bytes()), v.as_str())
-                    {
-                        if let Ok(val) = HeaderValue::from_str(val_str) {
-                            headers.append(name, val);
-                        }
-                    }
-                }
+    if !req.headers_json.is_null()
+        && let Ok(hdr_str) = unsafe { CStr::from_ptr(req.headers_json) }.to_str()
+        && let Ok(serde_json::Value::Object(map)) = serde_json::from_str(hdr_str)
+    {
+        for (k, v) in map {
+            if let (Ok(name), Some(val_str)) = (HeaderName::from_bytes(k.as_bytes()), v.as_str())
+                && let Ok(val) = HeaderValue::from_str(val_str)
+            {
+                headers.append(name, val);
             }
         }
     }
@@ -254,17 +272,13 @@ pub unsafe extern "C" fn transport_callback(
         unsafe { std::slice::from_raw_parts(req.body, req.body_size) }.to_vec()
     };
 
-    let mut http_resp = match transport
-        .client
-        .as_ref()
-        .ok_or(())
-        .and_then(|c| {
-            c.request(method, url.clone())
-                .headers(headers)
-                .body(body_bytes)
-                .send()
-                .map_err(|_| ())
-        }) {
+    let mut http_resp = match transport.client.as_ref().ok_or(()).and_then(|c| {
+        c.request(method, url.clone())
+            .headers(headers)
+            .body(body_bytes)
+            .send()
+            .map_err(|_| ())
+    }) {
         Ok(r) => r,
         Err(()) => return -1,
     };
@@ -343,7 +357,11 @@ mod tests {
         let out_xml = store_login_response(&url, "POST", 200, xml).expect("xml normalized");
         let parsed = plist::Value::from_reader(std::io::Cursor::new(&out_xml)).unwrap();
         assert_eq!(
-            parsed.as_dictionary().unwrap().get("m-allowed").and_then(|v| v.as_boolean()),
+            parsed
+                .as_dictionary()
+                .unwrap()
+                .get("m-allowed")
+                .and_then(|v| v.as_boolean()),
             Some(false)
         );
 
@@ -354,10 +372,15 @@ mod tests {
         plist::Value::Dictionary(bplist_dict)
             .to_writer_binary(&mut bplist_bytes)
             .unwrap();
-        let out_bp = store_login_response(&url, "POST", 200, &bplist_bytes).expect("bplist normalized");
+        let out_bp =
+            store_login_response(&url, "POST", 200, &bplist_bytes).expect("bplist normalized");
         let parsed_bp = plist::Value::from_reader(std::io::Cursor::new(&out_bp)).unwrap();
         assert_eq!(
-            parsed_bp.as_dictionary().unwrap().get("m-allowed").and_then(|v| v.as_boolean()),
+            parsed_bp
+                .as_dictionary()
+                .unwrap()
+                .get("m-allowed")
+                .and_then(|v| v.as_boolean()),
             Some(false)
         );
 
@@ -385,6 +408,9 @@ mod tests {
             .get("action")
             .and_then(|v| v.as_dictionary())
             .unwrap();
-        assert_eq!(action.get("kind").and_then(|v| v.as_string()), Some("SetUserAndReset"));
+        assert_eq!(
+            action.get("kind").and_then(|v| v.as_string()),
+            Some("SetUserAndReset")
+        );
     }
 }

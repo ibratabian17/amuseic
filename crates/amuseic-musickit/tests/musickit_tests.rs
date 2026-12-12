@@ -248,11 +248,12 @@ async fn controller_plays_emits_activity_and_manages_playback() {
                             })
                             .unwrap_or(0);
                         if body.len() >= cl {
-                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(body) {
-                                if let Some(et) = v.pointer("/data/0/event-type").and_then(|x| x.as_u64()) {
-                                    ev_clone.lock().unwrap().push(et as u8);
-                                    hc_clone.fetch_add(1, Ordering::SeqCst);
-                                }
+                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(body)
+                                && let Some(et) =
+                                    v.pointer("/data/0/event-type").and_then(|x| x.as_u64())
+                            {
+                                ev_clone.lock().unwrap().push(et as u8);
+                                hc_clone.fetch_add(1, Ordering::SeqCst);
                             }
                             break;
                         }
@@ -373,10 +374,11 @@ async fn controller_resume_from_paused_emits_play_start_and_subsequent_play_end(
                             })
                             .unwrap_or(0);
                         if body.len() >= cl {
-                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(body) {
-                                if let Some(et) = v.pointer("/data/0/event-type").and_then(|x| x.as_u64()) {
-                                    ev_clone.lock().unwrap().push(et as u8);
-                                }
+                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(body)
+                                && let Some(et) =
+                                    v.pointer("/data/0/event-type").and_then(|x| x.as_u64())
+                            {
+                                ev_clone.lock().unwrap().push(et as u8);
                             }
                             break;
                         }
@@ -513,15 +515,14 @@ async fn play_media_items_emits_manually_selected_end_reason_5() {
                             })
                             .unwrap_or(0);
                         if body.len() >= cl {
-                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(body) {
-                                if v.pointer("/data/0/event-type").and_then(|x| x.as_u64()) == Some(0) {
-                                    if let Some(er) = v
-                                        .pointer("/data/0/end-reason-type")
-                                        .and_then(|x| x.as_u64())
-                                    {
-                                        er_clone.lock().unwrap().push(er);
-                                    }
-                                }
+                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(body)
+                                && v.pointer("/data/0/event-type").and_then(|x| x.as_u64())
+                                    == Some(0)
+                                && let Some(er) = v
+                                    .pointer("/data/0/end-reason-type")
+                                    .and_then(|x| x.as_u64())
+                            {
+                                er_clone.lock().unwrap().push(er);
                             }
                             break;
                         }
@@ -630,7 +631,7 @@ async fn report_video_ended_respects_repeat_one() {
 async fn seek_ms_emits_scrub_begin_and_updates_start_position() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let events: Arc<Mutex<Vec<(u64, Option<u64>, Option<u64>)>>> = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new(Mutex::new(Vec::<(u64, Option<u64>, Option<u64>)>::new()));
     let ev_clone = events.clone();
 
     tokio::spawn(async move {
@@ -658,16 +659,17 @@ async fn seek_ms_emits_scrub_begin_and_updates_start_position() {
                             })
                             .unwrap_or(0);
                         if body.len() >= cl {
-                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(body) {
-                                if let Some(et) = v.pointer("/data/0/event-type").and_then(|x| x.as_u64()) {
-                                    let er = v
-                                        .pointer("/data/0/end-reason-type")
-                                        .and_then(|x| x.as_u64());
-                                    let sp = v
-                                        .pointer("/data/0/start-position-in-milliseconds")
-                                        .and_then(|x| x.as_u64());
-                                    ev_clone.lock().unwrap().push((et, er, sp));
-                                }
+                            if let Ok(v) = serde_json::from_str::<serde_json::Value>(body)
+                                && let Some(et) =
+                                    v.pointer("/data/0/event-type").and_then(|x| x.as_u64())
+                            {
+                                let er = v
+                                    .pointer("/data/0/end-reason-type")
+                                    .and_then(|x| x.as_u64());
+                                let sp = v
+                                    .pointer("/data/0/start-position-in-milliseconds")
+                                    .and_then(|x| x.as_u64());
+                                ev_clone.lock().unwrap().push((et, er, sp));
                             }
                             break;
                         }

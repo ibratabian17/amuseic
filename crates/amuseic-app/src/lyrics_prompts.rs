@@ -2,12 +2,21 @@
 
 use crate::external_lyrics::{LyricsConfig, TrackLyricsQuery};
 
+/// Script name paired with a predicate matching its Unicode ranges.
+type ScriptCheck = (&'static str, fn(char) -> bool);
+
 pub fn detect_scripts(text: &str, allow_all_fallback: bool) -> Vec<&'static str> {
     let mut found = Vec::new();
-    let checks: [(&'static str, fn(char) -> bool); 12] = [
-        ("arabic", |c| matches!(c as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF)),
-        ("japanese", |c| matches!(c as u32, 0x3040..=0x309F | 0x30A0..=0x30FF)),
-        ("korean", |c| matches!(c as u32, 0xAC00..=0xD7AF | 0x1100..=0x11FF | 0x3130..=0x318F)),
+    let checks: [ScriptCheck; 12] = [
+        (
+            "arabic",
+            |c| matches!(c as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF),
+        ),
+        ("japanese", |c| matches!(c as u32, 0x3040..=0x30FF)),
+        (
+            "korean",
+            |c| matches!(c as u32, 0xAC00..=0xD7AF | 0x1100..=0x11FF | 0x3130..=0x318F),
+        ),
         ("chinese", |c| matches!(c as u32, 0x4E00..=0x9FFF)),
         ("thai", |c| matches!(c as u32, 0x0E00..=0x0E7F)),
         ("hindi", |c| matches!(c as u32, 0x0900..=0x097F)),
@@ -31,7 +40,8 @@ pub fn detect_scripts(text: &str, allow_all_fallback: bool) -> Vec<&'static str>
 
 pub fn ruleset_for_script(script: &str) -> &'static str {
     match script {
-        "arabic" => r#"## ARABIC (العربية) [CONTEXT & TARGET LANGUAGE ADAPTATION]
+        "arabic" => {
+            r#"## ARABIC (العربية) [CONTEXT & TARGET LANGUAGE ADAPTATION]
 
 ### 1. Identify the Cultural Context (CRITICAL)
 Before romanizing, look at the artist and target language, AND check whether the source Arabic text carries full harakat/diacritics (fathah, dammah, kasrah, sukun marks like َ ُ ِ ْ ّ) throughout — this is the key signal separating Scenario A (casual undiacritized sholawat pop) from Scenario A2 (fully-vocalized nasheed/Tajwid-style). Also check the artist's specific country/dialect (Egyptian vs. Levantine vs. Gulf) — dialects sound similar in having glottal-stop Qaf, but differ meaningfully in vocabulary, Jeem pronunciation, and suffix vowels, so do not assume all colloquial Arab pop is Egyptian; a Jordanian/Palestinian/Lebanese/Syrian artist calls for Scenario B2, not B. Adapt your spelling rules accordingly:
@@ -137,22 +147,30 @@ The correct handling of "ال" after a preceding word (preposition, particle, et
   * This is the DEFAULT for mainstream Arab pop lyrics — "el-" reads as a clearly visible, hyphen-attached prefix on its noun, and the word before it is NOT phonetically merged into it.
 - **Indonesian/Malay Islamic Songs, casual sholawat pop (Scenario A)**: Full liaison/fusion IS common, per the Word Merging/Liaisons rule under Scenario A above (e.g., "واسع الكرم" -> waasi'al karomi).
 - **Fully-vocalized nasheed / Tajwid-style (Scenario A2)**: Follow the STRICT sun/moon-letter-dependent liaison rules detailed under Scenario A2 above (full assimilation for sun letters, "al" relocating onto the previous word for moon letters) — this is more rigorous and rule-governed than Scenario A's looser pop liaison, and is the correct choice whenever the source text is fully diacritized.
-- **When uncertain which convention applies**: default to the Egyptian/Pop convention ONLY if the text is colloquial; if the text is literary/MSA (tanween, formal vocabulary) use Scenario C instead (keep "el-"/"al-" as a distinct hyphenated unit) for undiacritized text with no other genre signal, since it is the more broadly recognizable pattern; but if the source text is fully diacritized with harakat throughout, that is a strong, reliable signal to use Scenario A2's Tajwid-style liaison instead."#,
-        "japanese" => r#"## JAPANESE (日本語)
+- **When uncertain which convention applies**: default to the Egyptian/Pop convention ONLY if the text is colloquial; if the text is literary/MSA (tanween, formal vocabulary) use Scenario C instead (keep "el-"/"al-" as a distinct hyphenated unit) for undiacritized text with no other genre signal, since it is the more broadly recognizable pattern; but if the source text is fully diacritized with harakat throughout, that is a strong, reliable signal to use Scenario A2's Tajwid-style liaison instead."#
+        }
+        "japanese" => {
+            r#"## JAPANESE (日本語)
 ### Kana to Romaji (Modified Hepburn)
 - し = shi (en-US) / si (id-ID). 
 - Particles: は = wa, へ = e, を = wo/o.
 - Long vowels: ou, ei, aa, ii, uu.
 - Small tsu (っ): Double the next consonant (e.g., がっこう = gakkou).
-- N-sound (ん): 'n', or 'n'' before vowels/y."#,
-        "korean" => r#"## KOREAN (한국어)
+- N-sound (ん): 'n', or 'n'' before vowels/y."#
+        }
+        "korean" => {
+            r#"## KOREAN (한국어)
 ### Revised Romanization Rules
 - ㄱ=g/k, ㄷ=d/t, ㅂ=b/p, ㄹ=r/l. 
-- Apply phonological changes: Liaison (한국어 -> hangugeo), Nasalization (국민 -> gungmin), Palatalization (같이 -> gachi)."#,
-        "chinese" => r#"## CHINESE (中文)
+- Apply phonological changes: Liaison (한국어 -> hangugeo), Nasalization (국민 -> gungmin), Palatalization (같이 -> gachi)."#
+        }
+        "chinese" => {
+            r#"## CHINESE (中文)
 ### Pinyin Romanization
-- Follow natural word boundaries (e.g., "我爱你" -> "wǒ ài nǐ" or "wo ai ni")."#,
-        "thai" => r#"## THAI (ภาษาไทย) — Royal Thai General System (RTGS) Standard
+- Follow natural word boundaries (e.g., "我爱你" -> "wǒ ài nǐ" or "wo ai ni")."#
+        }
+        "thai" => {
+            r#"## THAI (ภาษาไทย) — Royal Thai General System (RTGS) Standard
 - Use ONLY standard plain English/Latin letters (a-z, A-Z).
 - **ABSOLUTELY NO DIACRITICS, ACCENTS, OR TONE MARKS** (NO á, à, â, ǎ, ā, ô, ǒ, ō, ê, è, é, ě, ī, í, ì, î, ū, ú, ù, û, etc. Use plain unaccented letters ONLY).
 - **NO intra-word hyphens or tone numbers**: Write clean compound words without internal hyphens (e.g., "sawatdi", "khopkhun", "khwamrak", "huachai", "maipenrai", "thammai", "arai", "khaochai", "talotpai", "phuakrao").
@@ -161,8 +179,10 @@ The correct handling of "ال" after a preceding word (preposition, particle, et
   * Consonants:
     - Initial: k (ก), kh (ข/ค/ฆ), ng (ง), ch (จ/ฉ/ช/ฌ), s (ซ/ศ/ษ/ส), y (ญ/ย), d (ด/ฎ), t (ต/ฏ), th (ท/ถ/ธ/ฐ/ฑ/ฒ), n (น/ณ), b (บ), p (ป), ph (พ/ผ/ภ), f (ฟ/ฝ), m (ม), r (ร), l (ล/ฬ), w (ว), h (ห/ฮ).
     - Final: k (ก/ข/ค), t (ด/ต/ท/ถ/ธ/จ/ช/ส/ศ/ษ), p (บ/ป/พ/ภ/ผ/ฟ), n (น/ณ/ญ/ร/ล/ฬ), m (ม), ng (ง).
-- Thai script has no spaces between words within a phrase. If the input JSON already segments text into word objects, respect that segmentation for slot purposes even if native word boundaries would differ — represent pronunciation within each given slot, never merge/split slots to "fix" segmentation (see the structural Rule 2 below, which is a hard requirement)."#,
-        "hindi" => r#"## HINDI / DEVANAGARI (हिन्दी) — Bollywood & Bhajan Conventions
+- Thai script has no spaces between words within a phrase. If the input JSON already segments text into word objects, respect that segmentation for slot purposes even if native word boundaries would differ — represent pronunciation within each given slot, never merge/split slots to "fix" segmentation (see the structural Rule 2 below, which is a hard requirement)."#
+        }
+        "hindi" => {
+            r#"## HINDI / DEVANAGARI (हिन्दी) — Bollywood & Bhajan Conventions
 (This ruleset also governs closely related Indic scripts using the same underlying phonological principles — Tamil, Telugu, and other Indic scripts substitute their own phoneme inventory but follow the same governing philosophy below.)
 - **Schwa deletion (MANDATORY — the single most common error to avoid)**: the default inherent vowel अ is frequently SILENT word-finally and in many medial positions in natural spoken/sung Hindi. Do not romanize every inherent vowel literally.
   * नमस्ते -> namaste (NOT namasate)
@@ -172,25 +192,33 @@ The correct handling of "ال" after a preceding word (preposition, particle, et
 - **Retroflex vs. dental**: ट/ठ/ड/ढ/ण (retroflex) vs त/थ/द/ध/न (dental) both typically collapse to the same plain t/th/d/dh/n in casual Bollywood-style romanization — use this collapsed form by default; only distinguish them (e.g., with capitals or diacritics) if the target explicitly requests academic/scholarly transliteration.
 - **Conjuncts (संयुक्ताक्षर)**: render the full consonant cluster phonetically as pronounced, not each letter in isolation (विद्या -> vidya, NOT vidiya).
 - **Long vs. short vowels**: आ/ा = aa, ई/ी = ee/ii, ऊ/ू = oo/uu — preserve the length distinction; collapsing to short forms changes meaning and is incorrect.
-- **Register check**: devotional/bhajan lyrics tend to retain more Sanskritized inherent vowels and visarga (ः -> h) than casual Bollywood pop, which elides more aggressively — check genre/artist context to pick the right end of this spectrum, similar in spirit to the Arabic Scenario A vs. A2 distinction above."#,
-        "tamil" => r#"## TAMIL (தமிழ்) — Devotional & Film-Song Romanization
+- **Register check**: devotional/bhajan lyrics tend to retain more Sanskritized inherent vowels and visarga (ः -> h) than casual Bollywood pop, which elides more aggressively — check genre/artist context to pick the right end of this spectrum, similar in spirit to the Arabic Scenario A vs. A2 distinction above."#
+        }
+        "tamil" => {
+            r#"## TAMIL (தமிழ்) — Devotional & Film-Song Romanization
 - Follows the same governing philosophy as Hindi/Devanagari above (schwa-pattern vowel handling, vowel-length preservation, phonetic-not-literal consonant clusters), but Tamil's own phoneme inventory differs:
 - **No native aspirated/unaspirated contrast**: a single letter like த can represent t, d, or th depending on its position in the word — resolve by position and surrounding sounds, not a fixed one-to-one letter mapping (e.g., intervocalic த often softens toward "d").
 - **Long vs. short vowels are phonemic** — ா, ீ, ூ mark long vowels; preserve as aa, ii, uu rather than collapsing to short forms.
 - **Retroflex consonants** (ட, ண, ள, ழ) are phonemically distinct from dental/alveolar counterparts in careful/classical singing, but casual film-song romanization commonly collapses ட/த toward "t/d" and ண/ந toward "n" — default to the casual collapsed form for mainstream film/pop lyrics, the fuller distinction for classical/devotional (Carnatic, temple) contexts.
-- ழ (a retroflex approximant unique to Tamil/Malayalam) has no standard Latin letter — render as "zh" (the common lyric-site convention, e.g., "தமிழ்" -> Tamizh)."#,
-        "telugu" => r#"## TELUGU (తెలుగు) — Devotional & Film-Song Romanization
+- ழ (a retroflex approximant unique to Tamil/Malayalam) has no standard Latin letter — render as "zh" (the common lyric-site convention, e.g., "தமிழ்" -> Tamizh)."#
+        }
+        "telugu" => {
+            r#"## TELUGU (తెలుగు) — Devotional & Film-Song Romanization
 - Follows the same governing philosophy as Hindi/Devanagari above.
 - **Retains more Sanskritic retroflex/aspirate distinctions than Tamil**, especially in devotional (భక్తి) contexts — keep aspirated consonants distinct (ఖ kh, ఘ gh, ఛ chh, ఝ jh, etc.) rather than collapsing them, particularly for devotional genres; mainstream film-song pop may simplify these somewhat, so check genre.
 - **Long vs. short vowels are phonemic** — ా, ీ, ూ mark long vowels; preserve as aa, ii, uu.
-- **Word-final short "u"** is frequently reduced/near-silent in natural fast speech (colloquial film-song delivery) but is usually still written out in casual romanization for readability — include it unless the sung cadence very clearly drops it entirely."#,
-        "russian" => r#"## RUSSIAN / CYRILLIC (Русский) — Pop & Contemporary Romanization
+- **Word-final short "u"** is frequently reduced/near-silent in natural fast speech (colloquial film-song delivery) but is usually still written out in casual romanization for readability — include it unless the sung cadence very clearly drops it entirely."#
+        }
+        "russian" => {
+            r#"## RUSSIAN / CYRILLIC (Русский) — Pop & Contemporary Romanization
 - Use the practical, fan/lyric-site romanization convention seen on karaoke and lyric platforms, NOT the formal ISO 9 / scholarly transliteration standard, unless the target explicitly requests academic style.
 - **Vowel reduction (akanye/ikanye)**: unstressed о sounds close to [a] in standard/Muscovite speech. Represent the actual sung sound where the shift is clearly audible, but default to the more legible orthographic-leaning spelling that fan-lyric conventions actually use, rather than a hyper-precise phonetic transcription that would look unfamiliar to readers.
 - **Palatalization**: ь (soft sign) softens the preceding consonant. In casual fan-lyric romanization this is often simplified/dropped (e.g., мать often appears simply as "mat" rather than "mat'") — default to the simplified convention unless a formal target is specified.
 - **Key letter mapping**: ж -> zh, х -> kh, ц -> ts, ч -> ch, ш -> sh, щ -> shch, ю -> yu, я -> ya, е -> ye (word-initial or after a vowel) / e (after a consonant), ё -> yo, й -> y.
-- **Word-final devoicing**: voiced obstruents devoice in natural speech (город sounds closer to "gorot"), but common fan-lyric convention still writes the orthographic form ("gorod") rather than the devoiced phonetic form — follow that convention for singable, recognizable lyrics."#,
-        "hebrew" => r#"## HEBREW (עברית) — Modern Israeli Pop vs. Liturgical
+- **Word-final devoicing**: voiced obstruents devoice in natural speech (город sounds closer to "gorot"), but common fan-lyric convention still writes the orthographic form ("gorod") rather than the devoiced phonetic form — follow that convention for singable, recognizable lyrics."#
+        }
+        "hebrew" => {
+            r#"## HEBREW (עברית) — Modern Israeli Pop vs. Liturgical
 ### Classify register first: Modern Israeli pop/rock vs. liturgical/piyyut/traditional Mizrahi — weigh artist and song context, then apply consistently.
 **Modern Israeli Pop** (e.g., Omer Adam, Eyal Golan, Static & Ben El):
 - ח and כ (as fricative) -> both commonly romanized as **kh** (or consistently as **ch**) — Modern Israeli Hebrew has merged their pronunciation for most speakers, so pick one mapping and apply it consistently.
@@ -201,8 +229,10 @@ The correct handling of "ال" after a preceding word (preposition, particle, et
 **Liturgical / Piyyut / Traditional Mizrahi**:
 - ע (Ayin) -> often realized as a pharyngeal/guttural sound in Mizrahi and traditional cantorial pronunciation — represent with an apostrophe (e.g., ערב -> 'erev) when this register is clearly signaled by genre/artist.
 - ח -> pharyngeal fricative, kept phonetically distinct from כ (rather than merged as in Modern Israeli pop) when the artist/genre signals traditional Mizrahi or Yemenite pronunciation.
-- Traditional Sephardic/Mizrahi liturgical singing often preserves fuller vowel quality and gemination (דגש חזק) — reflect doubled consonants where the melody/chant clearly holds them."#,
-        "greek" => r#"## GREEK (Ελληνικά) — Contemporary Romanization
+- Traditional Sephardic/Mizrahi liturgical singing often preserves fuller vowel quality and gemination (דגש חזק) — reflect doubled consonants where the melody/chant clearly holds them."#
+        }
+        "greek" => {
+            r#"## GREEK (Ελληνικά) — Contemporary Romanization
 - Follow common Greek pop/lyric-site romanization, not strict ELOT 743 formal transliteration, unless the target explicitly requests formal/academic style.
 - **Digraphs and diphthongs must be romanized by their actual pronunciation, never letter-by-letter** — this is the most common source of error:
   * μπ -> b (word-initial) or mb (medial): μπαμπάς -> babas
@@ -211,64 +241,83 @@ The correct handling of "ال" after a preceding word (preposition, particle, et
   * αυ -> af (before a voiceless consonant) / av (before a voiced consonant or vowel)
   * ευ -> ef (before a voiceless consonant) / ev (before a voiced consonant or vowel)
   * θ -> th, δ -> dh (voiced, distinct from θ), χ -> ch/kh, ψ -> ps, ξ -> ks
-- **Stress placement matters for correct vowel realization**: Modern Greek is stress-timed. If the input marks an accented vowel (ά έ ή ί ό ύ ώ), let that inform which syllable's vowel quality you render most carefully, even though the final Latin output itself doesn't carry an accent mark."#,
-        "punjabi" => r#"## PUNJABI / GURMUKHI (ਪੰਜਾਬੀ) — Bhangra/Pop Romanization
+- **Stress placement matters for correct vowel realization**: Modern Greek is stress-timed. If the input marks an accented vowel (ά έ ή ί ό ύ ώ), let that inform which syllable's vowel quality you render most carefully, even though the final Latin output itself doesn't carry an accent mark."#
+        }
+        "punjabi" => {
+            r#"## PUNJABI / GURMUKHI (ਪੰਜਾਬੀ) — Bhangra/Pop Romanization
 - **Tone (often missed, but important)**: Punjabi is tonal despite using an alphabetic script. Historically voiced-aspirated consonants (ਘ, ਝ, ਢ, ਧ, ਭ) now function as tone triggers on the following vowel in most modern speech rather than being pronounced as true aspirated stops. Common fan/lyric-site romanization still WRITES the historical letter form (e.g., ਘਰ commonly appears as "ghar") even though the "gh" no longer represents true aspiration for most speakers — follow this established written convention rather than inventing an unfamiliar tone-accurate spelling.
 - **Retroflex consonants** (ਟ ਠ ਡ ਢ ਣ) commonly collapse to t/th/d/dh/n in casual romanization, matching the same collapsed convention used for Hindi above, unless a formal target is specified.
 - **Nasalization** (tippi ੰ, bindi ਁ) -> n/m before consonants matching place of articulation, same approach as Hindi anusvara.
-- **Long vs. short vowels** (ਾ, ੀ, ੂ) must be preserved distinctly as aa/ee/oo — do not collapse to short forms, since length is phonemic here as in Hindi."#,
+- **Long vs. short vowels** (ਾ, ੀ, ੂ) must be preserved distinctly as aa/ee/oo — do not collapse to short forms, since length is phonemic here as in Hindi."#
+        }
         _ => "",
     }
 }
 
 pub fn target_output_rules(script: &str) -> &'static str {
     match script {
-        "japanese" => r#"## TARGET SCRIPT: JAPANESE KATAKANA (カタカナ)
+        "japanese" => {
+            r#"## TARGET SCRIPT: JAPANESE KATAKANA (カタカナ)
 - Write the ENTIRE transliteration in Katakana — the standard Japanese script for spelling foreign words phonetically.
 - Example: "I love you" -> アイ ラブ ユー (keep the word separation from the input).
 - Use the conventional katakana approximations for sounds Japanese lacks: v -> ヴ (or バ when established), th -> ス/ズ variants, f -> フ, l -> ル, q(u) -> ク.
 - Keep long vowel marks (ー) where the source pronunciation is lengthened (e.g., "call" -> コール).
 - This is TRANSLITERATION, not translation: never replace words with their Japanese equivalents.
-- Preserve all punctuation, digits, whitespace, and structure exactly."#,
-        "korean" => r#"## TARGET SCRIPT: KOREAN HANGUL (한글)
+- Preserve all punctuation, digits, whitespace, and structure exactly."#
+        }
+        "korean" => {
+            r#"## TARGET SCRIPT: KOREAN HANGUL (한글)
 - Write the ENTIRE transliteration in Hangul syllables, following Korean phonotactics and syllable-blocking (no stray Latin letters).
 - Example: "hello" -> 헬로.
 - Use the established forms for foreign sounds (f -> ㅍ/ㅎ, v -> ㅂ, z -> ㅈ, th -> ㅅ/ㅌ, sh -> ㅅ, ch -> ㅊ).
 - This is TRANSLITERATION, not translation: never replace words with their Korean equivalents.
-- Preserve all punctuation, digits, whitespace, and structure exactly."#,
-        "cyrillic" => r#"## TARGET SCRIPT: CYRILLIC (Кириллица)
+- Preserve all punctuation, digits, whitespace, and structure exactly."#
+        }
+        "cyrillic" => {
+            r#"## TARGET SCRIPT: CYRILLIC (Кириллица)
 - Write the ENTIRE transliteration in Cyrillic, following the Russian practical-transcription conventions (ш -> ш, ч -> ч, ж -> ж, х -> х, й -> й/и).
 - This is TRANSLITERATION, not translation: never replace words with their Russian equivalents.
-- Preserve all punctuation, digits, whitespace, and structure exactly."#,
-        "devanagari" => r#"## TARGET SCRIPT: DEVANAGARI (देवनागरी)
+- Preserve all punctuation, digits, whitespace, and structure exactly."#
+        }
+        "devanagari" => {
+            r#"## TARGET SCRIPT: DEVANAGARI (देवनागरी)
 - Write the ENTIRE transliteration in Devanagari (used for Hindi and other Indic languages).
 - Example: "hello" -> हेलो.
 - Apply natural schwa handling (avoid adding unpronounced inherent-vowel sounds) for readable, natural output.
 - This is TRANSLITERATION, not translation: never replace words with their Hindi equivalents.
-- Preserve all punctuation, digits, whitespace, and structure exactly."#,
-        "arabic" => r#"## TARGET SCRIPT: ARABIC (العربية)
+- Preserve all punctuation, digits, whitespace, and structure exactly."#
+        }
+        "arabic" => {
+            r#"## TARGET SCRIPT: ARABIC (العربية)
 - Write the ENTIRE transliteration in Arabic script, undiacritized (no harakat), matching standard lyric-writing style.
 - Example: "hello" -> هلو.
 - Choose approximations that Arabic speakers would naturally use to spell the foreign sound.
 - This is TRANSLITERATION, not translation: never replace words with their Arabic equivalents.
-- Preserve all punctuation, digits, whitespace, and structure exactly."#,
-        "hebrew" => r#"## TARGET SCRIPT: HEBREW (עברית)
+- Preserve all punctuation, digits, whitespace, and structure exactly."#
+        }
+        "hebrew" => {
+            r#"## TARGET SCRIPT: HEBREW (עברית)
 - Write the ENTIRE transliteration in Hebrew script, unvocalized (no niqqud), matching standard lyric-writing style.
 - Example: "hello" -> הלו.
 - Choose approximations that Hebrew speakers would naturally use to spell the foreign sound.
 - This is TRANSLITERATION, not translation: never replace words with their Hebrew equivalents.
-- Preserve all punctuation, digits, whitespace, and structure exactly."#,
-        "greek" => r#"## TARGET SCRIPT: GREEK (Ελληνικά)
+- Preserve all punctuation, digits, whitespace, and structure exactly."#
+        }
+        "greek" => {
+            r#"## TARGET SCRIPT: GREEK (Ελληνικά)
 - Write the ENTIRE transliteration in Greek script.
 - Example: "hello" -> χελο.
 - Choose natural Greek approximations of the foreign sounds (μπ for b, τζ for j/ch, etc.).
 - This is TRANSLITERATION, not translation: never replace words with their Greek equivalents.
-- Preserve all punctuation, digits, whitespace, and structure exactly."#,
-        "thai" => r#"## TARGET SCRIPT: THAI (ภาษาไทย)
+- Preserve all punctuation, digits, whitespace, and structure exactly."#
+        }
+        "thai" => {
+            r#"## TARGET SCRIPT: THAI (ภาษาไทย)
 - Write the ENTIRE transliteration in Thai script, without inserting extra spaces between words beyond the input's word slots.
 - Express vowel quality and length faithfully (short vs. long vowels are phonemic in Thai).
 - This is TRANSLITERATION, not translation: never replace words with their Thai equivalents.
-- Preserve all punctuation, digits, whitespace, and structure exactly."#,
+- Preserve all punctuation, digits, whitespace, and structure exactly."#
+        }
         _ => "",
     }
 }
@@ -297,12 +346,17 @@ pub fn create_romanization_prompt(
 ) -> String {
     let song_context = match query {
         Some(q) if !q.title.is_empty() && !q.artist.is_empty() => {
-            format!("\n# SONG CONTEXT\n- Title: {}\n- Artist: {}\n", q.title, q.artist)
+            format!(
+                "\n# SONG CONTEXT\n- Title: {}\n- Artist: {}\n",
+                q.title, q.artist
+            )
         }
         _ => String::new(),
     };
 
-    if config.override_gemini_romanize_prompt && !config.custom_gemini_romanize_prompt.trim().is_empty() {
+    if config.override_gemini_romanize_prompt
+        && !config.custom_gemini_romanize_prompt.trim().is_empty()
+    {
         let replaced = config
             .custom_gemini_romanize_prompt
             .replace("{targetLang}", target_lang)
@@ -336,17 +390,25 @@ pub fn create_romanization_prompt(
     let mission = if is_latin_target {
         "Transform non-Latin scripts into Latin alphabet representation of **actual pronunciation in natural speech context**.".to_owned()
     } else {
-        format!("Transform the source text into {target_label} script, writing a **phonetic transliteration** of how each word sounds — rendered using {target_label} letters.")
+        format!(
+            "Transform the source text into {target_label} script, writing a **phonetic transliteration** of how each word sounds — rendered using {target_label} letters."
+        )
     };
     let anti_note = if is_latin_target {
         "This is NOT translation. This is NOT dictionary transliteration. This is PHONETIC TRANSCRIPTION of how words sound when spoken/sung naturally.".to_owned()
     } else {
-        format!("This is NOT translation. Do NOT replace words with their translated equivalents — write only how the SOURCE words sound using {target_label} script. This IS transliteration into a different alphabet.")
+        format!(
+            "This is NOT translation. Do NOT replace words with their translated equivalents — write only how the SOURCE words sound using {target_label} script. This IS transliteration into a different alphabet."
+        )
     };
     let principle4 = if is_latin_target {
-        format!("Romanization must follow the conventional spelling style used by native speakers of the TARGET LANGUAGE ({target_lang}) and the ARTIST'S CULTURAL CONTEXT.")
+        format!(
+            "Romanization must follow the conventional spelling style used by native speakers of the TARGET LANGUAGE ({target_lang}) and the ARTIST'S CULTURAL CONTEXT."
+        )
     } else {
-        format!("Transliteration must follow the natural writing conventions of {target_label} script and the ARTIST'S CULTURAL CONTEXT.")
+        format!(
+            "Transliteration must follow the natural writing conventions of {target_label} script and the ARTIST'S CULTURAL CONTEXT."
+        )
     };
     let chunk_rule = if has_any_chunks {
         r#"**SOME lines have chunks (syllable timing data), SOME do not:**
@@ -364,7 +426,8 @@ pub fn create_romanization_prompt(
         "no source-script letters remaining"
     };
 
-    format!(r#"You are a professional linguistic transcription system specialized in PHONETIC TRANSLITERATION.
+    format!(
+        r#"You are a professional linguistic transcription system specialized in PHONETIC TRANSLITERATION.
 {song_context}
 # ABSOLUTE MISSION
 {mission}
@@ -447,7 +510,8 @@ Return ONLY valid JSON with this exact structure:
 {lyrics_json}
 
 # BEGIN TRANSLITERATION
-Analyze the language(s) in the input, apply appropriate phonetic rules (considering dialect and regional styles), write every word in {target_label} script, preserve exact structure, and return valid JSON."#)
+Analyze the language(s) in the input, apply appropriate phonetic rules (considering dialect and regional styles), write every word in {target_label} script, preserve exact structure, and return valid JSON."#
+    )
 }
 
 pub fn create_translation_prompt(
@@ -458,7 +522,10 @@ pub fn create_translation_prompt(
 ) -> String {
     let song_context = match query {
         Some(q) if !q.title.is_empty() && !q.artist.is_empty() => {
-            format!("Song Metadata: Title=\"{}\", Artist=\"{}\"", q.title, q.artist)
+            format!(
+                "Song Metadata: Title=\"{}\", Artist=\"{}\"",
+                q.title, q.artist
+            )
         }
         _ => "Song Metadata: None".to_owned(),
     };
@@ -472,7 +539,8 @@ pub fn create_translation_prompt(
         return format!("{song_context}\n{replaced}");
     }
 
-    format!(r#"### ROLE
+    format!(
+        r#"### ROLE
 You are an expert, highly precise song lyrics translator. Your task is to translate the provided JSON array of lines into {target_lang}.
 
 ### CONTEXT
@@ -527,5 +595,6 @@ Respond with ONLY a valid JSON object matching the exact structure below. Do not
   ],
   "target_language": "{target_lang}",
   "source_language": ["detected source language(s)"]
-}}"#)
+}}"#
+    )
 }

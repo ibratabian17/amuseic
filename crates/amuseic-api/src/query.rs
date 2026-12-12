@@ -99,10 +99,7 @@ impl AmpQuery {
             }
         }
 
-        let est_cap: usize = combined
-            .iter()
-            .map(|(k, v)| k.len() + v.len() + 2)
-            .sum();
+        let est_cap: usize = combined.iter().map(|(k, v)| k.len() + v.len() + 2).sum();
         let mut out = String::with_capacity(est_cap);
         for (idx, (k, v)) in combined.iter().enumerate() {
             if idx > 0 {

@@ -82,13 +82,12 @@ fn parse_directive(line: &str) -> Option<Directive> {
             return None;
         }
         (DirectiveKind::SlotHeight, r.trim())
-    } else if let Some(r) = body.strip_prefix("@slot") {
+    } else {
+        let r = body.strip_prefix("@slot")?;
         if r.is_empty() || !r.starts_with(char::is_whitespace) {
             return None;
         }
         (DirectiveKind::Slot, r.trim())
-    } else {
-        return None;
     };
 
     let tokens = tokenize_directive_args(rest);
@@ -297,7 +296,9 @@ fn collect_property_value(lines: &[String], start_idx: usize) -> (String, usize)
             || next_trimmed.starts_with('.')
             || next_trimmed.starts_with(')');
 
-        if next_indent > base_indent && (is_continuation_token || !is_new_qml_statement_start(next_trimmed)) {
+        if next_indent > base_indent
+            && (is_continuation_token || !is_new_qml_statement_start(next_trimmed))
+        {
             end_idx += 1;
             parts.push(next_trimmed.to_owned());
             let (d, _) = brace_delta(next);
@@ -430,11 +431,11 @@ fn build_state_color(d: &Directive, css_prop: &str, orig: &str) -> String {
         let h_val = style_color(&format!("{sel}:hover"), css_prop, &h_fb);
         expr = format!("({hover}) ? {h_val} : Theme.fadeFrom({expr}, {h_val})");
     }
-    if let Some(pressed) = d.arg("pressed") {
-        if d.has_flag("active-color") {
-            let p_val = style_color(&format!("{sel}:active"), css_prop, orig);
-            expr = format!("({pressed}) ? {p_val} : ({expr})");
-        }
+    if let Some(pressed) = d.arg("pressed")
+        && d.has_flag("active-color")
+    {
+        let p_val = style_color(&format!("{sel}:active"), css_prop, orig);
+        expr = format!("({pressed}) ? {p_val} : ({expr})");
     }
     if let Some(selected) = d.arg("selected") {
         let s_val = style_color(&format!("{sel}:selected"), css_prop, orig);
@@ -445,7 +446,7 @@ fn build_state_color(d: &Directive, css_prop: &str, orig: &str) -> String {
 
 fn transform_style_prop(d: &Directive, lhs: &str, orig_val: &str) -> String {
     let css_prop = d.flags.first().map(|s| s.as_str()).unwrap_or("background");
-    let ty = d.arg("type").unwrap_or_else(|| match css_prop {
+    let ty = d.arg("type").unwrap_or(match css_prop {
         "background" | "color" | "borderColor" | "shadowColor" | "accentColor" => "color",
         "borderRadius" | "borderWidth" | "width" | "height" | "fontSize" | "paddingLeft" => "int",
         "fontWeight" => "weight",
@@ -536,7 +537,10 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                     "shadow" => match prop_name.as_str() {
                         "visible" => {
                             has_visible = true;
-                            Some(format!("{lhs} ({val}) && {}", style_bool(sel, "shadow", "true")))
+                            Some(format!(
+                                "{lhs} ({val}) && {}",
+                                style_bool(sel, "shadow", "true")
+                            ))
                         }
                         "radius" => {
                             if d.has_flag("keep-radius") {
@@ -572,9 +576,10 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                         "blurStrength" => {
                             Some(format!("{lhs} {}", style_num(sel, "backdropBlur", &val)))
                         }
-                        "saturation" => {
-                            Some(format!("{lhs} {}", style_num(sel, "backdropSaturation", &val)))
-                        }
+                        "saturation" => Some(format!(
+                            "{lhs} {}",
+                            style_num(sel, "backdropSaturation", &val)
+                        )),
                         "cornerRadius" => {
                             if d.has_flag("keep-radius") {
                                 None
@@ -602,9 +607,10 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                             Some(format!("{lhs} {}", style_num(sel, "letterSpacing", &val)))
                         }
                         "opacity" => Some(format!("{lhs} {}", style_num(sel, "opacity", &val))),
-                        "visible" => {
-                            Some(format!("{lhs} ({val}) && {}", style_bool(sel, "visible", "true")))
-                        }
+                        "visible" => Some(format!(
+                            "{lhs} ({val}) && {}",
+                            style_bool(sel, "visible", "true")
+                        )),
                         "text" => {
                             if d.has_flag("transform") {
                                 Some(format!(
@@ -638,9 +644,10 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                             Some(format!("{lhs} {expr}"))
                         }
                         "opacity" => Some(format!("{lhs} {}", style_num(sel, "opacity", &val))),
-                        "visible" => {
-                            Some(format!("{lhs} ({val}) && {}", style_bool(sel, "visible", "true")))
-                        }
+                        "visible" => Some(format!(
+                            "{lhs} ({val}) && {}",
+                            style_bool(sel, "visible", "true")
+                        )),
                         _ => None,
                     },
                     "transport-icon" => match prop_name.as_str() {
@@ -668,13 +675,24 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                             let active = d.arg("active").unwrap_or("false");
                             let pressed = d.arg("pressed").unwrap_or("false");
                             let base_r = style_int(sel, "borderRadius", &val);
-                            let sel_r = style_int(&format!("{sel}:selected"), "borderRadius", &base_r);
-                            let act_r = style_int(&format!("{sel}:active"), "borderRadius", &base_r);
-                            let mut expr = format!("({pressed}) ? {act_r} : (({active}) ? {sel_r} : {base_r})");
+                            let sel_r =
+                                style_int(&format!("{sel}:selected"), "borderRadius", &base_r);
+                            let act_r =
+                                style_int(&format!("{sel}:active"), "borderRadius", &base_r);
+                            let mut expr = format!(
+                                "({pressed}) ? {act_r} : (({active}) ? {sel_r} : {base_r})"
+                            );
                             if let Some(hero) = d.arg("hero") {
-                                let h_base = style_int(&format!("{sel} > .hero"), "borderRadius", &val);
-                                let h_act = style_int(&format!("{sel} > .hero:active"), "borderRadius", &h_base);
-                                expr = format!("({hero}) ? (({pressed}) ? {h_act} : {h_base}) : ({expr})");
+                                let h_base =
+                                    style_int(&format!("{sel} > .hero"), "borderRadius", &val);
+                                let h_act = style_int(
+                                    &format!("{sel} > .hero:active"),
+                                    "borderRadius",
+                                    &h_base,
+                                );
+                                expr = format!(
+                                    "({hero}) ? (({pressed}) ? {h_act} : {h_base}) : ({expr})"
+                                );
                             }
                             Some(format!("{lhs} Math.min(height / 2, {expr})"))
                         }
@@ -684,24 +702,51 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                             let pressed = d.arg("pressed").unwrap_or("false");
                             let hovered = d.arg("hovered").unwrap_or("false");
                             let orig_wrapped = format!("({val})");
-                            let hov_c = style_color(&format!("{sel}:hover"), "background", &orig_wrapped);
+                            let hov_c =
+                                style_color(&format!("{sel}:hover"), "background", &orig_wrapped);
                             let act_c = style_color(&format!("{sel}:active"), "background", &hov_c);
-                            let sel_c = style_color(&format!("{sel}:selected"), "background", &orig_wrapped);
-                            let sel_act_c = style_color(&format!("{sel}:selected:active"), "background", &sel_c);
+                            let sel_c = style_color(
+                                &format!("{sel}:selected"),
+                                "background",
+                                &orig_wrapped,
+                            );
+                            let sel_act_c = style_color(
+                                &format!("{sel}:selected:active"),
+                                "background",
+                                &sel_c,
+                            );
                             let mut expr = format!(
                                 "({active}) ? (({pressed}) ? {sel_act_c} : {sel_c}) : (({pressed}) ? {act_c} : (({hovered}) ? {hov_c} : Theme.fadeFrom(\"transparent\", {hov_c})))"
                             );
                             if let Some(tonal) = d.arg("tonal") {
                                 let t_base = style_color(sel, "background", &orig_wrapped);
-                                let t_hov = style_color(&format!("{sel}:hover"), "background", &t_base);
-                                let t_act = style_color(&format!("{sel}:active"), "background", &t_hov);
-                                expr = format!("({tonal}) ? (({pressed}) ? {t_act} : (({hovered}) ? {t_hov} : Theme.fadeFrom({t_base}, {t_hov}))) : ({expr})");
+                                let t_hov =
+                                    style_color(&format!("{sel}:hover"), "background", &t_base);
+                                let t_act =
+                                    style_color(&format!("{sel}:active"), "background", &t_hov);
+                                expr = format!(
+                                    "({tonal}) ? (({pressed}) ? {t_act} : (({hovered}) ? {t_hov} : Theme.fadeFrom({t_base}, {t_hov}))) : ({expr})"
+                                );
                             }
                             if let Some(hero) = d.arg("hero") {
-                                let h_base = style_color(&format!("{sel} > .hero"), "background", &orig_wrapped);
-                                let h_hov = style_color(&format!("{sel} > .hero:hover"), "background", &h_base);
-                                let h_act = style_color(&format!("{sel} > .hero:active"), "background", &h_base);
-                                expr = format!("({hero}) ? (({pressed}) ? {h_act} : (({hovered}) ? {h_hov} : {h_base})) : ({expr})");
+                                let h_base = style_color(
+                                    &format!("{sel} > .hero"),
+                                    "background",
+                                    &orig_wrapped,
+                                );
+                                let h_hov = style_color(
+                                    &format!("{sel} > .hero:hover"),
+                                    "background",
+                                    &h_base,
+                                );
+                                let h_act = style_color(
+                                    &format!("{sel} > .hero:active"),
+                                    "background",
+                                    &h_base,
+                                );
+                                expr = format!(
+                                    "({hero}) ? (({pressed}) ? {h_act} : (({hovered}) ? {h_hov} : {h_base})) : ({expr})"
+                                );
                             }
                             Some(format!("{lhs} !({enabled}) ? \"transparent\" : ({expr})"))
                         }
@@ -724,7 +769,8 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                         }
                         "color" => {
                             if d.has_flag("keep-color")
-                                || (d.has_flag("skip-transparent") && val.trim() == "\"transparent\"")
+                                || (d.has_flag("skip-transparent")
+                                    && val.trim() == "\"transparent\"")
                             {
                                 None
                             } else if d.has_flag("gradient") {
@@ -733,7 +779,9 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                                     if let Some(brace_pos) = val.find('{') {
                                         let before = &val[..=brace_pos];
                                         let after = &val[brace_pos + 1..];
-                                        let bg_fallback = d.arg("gradient-fallback").unwrap_or("Theme.playerBackground");
+                                        let bg_fallback = d
+                                            .arg("gradient-fallback")
+                                            .unwrap_or("Theme.playerBackground");
                                         let bg = style_color(sel, "background", bg_fallback);
                                         Some(format!(
                                             "{lhs} {before}\n                if (Theme.styleObj(\"{s}\", \"backgroundGradient\")) return \"transparent\"\n                if (Theme.hasStyle(\"{s}\", \"background\")) return {bg}{after}"
@@ -749,7 +797,10 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                                     ))
                                 }
                             } else {
-                                Some(format!("{lhs} {}", build_state_color(d, "background", &val)))
+                                Some(format!(
+                                    "{lhs} {}",
+                                    build_state_color(d, "background", &val)
+                                ))
                             }
                         }
                         "border.width" => {
@@ -779,7 +830,11 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                                 if d.has_flag("selected-border") {
                                     format!(
                                         "({selected}) ? {} : {}",
-                                        style_color(&format!("{sel}:selected"), "borderColor", &val),
+                                        style_color(
+                                            &format!("{sel}:selected"),
+                                            "borderColor",
+                                            &val
+                                        ),
                                         style_color(sel, "borderColor", &val)
                                     )
                                 } else {
@@ -805,15 +860,12 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                                 None
                             }
                         }
-                        "visible" => {
-                            Some(format!("{lhs} ({val}) && {}", style_bool(sel, "visible", "true")))
-                        }
-                        "opacity" => {
-                            Some(format!("{lhs} {}", style_num(sel, "opacity", &val)))
-                        }
-                        "spacing" => {
-                            Some(format!("{lhs} {}", style_int(sel, "gap", &val)))
-                        }
+                        "visible" => Some(format!(
+                            "{lhs} ({val}) && {}",
+                            style_bool(sel, "visible", "true")
+                        )),
+                        "opacity" => Some(format!("{lhs} {}", style_num(sel, "opacity", &val))),
+                        "spacing" => Some(format!("{lhs} {}", style_int(sel, "gap", &val))),
                         "scale" => {
                             if let Some(hover) = d.arg("hover") {
                                 let s_expr = style_num(&format!("{sel}:hover"), "scale", "1.0");
@@ -909,9 +961,15 @@ fn build_slot_loader(d: &Directive, indent: &str, root_is_layout: bool) -> Strin
             let checked = d.arg("checked").unwrap_or("checked");
             let pressed = d.arg("pressed").unwrap_or("swMouse.pressed");
             let hovered = d.arg("hovered").unwrap_or("swMouse.containsMouse");
-            bindings.push(format!("if (item.hasOwnProperty(\"checked\")) item.checked = Qt.binding(() => {checked})"));
-            bindings.push(format!("if (item.hasOwnProperty(\"pressed\")) item.pressed = Qt.binding(() => {pressed})"));
-            bindings.push(format!("if (item.hasOwnProperty(\"hovered\")) item.hovered = Qt.binding(() => {hovered})"));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"checked\")) item.checked = Qt.binding(() => {checked})"
+            ));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"pressed\")) item.pressed = Qt.binding(() => {pressed})"
+            ));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"hovered\")) item.hovered = Qt.binding(() => {hovered})"
+            ));
             bindings.push(format!("if (item.hasOwnProperty(\"checkedTrackColor\")) item.checkedTrackColor = Qt.binding(() => {})", style_color(&format!("{css_sel}:selected"), "background", "Theme.accentColor")));
             bindings.push(format!("if (item.hasOwnProperty(\"uncheckedTrackColor\")) item.uncheckedTrackColor = Qt.binding(() => {})", style_color(css_sel, "background", "Theme.isDark ? \"#2dffffff\" : \"#24000000\"")));
             bindings.push(format!("if (item.hasOwnProperty(\"uncheckedBorderColor\")) item.uncheckedBorderColor = Qt.binding(() => {})", style_color(css_sel, "borderColor", "Theme.systemTertiary")));
@@ -928,16 +986,42 @@ fn build_slot_loader(d: &Directive, indent: &str, root_is_layout: bool) -> Strin
             let hovered = d.arg("hovered").unwrap_or("false");
             let track_h = d.arg("trackHeight").unwrap_or("16");
             let handle_h = d.arg("handleHeight").unwrap_or("24");
-            let raw_inactive = d.arg("inactiveFallback").unwrap_or("Theme.isDark ? \"#28ffffff\" : \"#20000000\"");
-            let inactive_fb = if raw_inactive.starts_with('#') { format!("\"{}\"", escape_js_str(raw_inactive)) } else { raw_inactive.to_owned() };
-            bindings.push(format!("if (item.hasOwnProperty(\"fraction\")) item.fraction = Qt.binding(() => {frac})"));
-            bindings.push(format!("if (item.hasOwnProperty(\"pressed\")) item.pressed = Qt.binding(() => {pressed})"));
-            bindings.push(format!("if (item.hasOwnProperty(\"hovered\")) item.hovered = Qt.binding(() => {hovered})"));
+            let raw_inactive = d
+                .arg("inactiveFallback")
+                .unwrap_or("Theme.isDark ? \"#28ffffff\" : \"#20000000\"");
+            let inactive_fb = if raw_inactive.starts_with('#') {
+                format!("\"{}\"", escape_js_str(raw_inactive))
+            } else {
+                raw_inactive.to_owned()
+            };
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"fraction\")) item.fraction = Qt.binding(() => {frac})"
+            ));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"pressed\")) item.pressed = Qt.binding(() => {pressed})"
+            ));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"hovered\")) item.hovered = Qt.binding(() => {hovered})"
+            ));
             bindings.push(format!("if (item.hasOwnProperty(\"trackHeight\")) item.trackHeight = Qt.binding(() => Math.min({track_h}, {}))", style_int(css_sel, "height", track_h)));
             bindings.push(format!("if (item.hasOwnProperty(\"handleHeight\")) item.handleHeight = Qt.binding(() => Math.min({handle_h}, {}))", style_int(&format!("{css_sel}::thumb"), "height", handle_h)));
-            bindings.push(format!("if (item.hasOwnProperty(\"activeColor\")) item.activeColor = Qt.binding(() => {})", style_color(&format!("{css_sel}::track:active"), "background", "Theme.accentColor")));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"activeColor\")) item.activeColor = Qt.binding(() => {})",
+                style_color(
+                    &format!("{css_sel}::track:active"),
+                    "background",
+                    "Theme.accentColor"
+                )
+            ));
             bindings.push(format!("if (item.hasOwnProperty(\"inactiveColor\")) item.inactiveColor = Qt.binding(() => {})", style_color(&format!("{css_sel}::track"), "background", &inactive_fb)));
-            bindings.push(format!("if (item.hasOwnProperty(\"thumbColor\")) item.thumbColor = Qt.binding(() => {})", style_color(&format!("{css_sel}::thumb"), "background", "Theme.accentColor")));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"thumbColor\")) item.thumbColor = Qt.binding(() => {})",
+                style_color(
+                    &format!("{css_sel}::thumb"),
+                    "background",
+                    "Theme.accentColor"
+                )
+            ));
             bindings.push("if (item.hasOwnProperty(\"reducedMotion\")) item.reducedMotion = Qt.binding(() => Theme.effectiveReducedMotion)".to_owned());
         }
         "ProgressSlider" => {
@@ -949,24 +1033,52 @@ fn build_slot_loader(d: &Directive, indent: &str, root_is_layout: bool) -> Strin
             let track_h = d.arg("trackHeight").unwrap_or("6");
             let handle_h = d.arg("handleHeight").unwrap_or("18");
             let raw_inactive = d.arg("inactiveFallback").unwrap_or("\"#38ffffff\"");
-            let inactive_fb = if raw_inactive.starts_with('#') { format!("\"{}\"", escape_js_str(raw_inactive)) } else { raw_inactive.to_owned() };
+            let inactive_fb = if raw_inactive.starts_with('#') {
+                format!("\"{}\"", escape_js_str(raw_inactive))
+            } else {
+                raw_inactive.to_owned()
+            };
             let win_active = d.arg("windowActive").unwrap_or("true");
-            bindings.push(format!("if (item.hasOwnProperty(\"fraction\")) item.fraction = Qt.binding(() => {frac})"));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"fraction\")) item.fraction = Qt.binding(() => {frac})"
+            ));
             bindings.push(format!("if (item.hasOwnProperty(\"isPlaying\")) item.isPlaying = Qt.binding(() => {playing})"));
             bindings.push(format!("if (item.hasOwnProperty(\"isScrubbing\")) item.isScrubbing = Qt.binding(() => {scrubbing})"));
-            bindings.push(format!("if (item.hasOwnProperty(\"pressed\")) item.pressed = Qt.binding(() => {pressed})"));
-            bindings.push(format!("if (item.hasOwnProperty(\"durationMs\")) item.durationMs = Qt.binding(() => {dur})"));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"pressed\")) item.pressed = Qt.binding(() => {pressed})"
+            ));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"durationMs\")) item.durationMs = Qt.binding(() => {dur})"
+            ));
             if d.has_flag("fixed-metrics") {
-                bindings.push(format!("if (item.hasOwnProperty(\"trackHeight\")) item.trackHeight = {track_h}"));
-                bindings.push(format!("if (item.hasOwnProperty(\"handleHeight\")) item.handleHeight = {handle_h}"));
+                bindings.push(format!(
+                    "if (item.hasOwnProperty(\"trackHeight\")) item.trackHeight = {track_h}"
+                ));
+                bindings.push(format!(
+                    "if (item.hasOwnProperty(\"handleHeight\")) item.handleHeight = {handle_h}"
+                ));
             } else {
                 bindings.push(format!("if (item.hasOwnProperty(\"trackHeight\")) item.trackHeight = Qt.binding(() => {})", style_int(css_sel, "height", track_h)));
                 bindings.push(format!("if (item.hasOwnProperty(\"handleHeight\")) item.handleHeight = Qt.binding(() => {})", style_int(&format!("{css_sel}::thumb"), "height", handle_h)));
             }
             bindings.push("if (item.hasOwnProperty(\"themeConfig\")) item.themeConfig = Qt.binding(() => Theme.themeConfigFor(Theme.activeThemeId))".to_owned());
-            bindings.push(format!("if (item.hasOwnProperty(\"activeColor\")) item.activeColor = Qt.binding(() => {})", style_color(&format!("{css_sel}::track:active"), "background", "Theme.accentColor")));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"activeColor\")) item.activeColor = Qt.binding(() => {})",
+                style_color(
+                    &format!("{css_sel}::track:active"),
+                    "background",
+                    "Theme.accentColor"
+                )
+            ));
             bindings.push(format!("if (item.hasOwnProperty(\"inactiveColor\")) item.inactiveColor = Qt.binding(() => {})", style_color(&format!("{css_sel}::track"), "background", &inactive_fb)));
-            bindings.push(format!("if (item.hasOwnProperty(\"thumbColor\")) item.thumbColor = Qt.binding(() => {})", style_color(&format!("{css_sel}::thumb"), "background", "Theme.accentColor")));
+            bindings.push(format!(
+                "if (item.hasOwnProperty(\"thumbColor\")) item.thumbColor = Qt.binding(() => {})",
+                style_color(
+                    &format!("{css_sel}::thumb"),
+                    "background",
+                    "Theme.accentColor"
+                )
+            ));
             bindings.push("if (item.hasOwnProperty(\"reducedMotion\")) item.reducedMotion = Qt.binding(() => Theme.effectiveReducedMotion)".to_owned());
             bindings.push(format!("if (item.hasOwnProperty(\"windowActive\")) item.windowActive = Qt.binding(() => {win_active})"));
         }
@@ -974,11 +1086,15 @@ fn build_slot_loader(d: &Directive, indent: &str, root_is_layout: bool) -> Strin
             let mut extra: Vec<(&String, &String)> = d
                 .args
                 .iter()
-                .filter(|(k, _)| !matches!(k.as_str(), "id" | "selector" | "slotWidth" | "slotHeight"))
+                .filter(|(k, _)| {
+                    !matches!(k.as_str(), "id" | "selector" | "slotWidth" | "slotHeight")
+                })
                 .collect();
             extra.sort_by(|a, b| a.0.cmp(b.0));
             for (k, v) in extra {
-                bindings.push(format!("if (item.hasOwnProperty(\"{k}\")) item.{k} = Qt.binding(() => {v})"));
+                bindings.push(format!(
+                    "if (item.hasOwnProperty(\"{k}\")) item.{k} = Qt.binding(() => {v})"
+                ));
             }
         }
     }
@@ -1094,10 +1210,8 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
     let root_is_layout = header_trimmed.starts_with("ColumnLayout")
         || header_trimmed.starts_with("RowLayout")
         || header_trimmed.starts_with("GridLayout");
-    let keep_mouse_area = matches!(
-        d.selector.as_str(),
-        "Switch" | "Slider" | "ProgressSlider"
-    ) || d.arg("pressed").is_some()
+    let keep_mouse_area = matches!(d.selector.as_str(), "Switch" | "Slider" | "ProgressSlider")
+        || d.arg("pressed").is_some()
         || d.arg("hovered").is_some();
 
     let inner_preprocessed = preprocess_qml(inner);
@@ -1129,7 +1243,10 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
         let trimmed = line.trim();
         let (delta, _) = brace_delta(line);
 
-        if depth == 0 && !inserted_loader && trimmed.ends_with('{') && is_visual_qml_child(trimmed, keep_mouse_area)
+        if depth == 0
+            && !inserted_loader
+            && trimmed.ends_with('{')
+            && is_visual_qml_child(trimmed, keep_mouse_area)
         {
             out_lines.push(build_slot_loader(d, &prop_indent, root_is_layout));
             out_lines.push(String::new());
@@ -1150,7 +1267,9 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
             visual_has_visible = true;
             if let Some((lhs, _)) = split_prop_decl(line) {
                 let rhs = trimmed.strip_prefix("visible:").unwrap().trim();
-                out_lines.push(format!("{lhs} {loader_id}.status !== Loader.Ready && ({rhs})"));
+                out_lines.push(format!(
+                    "{lhs} {loader_id}.status !== Loader.Ready && ({rhs})"
+                ));
                 depth += delta;
                 continue;
             }
@@ -1166,36 +1285,45 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
             in_hidden_visual = false;
         }
 
-        if depth == 0 {
-            if let Some((lhs, prop_name)) = split_prop_decl(line) {
-                if root_is_rect && prop_name == "color" {
-                    let rhs = trimmed.split_once(':').map(|(_, r)| r.trim()).unwrap_or("\"transparent\"");
-                    out_lines.push(format!(
-                        "{lhs} {loader_id}.status === Loader.Ready ? \"transparent\" : ({rhs})"
-                    ));
-                    depth += delta;
-                    continue;
-                }
-                if let Some(slot_h) = d.arg("slotHeight") {
-                    if prop_name == "Layout.preferredHeight" || prop_name == "height" {
-                        let rhs = trimmed.split_once(':').map(|(_, r)| r.trim()).unwrap_or("20");
-                        out_lines.push(format!(
-                            "{lhs} {loader_id}.status === Loader.Ready ? {slot_h} : ({rhs})"
-                        ));
-                        depth += delta;
-                        continue;
-                    }
-                }
-                if let Some(slot_w) = d.arg("slotWidth") {
-                    if prop_name == "Layout.preferredWidth" || prop_name == "width" {
-                        let rhs = trimmed.split_once(':').map(|(_, r)| r.trim()).unwrap_or("42");
-                        out_lines.push(format!(
-                            "{lhs} {loader_id}.status === Loader.Ready ? {slot_w} : ({rhs})"
-                        ));
-                        depth += delta;
-                        continue;
-                    }
-                }
+        if depth == 0
+            && let Some((lhs, prop_name)) = split_prop_decl(line)
+        {
+            if root_is_rect && prop_name == "color" {
+                let rhs = trimmed
+                    .split_once(':')
+                    .map(|(_, r)| r.trim())
+                    .unwrap_or("\"transparent\"");
+                out_lines.push(format!(
+                    "{lhs} {loader_id}.status === Loader.Ready ? \"transparent\" : ({rhs})"
+                ));
+                depth += delta;
+                continue;
+            }
+            if let Some(slot_h) = d.arg("slotHeight")
+                && (prop_name == "Layout.preferredHeight" || prop_name == "height")
+            {
+                let rhs = trimmed
+                    .split_once(':')
+                    .map(|(_, r)| r.trim())
+                    .unwrap_or("20");
+                out_lines.push(format!(
+                    "{lhs} {loader_id}.status === Loader.Ready ? {slot_h} : ({rhs})"
+                ));
+                depth += delta;
+                continue;
+            }
+            if let Some(slot_w) = d.arg("slotWidth")
+                && (prop_name == "Layout.preferredWidth" || prop_name == "width")
+            {
+                let rhs = trimmed
+                    .split_once(':')
+                    .map(|(_, r)| r.trim())
+                    .unwrap_or("42");
+                out_lines.push(format!(
+                    "{lhs} {loader_id}.status === Loader.Ready ? {slot_w} : ({rhs})"
+                ));
+                depth += delta;
+                continue;
             }
         }
 
@@ -1253,48 +1381,48 @@ pub fn preprocess_qml(src: &str) -> String {
                 DirectiveKind::StyleProp => {
                     let rest = &src[next_pos..];
                     let rest_lines: Vec<String> = rest.lines().map(|l| l.to_owned()).collect();
-                    if !rest_lines.is_empty() {
-                        if let Some((lhs, _)) = split_prop_decl(&rest_lines[0]) {
-                            let (val, end_line_idx) = collect_property_value(&rest_lines, 0);
-                            out.push_str(&transform_style_prop(&directive, &lhs, &val));
-                            out.push('\n');
-                            let mut advance = next_pos;
-                            for _ in 0..=end_line_idx {
-                                if let Some(rel_nl) = src[advance..].find('\n') {
-                                    advance += rel_nl + 1;
-                                } else {
-                                    advance = bytes.len();
-                                    break;
-                                }
+                    if !rest_lines.is_empty()
+                        && let Some((lhs, _)) = split_prop_decl(&rest_lines[0])
+                    {
+                        let (val, end_line_idx) = collect_property_value(&rest_lines, 0);
+                        out.push_str(&transform_style_prop(&directive, &lhs, &val));
+                        out.push('\n');
+                        let mut advance = next_pos;
+                        for _ in 0..=end_line_idx {
+                            if let Some(rel_nl) = src[advance..].find('\n') {
+                                advance += rel_nl + 1;
+                            } else {
+                                advance = bytes.len();
+                                break;
                             }
-                            pos = advance;
-                            continue;
                         }
+                        pos = advance;
+                        continue;
                     }
                 }
                 DirectiveKind::SlotHeight => {
                     let rest = &src[next_pos..];
                     let rest_lines: Vec<String> = rest.lines().map(|l| l.to_owned()).collect();
-                    if !rest_lines.is_empty() {
-                        if let Some((lhs, _)) = split_prop_decl(&rest_lines[0]) {
-                            let (val, end_line_idx) = collect_property_value(&rest_lines, 0);
-                            let loader_id = &directive.selector;
-                            let slot_h = directive.flags.first().map(|s| s.as_str()).unwrap_or("20");
-                            out.push_str(&format!(
-                                "{lhs} {loader_id}.status === Loader.Ready ? {slot_h} : ({val})\n"
-                            ));
-                            let mut advance = next_pos;
-                            for _ in 0..=end_line_idx {
-                                if let Some(rel_nl) = src[advance..].find('\n') {
-                                    advance += rel_nl + 1;
-                                } else {
-                                    advance = bytes.len();
-                                    break;
-                                }
+                    if !rest_lines.is_empty()
+                        && let Some((lhs, _)) = split_prop_decl(&rest_lines[0])
+                    {
+                        let (val, end_line_idx) = collect_property_value(&rest_lines, 0);
+                        let loader_id = &directive.selector;
+                        let slot_h = directive.flags.first().map(|s| s.as_str()).unwrap_or("20");
+                        out.push_str(&format!(
+                            "{lhs} {loader_id}.status === Loader.Ready ? {slot_h} : ({val})\n"
+                        ));
+                        let mut advance = next_pos;
+                        for _ in 0..=end_line_idx {
+                            if let Some(rel_nl) = src[advance..].find('\n') {
+                                advance += rel_nl + 1;
+                            } else {
+                                advance = bytes.len();
+                                break;
                             }
-                            pos = advance;
-                            continue;
                         }
+                        pos = advance;
+                        continue;
                     }
                 }
             }

@@ -33,10 +33,10 @@ pub async fn fetch_social_profile_page(
                     .to_owned();
             } else if let Some(pid) = resolved.pointer("/data/0/id").and_then(Value::as_str) {
                 profile_id = pid.to_owned();
-                if let Some(res) = resolved.pointer(&format!("/resources/social-profiles/{pid}")) {
-                    if attr_str(res, "followState") == "self" {
-                        is_owner = true;
-                    }
+                if let Some(res) = resolved.pointer(&format!("/resources/social-profiles/{pid}"))
+                    && attr_str(res, "followState") == "self"
+                {
+                    is_owner = true;
                 }
             }
             resolved_fallback = Some(resolved);
@@ -71,9 +71,7 @@ pub async fn fetch_social_profile_page(
     } else {
         match resolved_fallback.take() {
             Some(v) => v,
-            None => {
-                crate::extended_endpoints::fetch_me_social_profile(client, lang, false).await?
-            }
+            None => crate::extended_endpoints::fetch_me_social_profile(client, lang, false).await?,
         }
     };
 
@@ -324,8 +322,7 @@ pub async fn fetch_resolved_social_badging_map(
     lang: &str,
     force_refresh: bool,
 ) -> Result<Value, ApiError> {
-    let resp =
-        crate::extended_endpoints::fetch_social_badging_map(client, force_refresh).await?;
+    let resp = crate::extended_endpoints::fetch_social_badging_map(client, force_refresh).await?;
     let Some(raw_map) = resp
         .body
         .pointer("/results/badgingMap")
@@ -346,18 +343,18 @@ pub async fn fetch_resolved_social_badging_map(
                     if !s.is_empty() {
                         pids.push(s.to_owned());
                     }
-                } else if let Some(s) = entry.get("id").and_then(Value::as_str) {
-                    if !s.is_empty() {
-                        pids.push(s.to_owned());
-                    }
+                } else if let Some(s) = entry.get("id").and_then(Value::as_str)
+                    && !s.is_empty()
+                {
+                    pids.push(s.to_owned());
                 }
             }
         } else if let Some(arr) = val.get("socialProfileIds").and_then(Value::as_array) {
             for entry in arr {
-                if let Some(s) = entry.as_str() {
-                    if !s.is_empty() {
-                        pids.push(s.to_owned());
-                    }
+                if let Some(s) = entry.as_str()
+                    && !s.is_empty()
+                {
+                    pids.push(s.to_owned());
                 }
             }
         }
@@ -417,4 +414,3 @@ pub async fn fetch_resolved_social_badging_map(
     }
     Ok(Value::Object(resolved))
 }
-

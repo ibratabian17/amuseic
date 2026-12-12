@@ -693,10 +693,10 @@ impl LibraryStore {
         }
         {
             let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            if let Some((cached_lang, page)) = guard.details.get(&(kind, id.to_owned())) {
-                if cached_lang == lang {
-                    return Some(page.clone());
-                }
+            if let Some((cached_lang, page)) = guard.details.get(&(kind, id.to_owned()))
+                && cached_lang == lang
+            {
+                return Some(page.clone());
             }
         }
         let path = self.detail_file_path(kind, id)?;
@@ -754,10 +754,10 @@ impl LibraryStore {
         let prefix = format!("{}_", kind.file_prefix());
         if let Ok(entries) = std::fs::read_dir(&details_dir) {
             for entry in entries.flatten() {
-                if let Some(name) = entry.file_name().to_str() {
-                    if name.starts_with(&prefix) {
-                        let _ = std::fs::remove_file(entry.path());
-                    }
+                if let Some(name) = entry.file_name().to_str()
+                    && name.starts_with(&prefix)
+                {
+                    let _ = std::fs::remove_file(entry.path());
                 }
             }
         }

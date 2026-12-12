@@ -340,9 +340,7 @@ impl NativeHlsBackend {
                 .as_deref()
                 .or(source.adam_id.as_deref())
                 .map(str::trim)
-                .filter(|s| {
-                    !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit())
-                })
+                .filter(|s| !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit()))
                 .map(str::to_owned);
             if let Some(track_id) = numeric_id {
                 let store = Arc::clone(&self.apple_store);
@@ -380,12 +378,11 @@ impl NativeHlsBackend {
         &self,
         source: &LoadSource,
     ) -> Result<PreparedAudioStream, PlaybackError> {
-        if source.audio_quality == AudioQuality::Aac {
-            if let Some(key) = prepared_stream_cache_key(source) {
-                if let Some(stream) = self.take_prepared_stream(&key) {
-                    return Ok(stream);
-                }
-            }
+        if source.audio_quality == AudioQuality::Aac
+            && let Some(key) = prepared_stream_cache_key(source)
+            && let Some(stream) = self.take_prepared_stream(&key)
+        {
+            return Ok(stream);
         }
         prepare_audio_stream_with_drm(&self.http, source, &self.cdm, &self.fairplay).await
     }
@@ -480,7 +477,10 @@ impl NativeHlsBackend {
         let st = u8_to_state(self.shared.state.load(Ordering::Relaxed));
         if dur > 0
             && active_src.is_some()
-            && matches!(st, BackendState::Playing | BackendState::Paused | BackendState::Ready)
+            && matches!(
+                st,
+                BackendState::Playing | BackendState::Paused | BackendState::Ready
+            )
         {
             let cur_ms = self.shared.current_clock_ms().min(dur);
             self.shared.seeking.store(true, Ordering::SeqCst);
@@ -683,8 +683,7 @@ impl PlaybackBackend for NativeHlsBackend {
                 let effective_source = self.resolve_store_playback_source(source.clone()).await;
                 self.prepared_stream_or_prepare(&effective_source).await
             };
-            let prepared = match prepared_res
-            {
+            let prepared = match prepared_res {
                 Ok(v) => v,
                 Err(e) => {
                     if self.shared.generation.load(Ordering::SeqCst) == load_gen {
@@ -1294,21 +1293,25 @@ impl PlaybackBackend for NativeHlsBackend {
             self.shared
                 .next_crossfade_curve
                 .store(plan.curve.to_u8(), Ordering::SeqCst);
-            self.shared
-                .next_cf_out_exp
-                .store(plan.out_curve_exp.clamp(0.60, 1.85).to_bits(), Ordering::SeqCst);
-            self.shared
-                .next_cf_in_exp
-                .store(plan.in_curve_exp.clamp(0.60, 1.85).to_bits(), Ordering::SeqCst);
-            self.shared
-                .next_cf_in_fade_ratio
-                .store(plan.in_fade_ratio.clamp(0.0, 1.0).to_bits(), Ordering::SeqCst);
+            self.shared.next_cf_out_exp.store(
+                plan.out_curve_exp.clamp(0.60, 1.85).to_bits(),
+                Ordering::SeqCst,
+            );
+            self.shared.next_cf_in_exp.store(
+                plan.in_curve_exp.clamp(0.60, 1.85).to_bits(),
+                Ordering::SeqCst,
+            );
+            self.shared.next_cf_in_fade_ratio.store(
+                plan.in_fade_ratio.clamp(0.0, 1.0).to_bits(),
+                Ordering::SeqCst,
+            );
             self.shared
                 .next_cf_bass_swap
                 .store(plan.bass_swap.clamp(0.0, 1.0).to_bits(), Ordering::SeqCst);
-            self.shared
-                .next_cf_rel_gain
-                .store(plan.next_rel_gain.clamp(0.65, 1.50).to_bits(), Ordering::SeqCst);
+            self.shared.next_cf_rel_gain.store(
+                plan.next_rel_gain.clamp(0.65, 1.50).to_bits(),
+                Ordering::SeqCst,
+            );
             self.shared
                 .next_allow_tail_overlap
                 .store(plan.allow_tail_overlap, Ordering::SeqCst);
@@ -1394,23 +1397,18 @@ impl PlaybackBackend for NativeHlsBackend {
                 return;
             }
             if source.audio_quality == AudioQuality::Aac {
-                match prepare_audio_stream_with_drm(
-                    &self.http,
-                    &source,
-                    &self.cdm,
-                    &self.fairplay,
-                )
-                .await
+                match prepare_audio_stream_with_drm(&self.http, &source, &self.cdm, &self.fairplay)
+                    .await
                 {
                     Ok(stream) => {
                         eprintln!(
                             "[amuseic-drm] stream prefetched ({:?})",
                             source.audio_quality
                         );
-                        if let Some(key) = prepared_stream_cache_key(&source) {
-                            if let Ok(mut cache) = self.prepared_stream_cache.lock() {
-                                *cache = Some((key, stream));
-                            }
+                        if let Some(key) = prepared_stream_cache_key(&source)
+                            && let Ok(mut cache) = self.prepared_stream_cache.lock()
+                        {
+                            *cache = Some((key, stream));
                         }
                     }
                     Err(err) => {
@@ -1424,8 +1422,8 @@ impl PlaybackBackend for NativeHlsBackend {
                     }
                 }
             } else {
-                let _ = crate::hls::prefetch_audio_drm_keys(&self.http, &source, &self.fairplay)
-                    .await;
+                let _ =
+                    crate::hls::prefetch_audio_drm_keys(&self.http, &source, &self.fairplay).await;
             }
         })
     }
@@ -1464,15 +1462,24 @@ mod tests {
 
     #[test]
     fn prepared_stream_cache_returns_stream_on_match() {
-        let mut cache = Some(("https://example.test/a.m3u8".to_owned(), progressive_stream()));
+        let mut cache = Some((
+            "https://example.test/a.m3u8".to_owned(),
+            progressive_stream(),
+        ));
         let stream = take_cached_prepared_stream(&mut cache, "https://example.test/a.m3u8");
-        assert!(matches!(stream, Some(PreparedAudioStream::Progressive { .. })));
+        assert!(matches!(
+            stream,
+            Some(PreparedAudioStream::Progressive { .. })
+        ));
         assert!(cache.is_none());
     }
 
     #[test]
     fn prepared_stream_cache_clears_on_mismatch() {
-        let mut cache = Some(("https://example.test/a.m3u8".to_owned(), progressive_stream()));
+        let mut cache = Some((
+            "https://example.test/a.m3u8".to_owned(),
+            progressive_stream(),
+        ));
         let stream = take_cached_prepared_stream(&mut cache, "https://example.test/b.m3u8");
         assert!(stream.is_none());
         assert!(cache.is_none());

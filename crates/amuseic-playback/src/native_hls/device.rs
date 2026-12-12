@@ -164,30 +164,31 @@ fn build_output_stream_with_config(
         shared.rings[0].flush_epoch.load(Ordering::Acquire),
         shared.rings[1].flush_epoch.load(Ordering::Acquire),
     ];
-/// Maps a linear `[0.0, 1.0]` UI slider position to a logarithmic (dB) amplitude gain.
-#[inline]
-fn slider_to_log_gain(slider: f32, db_range: f32) -> f32 {
-    let v = slider.clamp(0.0, 1.0);
-    if v <= 0.0 {
-        0.0
-    } else if v >= 1.0 {
-        1.0
-    } else {
-        10.0f32.powf((v - 1.0) * (db_range / 20.0))
+    /// Maps a linear `[0.0, 1.0]` UI slider position to a logarithmic (dB) amplitude gain.
+    #[inline]
+    fn slider_to_log_gain(slider: f32, db_range: f32) -> f32 {
+        let v = slider.clamp(0.0, 1.0);
+        if v <= 0.0 {
+            0.0
+        } else if v >= 1.0 {
+            1.0
+        } else {
+            10.0f32.powf((v - 1.0) * (db_range / 20.0))
+        }
     }
-}
 
-#[inline]
-fn slider_to_volume_gain(slider: f32) -> f32 {
-    slider_to_log_gain(slider, 60.0)
-}
+    #[inline]
+    fn slider_to_volume_gain(slider: f32) -> f32 {
+        slider_to_log_gain(slider, 60.0)
+    }
 
-#[inline]
-fn slider_to_vocal_gain(slider: f32) -> f32 {
-    slider.clamp(0.0, 1.0)
-}
+    #[inline]
+    fn slider_to_vocal_gain(slider: f32) -> f32 {
+        slider.clamp(0.0, 1.0)
+    }
 
-    let mut smooth_vol = slider_to_volume_gain(f32::from_bits(shared.volume.load(Ordering::Relaxed)));
+    let mut smooth_vol =
+        slider_to_volume_gain(f32::from_bits(shared.volume.load(Ordering::Relaxed)));
     let mut smooth_voc = 1.0f32;
     let mut smooth_sc = 1.0f32;
     shared.cast_tap.set_sample_rate(target_rate);
@@ -207,7 +208,8 @@ fn slider_to_vocal_gain(slider: f32) -> f32 {
     let voc_alpha = 1.0 - (-1.0 / ((target_rate as f32) * 0.012).max(1.0)).exp();
     let sc_alpha = 1.0 - (-1.0 / ((target_rate as f32) * 0.080).max(1.0)).exp();
     let anti_click = ((u64::from(target_rate) * 20) / 1000).max(1) as f32;
-    let cf_lp_alpha = 1.0 - (-2.0 * std::f32::consts::PI * 150.0 / (target_rate as f32).max(1.0)).exp();
+    let cf_lp_alpha =
+        1.0 - (-2.0 * std::f32::consts::PI * 150.0 / (target_rate as f32).max(1.0)).exp();
     let cf_env_alpha = 1.0 - (-1.0 / ((target_rate as f32) * 0.120).max(1.0)).exp();
     let post_cf_alpha = 1.0 - (-1.0 / ((target_rate as f32) * 0.450).max(1.0)).exp();
     let mut lp_a_l = 0.0f32;
@@ -310,8 +312,8 @@ fn slider_to_vocal_gain(slider: f32) -> f32 {
                         };
                         let cur_pos_ms = cb_shared.current_clock_ms();
                         let cur_dur_ms = cb_shared.duration_ms.load(Ordering::Relaxed);
-                        let in_tail_window = cur_dur_ms > 12_000
-                            && cur_pos_ms >= cur_dur_ms.saturating_sub(12_000);
+                        let in_tail_window =
+                            cur_dur_ms > 12_000 && cur_pos_ms >= cur_dur_ms.saturating_sub(12_000);
                         let trigger_by_quiet_tail = cf_mode == 1
                             && allow_tail
                             && in_tail_window
@@ -326,7 +328,11 @@ fn slider_to_vocal_gain(slider: f32) -> f32 {
                             && planned_start_ms == 0
                             && cur_dur_ms > cf_ms
                             && cur_pos_ms >= cur_dur_ms.saturating_sub(cf_ms);
-                        if trigger_by_plan || trigger_by_eof || trigger_by_dur || trigger_by_quiet_tail {
+                        if trigger_by_plan
+                            || trigger_by_eof
+                            || trigger_by_dur
+                            || trigger_by_quiet_tail
+                        {
                             let curve = if trigger_by_quiet_tail
                                 && (cf_total_target == 0 || !trigger_by_plan)
                             {
@@ -381,8 +387,12 @@ fn slider_to_vocal_gain(slider: f32) -> f32 {
                             cb_shared
                                 .active_cf_in_fade_ratio
                                 .store(in_ratio, Ordering::Relaxed);
-                            cb_shared.active_cf_bass_swap.store(b_swap, Ordering::Relaxed);
-                            cb_shared.active_cf_rel_gain.store(r_gain, Ordering::Relaxed);
+                            cb_shared
+                                .active_cf_bass_swap
+                                .store(b_swap, Ordering::Relaxed);
+                            cb_shared
+                                .active_cf_rel_gain
+                                .store(r_gain, Ordering::Relaxed);
                             lp_a_l = 0.0;
                             lp_a_r = 0.0;
                             lp_b_l = 0.0;
@@ -441,26 +451,22 @@ fn slider_to_vocal_gain(slider: f32) -> f32 {
                         cf_curve = CrossfadeCurve::from_u8(
                             cb_shared.active_crossfade_curve.load(Ordering::Relaxed),
                         );
-                        cf_out_exp = f32::from_bits(
-                            cb_shared.active_cf_out_exp.load(Ordering::Relaxed),
-                        )
-                        .clamp(0.60, 1.85);
-                        cf_in_exp = f32::from_bits(
-                            cb_shared.active_cf_in_exp.load(Ordering::Relaxed),
-                        )
-                        .clamp(0.60, 1.85);
+                        cf_out_exp =
+                            f32::from_bits(cb_shared.active_cf_out_exp.load(Ordering::Relaxed))
+                                .clamp(0.60, 1.85);
+                        cf_in_exp =
+                            f32::from_bits(cb_shared.active_cf_in_exp.load(Ordering::Relaxed))
+                                .clamp(0.60, 1.85);
                         cf_in_fade_ratio = f32::from_bits(
                             cb_shared.active_cf_in_fade_ratio.load(Ordering::Relaxed),
                         )
                         .clamp(0.0, 1.0);
-                        cf_bass_swap = f32::from_bits(
-                            cb_shared.active_cf_bass_swap.load(Ordering::Relaxed),
-                        )
-                        .clamp(0.0, 1.0);
-                        cf_rel_gain = f32::from_bits(
-                            cb_shared.active_cf_rel_gain.load(Ordering::Relaxed),
-                        )
-                        .clamp(0.65, 1.50);
+                        cf_bass_swap =
+                            f32::from_bits(cb_shared.active_cf_bass_swap.load(Ordering::Relaxed))
+                                .clamp(0.0, 1.0);
+                        cf_rel_gain =
+                            f32::from_bits(cb_shared.active_cf_rel_gain.load(Ordering::Relaxed))
+                                .clamp(0.65, 1.50);
                         if cf_start_frame.saturating_add(popped as u64) >= cf_total_frames {
                             cf_finished = true;
                         }
@@ -499,12 +505,10 @@ fn slider_to_vocal_gain(slider: f32) -> f32 {
                             .next_trimmed_frames
                             .swap(0, Ordering::Relaxed)
                             .saturating_add(
-                                cb_shared
-                                    .next_elapsed_frames
-                                    .swap(0, Ordering::Relaxed),
+                                cb_shared.next_elapsed_frames.swap(0, Ordering::Relaxed),
                             );
-                        let elapsed_ms = (elapsed_next_frames * 1000)
-                            / u64::from(target_rate.max(1));
+                        let elapsed_ms =
+                            (elapsed_next_frames * 1000) / u64::from(target_rate.max(1));
                         let next_dur = cb_shared.next_duration_ms.load(Ordering::Relaxed);
                         let next_eof = cb_shared.next_decode_eof.load(Ordering::Relaxed);
                         let next_sr = cb_shared.next_src_sample_rate.load(Ordering::Relaxed);
@@ -518,7 +522,9 @@ fn slider_to_vocal_gain(slider: f32) -> f32 {
                         cb_shared.crossfade_active.store(false, Ordering::Relaxed);
                         cb_shared.crossfade_frame.store(0, Ordering::Relaxed);
                         cb_shared.natural_overlap.store(false, Ordering::Relaxed);
-                        cb_shared.next_crossfade_start_ms.store(0, Ordering::Relaxed);
+                        cb_shared
+                            .next_crossfade_start_ms
+                            .store(0, Ordering::Relaxed);
                         cb_shared.active_crossfade_curve.store(0, Ordering::Relaxed);
                         let promoted_gen = cb_shared.next_gen.load(Ordering::Relaxed);
                         cb_shared
@@ -614,7 +620,9 @@ fn slider_to_vocal_gain(slider: f32) -> f32 {
                             &mut out[out_frame_offset * 2..(out_frame_offset + frames_needed) * 2];
                         let src_slice = &local_frames[..frames_needed];
                         for (i, (dst_pair, fr)) in out_slice
-                            .chunks_exact_mut(2)
+                            .as_chunks_mut::<2>()
+                            .0
+                            .iter_mut()
                             .zip(src_slice.iter())
                             .enumerate()
                         {
@@ -632,227 +640,248 @@ fn slider_to_vocal_gain(slider: f32) -> f32 {
                             last_r = last.inst_r;
                         }
                     } else {
-                    for f in 0..frames_needed {
-                        let base = (out_frame_offset + f) * channels;
-                        if f < popped {
-                            let fr = local_frames[f];
-                            smooth_vol += (target_vol - smooth_vol) * vol_alpha;
-                            if (target_vol - smooth_vol).abs() < 1e-5 {
-                                smooth_vol = target_vol;
-                            }
-                            smooth_voc += (target_voc - smooth_voc) * voc_alpha;
-                            gate_gain = (gate_gain + ramp_step).min(1.0);
+                        for f in 0..frames_needed {
+                            let base = (out_frame_offset + f) * channels;
+                            if f < popped {
+                                let fr = local_frames[f];
+                                smooth_vol += (target_vol - smooth_vol) * vol_alpha;
+                                if (target_vol - smooth_vol).abs() < 1e-5 {
+                                    smooth_vol = target_vol;
+                                }
+                                smooth_voc += (target_voc - smooth_voc) * voc_alpha;
+                                gate_gain = (gate_gain + ramp_step).min(1.0);
 
-                            if sc_on && !has_known_db {
-                                sc_meter.process_frame(
-                                    fr.inst_l + smooth_voc * fr.voc_l,
-                                    fr.inst_r + smooth_voc * fr.voc_r,
-                                );
-                            }
-                            let target_sc = if !sc_on {
-                                1.0
-                            } else if has_known_db {
-                                crate::sound_check::loudness_db_to_gain(known_db)
-                            } else {
-                                sc_meter.current_gain()
-                            };
-                            smooth_sc += (target_sc - smooth_sc) * sc_alpha;
-                            if (target_sc - smooth_sc).abs() < 1e-5 {
-                                smooth_sc = target_sc;
-                            }
-
-                            let is_cf_sample = f < cf_count;
-                            let has_voc_stem = fr.voc_l != 0.0 || fr.voc_r != 0.0;
-                            let bit_perfect = !is_cf_sample
-                                && !eq_on
-                                && !sc_on
-                                && (smooth_sc - 1.0).abs() < 1e-6
-                                && !has_voc_stem
-                                && (smooth_vol - 1.0).abs() < 1e-6
-                                && (target_vol - 1.0).abs() < 1e-6
-                                && (post_cf_gain - 1.0).abs() < 1e-5
-                                && gate_gain >= 1.0;
-
-                            let (out_l, out_r) = if bit_perfect {
-                                mono_tap[f] = 0.5 * (fr.inst_l + fr.inst_r);
-                                (fr.inst_l, fr.inst_r)
-                            } else {
-                                let mut l = fr.inst_l + smooth_voc * fr.voc_l;
-                                let mut r = fr.inst_r + smooth_voc * fr.voc_r;
-                                let use_soft_knee = is_cf_sample || has_voc_stem;
-
-                                if !is_cf_sample && (post_cf_gain - 1.0).abs() >= 1e-5 {
-                                    post_cf_gain += (1.0 - post_cf_gain) * post_cf_alpha;
-                                    if (1.0 - post_cf_gain).abs() < 1e-5 {
-                                        post_cf_gain = 1.0;
-                                    }
-                                    l *= post_cf_gain;
-                                    r *= post_cf_gain;
+                                if sc_on && !has_known_db {
+                                    sc_meter.process_frame(
+                                        fr.inst_l + smooth_voc * fr.voc_l,
+                                        fr.inst_r + smooth_voc * fr.voc_r,
+                                    );
+                                }
+                                let target_sc = if !sc_on {
+                                    1.0
+                                } else if has_known_db {
+                                    crate::sound_check::loudness_db_to_gain(known_db)
+                                } else {
+                                    sc_meter.current_gain()
+                                };
+                                smooth_sc += (target_sc - smooth_sc) * sc_alpha;
+                                if (target_sc - smooth_sc).abs() < 1e-5 {
+                                    smooth_sc = target_sc;
                                 }
 
-                                if is_cf_sample {
-                                    let cf_f = cf_start_frame + (f as u64);
-                                    let t = (cf_f as f32 / cf_total_frames as f32).clamp(0.0, 1.0);
-                                    let (mut g_out_mid, mut g_in_mid) = match cf_curve {
-                                        CrossfadeCurve::NaturalOverlap => {
-                                            let ac = (cf_f as f32 / anti_click).clamp(0.0, 1.0);
-                                            let g_i = 0.5 * (1.0 - (std::f32::consts::PI * ac).cos());
-                                            (1.0, g_i)
+                                let is_cf_sample = f < cf_count;
+                                let has_voc_stem = fr.voc_l != 0.0 || fr.voc_r != 0.0;
+                                let bit_perfect = !is_cf_sample
+                                    && !eq_on
+                                    && !sc_on
+                                    && (smooth_sc - 1.0).abs() < 1e-6
+                                    && !has_voc_stem
+                                    && (smooth_vol - 1.0).abs() < 1e-6
+                                    && (target_vol - 1.0).abs() < 1e-6
+                                    && (post_cf_gain - 1.0).abs() < 1e-5
+                                    && gate_gain >= 1.0;
+
+                                let (out_l, out_r) = if bit_perfect {
+                                    mono_tap[f] = 0.5 * (fr.inst_l + fr.inst_r);
+                                    (fr.inst_l, fr.inst_r)
+                                } else {
+                                    let mut l = fr.inst_l + smooth_voc * fr.voc_l;
+                                    let mut r = fr.inst_r + smooth_voc * fr.voc_r;
+                                    let use_soft_knee = is_cf_sample || has_voc_stem;
+
+                                    if !is_cf_sample && (post_cf_gain - 1.0).abs() >= 1e-5 {
+                                        post_cf_gain += (1.0 - post_cf_gain) * post_cf_alpha;
+                                        if (1.0 - post_cf_gain).abs() < 1e-5 {
+                                            post_cf_gain = 1.0;
                                         }
-                                        CrossfadeCurve::SmoothDip => {
-                                            let out_u = (t / 0.85).clamp(0.0, 1.0).powf(cf_out_exp);
-                                            let g_o = 0.5 * (1.0 + (std::f32::consts::PI * out_u).cos());
-                                            let g_i = if cf_in_fade_ratio <= 0.01 {
+                                        l *= post_cf_gain;
+                                        r *= post_cf_gain;
+                                    }
+
+                                    if is_cf_sample {
+                                        let cf_f = cf_start_frame + (f as u64);
+                                        let t =
+                                            (cf_f as f32 / cf_total_frames as f32).clamp(0.0, 1.0);
+                                        let (mut g_out_mid, mut g_in_mid) = match cf_curve {
+                                            CrossfadeCurve::NaturalOverlap => {
                                                 let ac = (cf_f as f32 / anti_click).clamp(0.0, 1.0);
-                                                0.5 * (1.0 - (std::f32::consts::PI * ac).cos())
-                                            } else {
-                                                let in_u = (t / cf_in_fade_ratio)
-                                                    .clamp(0.0, 1.0)
-                                                    .powf(cf_in_exp);
-                                                0.5 * (1.0 - (std::f32::consts::PI * in_u).cos())
-                                            };
-                                            (g_o, g_i)
-                                        }
-                                        CrossfadeCurve::SoftIntro
-                                        | CrossfadeCurve::NaturalOutro
-                                        | CrossfadeCurve::EqualPower => {
-                                            let t_o = t.powf(cf_out_exp);
-                                            let g_o = (t_o * std::f32::consts::FRAC_PI_2).cos();
-                                            let g_i = if cf_in_fade_ratio <= 0.01 {
-                                                let ac = (cf_f as f32 / anti_click).clamp(0.0, 1.0);
-                                                0.5 * (1.0 - (std::f32::consts::PI * ac).cos())
-                                            } else {
-                                                let t_i = (t / cf_in_fade_ratio)
-                                                    .clamp(0.0, 1.0)
-                                                    .powf(cf_in_exp);
-                                                (t_i * std::f32::consts::FRAC_PI_2).sin()
-                                            };
-                                            (g_o, g_i)
-                                        }
-                                    };
-                                    if f < next_popped {
-                                        let nfr = local_next[f];
-                                        let next_sc_rel = if sc_on && next_known_db.is_finite() {
-                                            crate::sound_check::loudness_db_to_gain(next_known_db)
-                                                / smooth_sc.max(1e-4)
-                                        } else {
-                                            let _ = cf_rel_gain;
-                                            1.0
+                                                let g_i =
+                                                    0.5 * (1.0 - (std::f32::consts::PI * ac).cos());
+                                                (1.0, g_i)
+                                            }
+                                            CrossfadeCurve::SmoothDip => {
+                                                let out_u =
+                                                    (t / 0.85).clamp(0.0, 1.0).powf(cf_out_exp);
+                                                let g_o = 0.5
+                                                    * (1.0 + (std::f32::consts::PI * out_u).cos());
+                                                let g_i = if cf_in_fade_ratio <= 0.01 {
+                                                    let ac =
+                                                        (cf_f as f32 / anti_click).clamp(0.0, 1.0);
+                                                    0.5 * (1.0 - (std::f32::consts::PI * ac).cos())
+                                                } else {
+                                                    let in_u = (t / cf_in_fade_ratio)
+                                                        .clamp(0.0, 1.0)
+                                                        .powf(cf_in_exp);
+                                                    0.5 * (1.0
+                                                        - (std::f32::consts::PI * in_u).cos())
+                                                };
+                                                (g_o, g_i)
+                                            }
+                                            CrossfadeCurve::SoftIntro
+                                            | CrossfadeCurve::NaturalOutro
+                                            | CrossfadeCurve::EqualPower => {
+                                                let t_o = t.powf(cf_out_exp);
+                                                let g_o = (t_o * std::f32::consts::FRAC_PI_2).cos();
+                                                let g_i = if cf_in_fade_ratio <= 0.01 {
+                                                    let ac =
+                                                        (cf_f as f32 / anti_click).clamp(0.0, 1.0);
+                                                    0.5 * (1.0 - (std::f32::consts::PI * ac).cos())
+                                                } else {
+                                                    let t_i = (t / cf_in_fade_ratio)
+                                                        .clamp(0.0, 1.0)
+                                                        .powf(cf_in_exp);
+                                                    (t_i * std::f32::consts::FRAC_PI_2).sin()
+                                                };
+                                                (g_o, g_i)
+                                            }
                                         };
-                                        let nb_l = nfr.inst_l * next_sc_rel;
-                                        let nb_r = nfr.inst_r * next_sc_rel;
-
-                                        if cf_curve == CrossfadeCurve::NaturalOverlap {
-                                            last_cf_in_gain = g_in_mid * next_sc_rel;
-                                            l = l * g_out_mid + nb_l * g_in_mid;
-                                            r = r * g_out_mid + nb_r * g_in_mid;
-                                        } else {
-                                            let a_pow = 0.5 * (l * l + r * r);
-                                            let b_pow = 0.5 * (nb_l * nb_l + nb_r * nb_r);
-                                            cf_env_a += (a_pow - cf_env_a) * cf_env_alpha;
-                                            cf_env_b += (b_pow - cf_env_b) * cf_env_alpha;
-                                            let rms_a = cf_env_a.sqrt();
-                                            let rms_b = cf_env_b.sqrt();
-
-                                            if rms_a < 0.035 && t > 0.12 {
-                                                let boost = ((0.035 - rms_a) / 0.035)
-                                                    .clamp(0.0, 1.0)
-                                                    * (t * 1.4).min(0.85);
-                                                g_in_mid = (g_in_mid + boost * (1.0 - g_in_mid))
-                                                    .clamp(0.0, 1.0);
-                                            }
-                                            if rms_a > 0.14 && rms_b > 0.14 {
-                                                let clash = ((rms_a.min(rms_b) - 0.14) / 0.24)
-                                                    .clamp(0.0, 1.0)
-                                                    * t;
-                                                g_out_mid *= 1.0 - 0.35 * clash;
-                                            }
-
-                                            lp_a_l += (l - lp_a_l) * cf_lp_alpha;
-                                            lp_a_r += (r - lp_a_r) * cf_lp_alpha;
-                                            let hi_a_l = l - lp_a_l;
-                                            let hi_a_r = r - lp_a_r;
-
-                                            lp_b_l += (nb_l - lp_b_l) * cf_lp_alpha;
-                                            lp_b_r += (nb_r - lp_b_r) * cf_lp_alpha;
-                                            let hi_b_l = nb_l - lp_b_l;
-                                            let hi_b_r = nb_r - lp_b_r;
-
-                                            let g_out_lo_swap = ((t / 0.58).clamp(0.0, 1.0)
-                                                * std::f32::consts::FRAC_PI_2)
-                                                .cos();
-                                            let g_out_lo = g_out_mid * (1.0 - cf_bass_swap)
-                                                + g_out_lo_swap * cf_bass_swap;
-                                            let g_in_lo = if cf_in_fade_ratio <= 0.01 {
-                                                g_in_mid
+                                        if f < next_popped {
+                                            let nfr = local_next[f];
+                                            let next_sc_rel = if sc_on && next_known_db.is_finite()
+                                            {
+                                                crate::sound_check::loudness_db_to_gain(
+                                                    next_known_db,
+                                                ) / smooth_sc.max(1e-4)
                                             } else {
-                                                let g_in_lo_swap = (((t - 0.30) / 0.58)
-                                                    .clamp(0.0, 1.0)
-                                                    * std::f32::consts::FRAC_PI_2)
-                                                    .sin();
-                                                g_in_mid * (1.0 - cf_bass_swap)
-                                                    + g_in_lo_swap * cf_bass_swap
+                                                let _ = cf_rel_gain;
+                                                1.0
                                             };
+                                            let nb_l = nfr.inst_l * next_sc_rel;
+                                            let nb_r = nfr.inst_r * next_sc_rel;
 
-                                            last_cf_in_gain = g_in_mid * next_sc_rel;
-                                            l = (hi_a_l * g_out_mid + lp_a_l * g_out_lo)
-                                                + (hi_b_l * g_in_mid + lp_b_l * g_in_lo);
-                                            r = (hi_a_r * g_out_mid + lp_a_r * g_out_lo)
-                                                + (hi_b_r * g_in_mid + lp_b_r * g_in_lo);
+                                            if cf_curve == CrossfadeCurve::NaturalOverlap {
+                                                last_cf_in_gain = g_in_mid * next_sc_rel;
+                                                l = l * g_out_mid + nb_l * g_in_mid;
+                                                r = r * g_out_mid + nb_r * g_in_mid;
+                                            } else {
+                                                let a_pow = 0.5 * (l * l + r * r);
+                                                let b_pow = 0.5 * (nb_l * nb_l + nb_r * nb_r);
+                                                cf_env_a += (a_pow - cf_env_a) * cf_env_alpha;
+                                                cf_env_b += (b_pow - cf_env_b) * cf_env_alpha;
+                                                let rms_a = cf_env_a.sqrt();
+                                                let rms_b = cf_env_b.sqrt();
+
+                                                if rms_a < 0.035 && t > 0.12 {
+                                                    let boost = ((0.035 - rms_a) / 0.035)
+                                                        .clamp(0.0, 1.0)
+                                                        * (t * 1.4).min(0.85);
+                                                    g_in_mid = (g_in_mid
+                                                        + boost * (1.0 - g_in_mid))
+                                                        .clamp(0.0, 1.0);
+                                                }
+                                                if rms_a > 0.14 && rms_b > 0.14 {
+                                                    let clash = ((rms_a.min(rms_b) - 0.14) / 0.24)
+                                                        .clamp(0.0, 1.0)
+                                                        * t;
+                                                    g_out_mid *= 1.0 - 0.35 * clash;
+                                                }
+
+                                                lp_a_l += (l - lp_a_l) * cf_lp_alpha;
+                                                lp_a_r += (r - lp_a_r) * cf_lp_alpha;
+                                                let hi_a_l = l - lp_a_l;
+                                                let hi_a_r = r - lp_a_r;
+
+                                                lp_b_l += (nb_l - lp_b_l) * cf_lp_alpha;
+                                                lp_b_r += (nb_r - lp_b_r) * cf_lp_alpha;
+                                                let hi_b_l = nb_l - lp_b_l;
+                                                let hi_b_r = nb_r - lp_b_r;
+
+                                                let g_out_lo_swap = ((t / 0.58).clamp(0.0, 1.0)
+                                                    * std::f32::consts::FRAC_PI_2)
+                                                    .cos();
+                                                let g_out_lo = g_out_mid * (1.0 - cf_bass_swap)
+                                                    + g_out_lo_swap * cf_bass_swap;
+                                                let g_in_lo = if cf_in_fade_ratio <= 0.01 {
+                                                    g_in_mid
+                                                } else {
+                                                    let g_in_lo_swap = (((t - 0.30) / 0.58)
+                                                        .clamp(0.0, 1.0)
+                                                        * std::f32::consts::FRAC_PI_2)
+                                                        .sin();
+                                                    g_in_mid * (1.0 - cf_bass_swap)
+                                                        + g_in_lo_swap * cf_bass_swap
+                                                };
+
+                                                last_cf_in_gain = g_in_mid * next_sc_rel;
+                                                l = (hi_a_l * g_out_mid + lp_a_l * g_out_lo)
+                                                    + (hi_b_l * g_in_mid + lp_b_l * g_in_lo);
+                                                r = (hi_a_r * g_out_mid + lp_a_r * g_out_lo)
+                                                    + (hi_b_r * g_in_mid + lp_b_r * g_in_lo);
+                                            }
+                                        } else {
+                                            l *= g_out_mid;
+                                            r *= g_out_mid;
                                         }
-                                    } else {
-                                        l *= g_out_mid;
-                                        r *= g_out_mid;
                                     }
-                                }
 
-                                (l, r) = eq_proc.process_stereo(&cb_shared.eq, target_rate, l, r);
-                                mono_tap[f] = 0.5 * (l + r);
-                                if cast_active {
-                                    let cast_gain = smooth_sc * gate_gain;
-                                    let (cl, cr) = if use_soft_knee {
-                                        (
-                                            soft_clip_crossfade(l * cast_gain),
-                                            soft_clip_crossfade(r * cast_gain),
-                                        )
+                                    (l, r) =
+                                        eq_proc.process_stereo(&cb_shared.eq, target_rate, l, r);
+                                    mono_tap[f] = 0.5 * (l + r);
+                                    if cast_active {
+                                        let cast_gain = smooth_sc * gate_gain;
+                                        let (cl, cr) = if use_soft_knee {
+                                            (
+                                                soft_clip_crossfade(l * cast_gain),
+                                                soft_clip_crossfade(r * cast_gain),
+                                            )
+                                        } else {
+                                            (
+                                                (l * cast_gain).clamp(-1.0, 1.0),
+                                                (r * cast_gain).clamp(-1.0, 1.0),
+                                            )
+                                        };
+                                        cb_shared.cast_tap.push_stereo_f32(cl, cr);
+                                        (0.0, 0.0)
                                     } else {
-                                        (
-                                            (l * cast_gain).clamp(-1.0, 1.0),
-                                            (r * cast_gain).clamp(-1.0, 1.0),
-                                        )
-                                    };
-                                    cb_shared.cast_tap.push_stereo_f32(cl, cr);
+                                        let gain = smooth_vol * smooth_sc * gate_gain;
+                                        if use_soft_knee {
+                                            (
+                                                soft_clip_crossfade(l * gain),
+                                                soft_clip_crossfade(r * gain),
+                                            )
+                                        } else {
+                                            (
+                                                (l * gain).clamp(-1.0, 1.0),
+                                                (r * gain).clamp(-1.0, 1.0),
+                                            )
+                                        }
+                                    }
+                                };
+                                if bit_perfect && cast_active {
+                                    cb_shared.cast_tap.push_stereo_f32(out_l, out_r);
+                                }
+                                let (local_l, local_r) = if cast_active {
                                     (0.0, 0.0)
                                 } else {
-                                    let gain = smooth_vol * smooth_sc * gate_gain;
-                                    if use_soft_knee {
-                                        (soft_clip_crossfade(l * gain), soft_clip_crossfade(r * gain))
-                                    } else {
-                                        ((l * gain).clamp(-1.0, 1.0), (r * gain).clamp(-1.0, 1.0))
-                                    }
-                                }
-                            };
-                            if bit_perfect && cast_active {
-                                cb_shared.cast_tap.push_stereo_f32(out_l, out_r);
-                            }
-                            let (local_l, local_r) = if cast_active { (0.0, 0.0) } else { (out_l, out_r) };
-                            last_l = local_l;
-                            last_r = local_r;
+                                    (out_l, out_r)
+                                };
+                                last_l = local_l;
+                                last_r = local_r;
 
-                            write_out_frame(out, base, channels, local_l, local_r);
-                        } else {
-                            last_l *= 0.985;
-                            last_r *= 0.985;
-                            gate_gain = 0.0;
-                            mono_tap[f] = 0.0;
-                            if cast_active {
-                                cb_shared.cast_tap.push_stereo_f32(0.0, 0.0);
-                                write_out_frame(out, base, channels, 0.0, 0.0);
+                                write_out_frame(out, base, channels, local_l, local_r);
                             } else {
-                                write_out_frame(out, base, channels, last_l, last_r);
+                                last_l *= 0.985;
+                                last_r *= 0.985;
+                                gate_gain = 0.0;
+                                mono_tap[f] = 0.0;
+                                if cast_active {
+                                    cb_shared.cast_tap.push_stereo_f32(0.0, 0.0);
+                                    write_out_frame(out, base, channels, 0.0, 0.0);
+                                } else {
+                                    write_out_frame(out, base, channels, last_l, last_r);
+                                }
                             }
                         }
-                    }
                     }
 
                     if let Some(lanes) = backdrop_loudness
@@ -1298,10 +1327,9 @@ impl AudioDeviceThread {
                 reply_tx,
             })
             .is_ok()
+            && let Ok(actual) = reply_rx.recv_timeout(Duration::from_secs(3))
         {
-            if let Ok(actual) = reply_rx.recv_timeout(Duration::from_secs(3)) {
-                self.sample_rate = actual;
-            }
+            self.sample_rate = actual;
         }
         self.sample_rate
     }
@@ -1314,12 +1342,11 @@ impl AudioDeviceThread {
             return self.sample_rate;
         };
         let (reply_tx, reply_rx) = std::sync::mpsc::sync_channel::<u32>(1);
-        if tx.send(AudioThreadCmd::EnsureActive { reply_tx }).is_ok() {
-            if let Ok(actual) = reply_rx.recv_timeout(Duration::from_secs(3)) {
-                self.sample_rate = actual;
-            }
+        if tx.send(AudioThreadCmd::EnsureActive { reply_tx }).is_ok()
+            && let Ok(actual) = reply_rx.recv_timeout(Duration::from_secs(3))
+        {
+            self.sample_rate = actual;
         }
         self.sample_rate
     }
 }
-

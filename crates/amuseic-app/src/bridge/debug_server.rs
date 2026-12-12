@@ -68,9 +68,7 @@ fn page() -> PageSnapshot {
 static NAV_THREAD: OnceLock<cxx_qt::CxxQtThread<super::qobject::AppBridge>> = OnceLock::new();
 
 /// Registers the AppBridge Qt thread used to deliver `debug_navigate`.
-pub(super) fn set_navigation_thread(
-    thread: cxx_qt::CxxQtThread<super::qobject::AppBridge>,
-) {
+pub(super) fn set_navigation_thread(thread: cxx_qt::CxxQtThread<super::qobject::AppBridge>) {
     let _ = NAV_THREAD.set(thread);
 }
 
@@ -114,7 +112,10 @@ pub(crate) fn maybe_start() {
             return;
         }
     };
-    state::log_info("debug", &format!("control channel on http://127.0.0.1:{port}"));
+    state::log_info(
+        "debug",
+        &format!("control channel on http://127.0.0.1:{port}"),
+    );
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
@@ -145,8 +146,9 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
 
     let head = String::from_utf8_lossy(&buffer[..header_end]).to_string();
     if has_origin_header(&head) {
-        let payload = serde_json::to_vec_pretty(&json!({ "error": "browser requests are refused" }))
-            .unwrap_or_else(|_| b"{}".to_vec());
+        let payload =
+            serde_json::to_vec_pretty(&json!({ "error": "browser requests are refused" }))
+                .unwrap_or_else(|_| b"{}".to_vec());
         let header = format!(
             "HTTP/1.1 403 Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             payload.len()
@@ -213,14 +215,22 @@ fn route(method: &str, target: &str, body: &[u8]) -> (u16, Value) {
     };
     match (method, path) {
         ("GET", "/state") => (200, state_payload()),
-        ("POST", "/navigate") => match json_body(body).and_then(|v| v["path"].as_str().map(str::to_owned)) {
-            Some(path) if navigate(path.clone()) => (200, json!({ "navigated": path })),
-            Some(_) => (503, json!({ "error": "navigation channel not ready" })),
-            None => (400, json!({ "error": "body must be {\"path\": \"/library/songs\"}" })),
-        },
+        ("POST", "/navigate") => {
+            match json_body(body).and_then(|v| v["path"].as_str().map(str::to_owned)) {
+                Some(path) if navigate(path.clone()) => (200, json!({ "navigated": path })),
+                Some(_) => (503, json!({ "error": "navigation channel not ready" })),
+                None => (
+                    400,
+                    json!({ "error": "body must be {\"path\": \"/library/songs\"}" }),
+                ),
+            }
+        }
         ("POST", "/search") => {
             let Some(parsed) = json_body(body) else {
-                return (400, json!({ "error": "body must be {\"term\": \"...\", \"scope\": \"library\"}" }));
+                return (
+                    400,
+                    json!({ "error": "body must be {\"term\": \"...\", \"scope\": \"library\"}" }),
+                );
             };
             let Some(term) = parsed["term"].as_str().filter(|t| !t.trim().is_empty()) else {
                 return (400, json!({ "error": "term is required" }));
@@ -244,7 +254,10 @@ fn route(method: &str, target: &str, body: &[u8]) -> (u16, Value) {
         ("POST", "/click") => click_payload(body),
         ("POST", "/type") => type_payload(body),
         ("POST", "/key") => key_payload(body),
-        _ => (404, json!({ "error": format!("unknown route {method} {path}") })),
+        _ => (
+            404,
+            json!({ "error": format!("unknown route {method} {path}") }),
+        ),
     }
 }
 
@@ -278,8 +291,14 @@ fn state_payload() -> Value {
 }
 
 fn songs_payload(query: &std::collections::HashMap<String, String>) -> (u16, Value) {
-    let offset = query.get("offset").and_then(|v| v.parse().ok()).unwrap_or(0);
-    let limit = query.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100);
+    let offset = query
+        .get("offset")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let limit = query
+        .get("limit")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
     let client = state::shared_client();
     let (_, lang) = state::current_locale();
     let started = std::time::Instant::now();
@@ -333,8 +352,8 @@ fn find_payload(query: &std::collections::HashMap<String, String>) -> (u16, Valu
     let tokens: Vec<String> = term.split_whitespace().map(str::to_lowercase).collect();
     let client = state::shared_client();
     let (_, lang) = state::current_locale();
-    let Some(tracks) = state::shared_runtime()
-        .block_on(client.cached_library_song_snapshot(&lang, None))
+    let Some(tracks) =
+        state::shared_runtime().block_on(client.cached_library_song_snapshot(&lang, None))
     else {
         return (
             409,
@@ -436,7 +455,10 @@ fn parse_click(body: &Value) -> Result<ClickTarget, String> {
 
 fn click_payload(body: &[u8]) -> (u16, Value) {
     let Some(parsed) = json_body(body) else {
-        return (400, json!({ "error": "body must be {\"x\": 120, \"y\": 340} or {\"text\": \"Songs\"}" }));
+        return (
+            400,
+            json!({ "error": "body must be {\"x\": 120, \"y\": 340} or {\"text\": \"Songs\"}" }),
+        );
     };
     match parse_click(&parsed) {
         Ok(ClickTarget::Point { x, y }) => click_point(x, y),
@@ -448,7 +470,10 @@ fn click_payload(body: &[u8]) -> (u16, Value) {
 fn click_point(x: f64, y: f64) -> (u16, Value) {
     match on_gui(move |_| unsafe { amuseic_debug_click(x, y) }) {
         None => (503, json!({ "error": "gui thread not ready" })),
-        Some(1) => (200, json!({ "clicked": { "x": x, "y": y }, "item": Value::Null })),
+        Some(1) => (
+            200,
+            json!({ "clicked": { "x": x, "y": y }, "item": Value::Null }),
+        ),
         Some(_) => (500, json!({ "error": "click failed" })),
     }
 }
@@ -467,7 +492,9 @@ fn click_text(text: String) -> (u16, Value) {
         let item = if desc.is_null() {
             None
         } else {
-            let owned = unsafe { CStr::from_ptr(desc) }.to_string_lossy().into_owned();
+            let owned = unsafe { CStr::from_ptr(desc) }
+                .to_string_lossy()
+                .into_owned();
             unsafe { amuseic_free_buffer(desc) };
             Some(owned)
         };
@@ -476,7 +503,10 @@ fn click_text(text: String) -> (u16, Value) {
     });
     match result {
         None => (503, json!({ "error": "gui thread not ready" })),
-        Some(None) => (404, json!({ "error": format!("no visible item matches \"{text}\"") })),
+        Some(None) => (
+            404,
+            json!({ "error": format!("no visible item matches \"{text}\"") }),
+        ),
         Some(Some((false, _, _, _))) => (500, json!({ "error": "click failed" })),
         Some(Some((true, x, y, item))) => {
             (200, json!({ "clicked": { "x": x, "y": y }, "item": item }))
@@ -486,7 +516,10 @@ fn click_text(text: String) -> (u16, Value) {
 
 fn type_payload(body: &[u8]) -> (u16, Value) {
     let Some(parsed) = json_body(body) else {
-        return (400, json!({ "error": "body must be {\"text\": \"hello\"}" }));
+        return (
+            400,
+            json!({ "error": "body must be {\"text\": \"hello\"}" }),
+        );
     };
     let Some(text) = parsed["text"].as_str().filter(|t| !t.is_empty()) else {
         return (400, json!({ "error": "text is required" }));
@@ -507,7 +540,10 @@ fn type_payload(body: &[u8]) -> (u16, Value) {
 
 fn key_payload(body: &[u8]) -> (u16, Value) {
     let Some(parsed) = json_body(body) else {
-        return (400, json!({ "error": "body must be {\"key\": \"Return\"}" }));
+        return (
+            400,
+            json!({ "error": "body must be {\"key\": \"Return\"}" }),
+        );
     };
     let Some(sequence) = parsed["key"].as_str().filter(|k| !k.is_empty()) else {
         return (400, json!({ "error": "key is required" }));
@@ -582,7 +618,10 @@ mod tests {
     fn query_round_trips_spaces_and_symbols() {
         let encoded = encode("scaredy cat & co");
         let parsed = parse_query(&format!("q={encoded}"));
-        assert_eq!(parsed.get("q").map(String::as_str), Some("scaredy cat & co"));
+        assert_eq!(
+            parsed.get("q").map(String::as_str),
+            Some("scaredy cat & co")
+        );
     }
 
     #[test]
@@ -620,8 +659,12 @@ mod tests {
 
     #[test]
     fn origin_header_is_detected() {
-        assert!(has_origin_header("GET /state HTTP/1.1\r\nOrigin: http://x\r\n\r\n"));
-        assert!(has_origin_header("POST /click HTTP/1.1\r\norigin: null\r\n\r\n"));
+        assert!(has_origin_header(
+            "GET /state HTTP/1.1\r\nOrigin: http://x\r\n\r\n"
+        ));
+        assert!(has_origin_header(
+            "POST /click HTTP/1.1\r\norigin: null\r\n\r\n"
+        ));
         assert!(!has_origin_header("GET /state HTTP/1.1\r\nHost: x\r\n\r\n"));
     }
 }
