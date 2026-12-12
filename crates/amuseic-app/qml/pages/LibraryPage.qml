@@ -370,80 +370,72 @@ ColumnLayout {
                     Layout.maximumWidth: 260
                     Layout.fillHeight: true
 
-                    Flickable {
+                    ListView {
                         anchors.fill: parent
-                        contentHeight: artistMasterCol.implicitHeight + 96
+                        bottomMargin: 96
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
+                        model: root.sortedArtistsList
+                        delegate: Rectangle {
+                            required property var modelData
+                            required property int index
+                            readonly property bool isSel: root.selectedArtistItem && (root.selectedArtistItem.id || "") === (modelData.id || "")
+                            width: ListView.view.width
+                            height: 54
+                            color: isSel
+                                ? (Theme.isDark ? "#2c2c2e" : "#dcdce0")
+                                : (artistRowM.containsMouse ? Theme.systemQuinary : "transparent")
 
-                        Column {
-                            id: artistMasterCol
-                            width: parent.width
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                spacing: 10
 
-                            Repeater {
-                                model: root.sortedArtistsList
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    required property int index
-                                    readonly property bool isSel: root.selectedArtistItem && (root.selectedArtistItem.id || "") === (modelData.id || "")
-                                    width: artistMasterCol.width
-                                    height: 54
-                                    color: isSel
-                                        ? (Theme.isDark ? "#2c2c2e" : "#dcdce0")
-                                        : (artistRowM.containsMouse ? Theme.systemQuinary : "transparent")
+                                ArtworkImage {
+                                    Layout.preferredWidth: 36
+                                    Layout.preferredHeight: 36
+                                    width: 36
+                                    height: 36
+                                    cornerRadius: 18
+                                    artistPictures: true
+                                    sourceUrl: modelData.artwork_url || ""
+                                }
 
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        spacing: 10
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.title || ""
+                                    elide: Text.ElideRight
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 13
+                                    font.weight: isSel ? Font.DemiBold : Font.Normal
+                                    color: Theme.systemPrimary
+                                }
+                            }
 
-                                        ArtworkImage {
-                                            Layout.preferredWidth: 36
-                                            Layout.preferredHeight: 36
-                                            width: 36
-                                            height: 36
-                                            cornerRadius: 18
-                                            artistPictures: true
-                                            sourceUrl: modelData.artwork_url || ""
-                                        }
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: Theme.navigationBorderColor
+                                opacity: isSel ? 0.0 : 0.65
+                            }
 
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: modelData.title || ""
-                                            elide: Text.ElideRight
-                                            font.family: Typography.fontFamily
-                                            font.pixelSize: 13
-                                            font.weight: isSel ? Font.DemiBold : Font.Normal
-                                            color: Theme.systemPrimary
-                                        }
+                            MouseArea {
+                                id: artistRowM
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: (mouse) => {
+                                    if (mouse.button === Qt.RightButton) {
+                                        const pt = artistRowM.mapToGlobal(mouse.x, mouse.y)
+                                        root.contextMenuRequested(modelData, pt.x, pt.y)
+                                        return
                                     }
-
-                                    Rectangle {
-                                        anchors.left: parent.left
-                                        anchors.leftMargin: 14
-                                        anchors.right: parent.right
-                                        anchors.bottom: parent.bottom
-                                        height: 1
-                                        color: Theme.navigationBorderColor
-                                        opacity: isSel ? 0.0 : 0.65
-                                    }
-
-                                    MouseArea {
-                                        id: artistRowM
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onClicked: (mouse) => {
-                                            if (mouse.button === Qt.RightButton) {
-                                                const pt = artistRowM.mapToGlobal(mouse.x, mouse.y)
-                                                root.contextMenuRequested(modelData, pt.x, pt.y)
-                                                return
-                                            }
-                                            root.selectArtist(modelData)
-                                        }
-                                    }
+                                    root.selectArtist(modelData)
                                 }
                             }
                         }
@@ -766,53 +758,53 @@ ColumnLayout {
     }
 
     Item {
+        id: libraryGridHost
         visible: !root.isArtistsSplitView && root.primaryItems.length > 0
         Layout.fillWidth: true
         Layout.leftMargin: root.gutter
         Layout.rightMargin: root.gutter
-        Layout.preferredHeight: libraryGrid.implicitHeight
 
-        Flow {
+        readonly property int spacing: 20
+        readonly property int cols: {
+            const w = Math.max(300, width)
+            if (w >= 1100) return 6
+            if (w >= 860) return 5
+            if (w >= 640) return 4
+            if (w >= 440) return 3
+            return 2
+        }
+        readonly property int cardWidth: Math.max(136, Math.floor((width - (cols - 1) * spacing) / cols))
+        readonly property int cardHeight: {
+            const items = root.primaryItems
+            const wide = items.length > 0 && (items[0].aspect_ratio || "") === "wide"
+            return (wide ? Math.round(cardWidth * 9 / 16) : cardWidth) + 48
+        }
+        readonly property int rowCount: Math.ceil(root.primaryItems.length / cols)
+        Layout.preferredHeight: Math.max(0, rowCount * (cardHeight + spacing) - spacing)
+
+        // Non-interactive: the outer page Flickable scrolls, so this window tracks root.scrollY instead.
+        GridView {
             id: libraryGrid
-            width: parent.width
-            spacing: 20
+            width: parent.width + parent.spacing
+            height: Math.min(parent.height, root.viewportHeight > 0 ? root.viewportHeight : parent.height)
+            y: Math.max(0, Math.min(root.scrollY - (root.y + libraryGridHost.y), libraryGridHost.height - height))
+            interactive: false
+            cellWidth: libraryGridHost.cardWidth + libraryGridHost.spacing
+            cellHeight: libraryGridHost.cardHeight + libraryGridHost.spacing
+            cacheBuffer: Math.max(400, Math.round(height * 0.5))
+            reuseItems: false
+            model: root.primaryItems
+            contentY: y
 
-            readonly property int cols: {
-                const w = Math.max(300, width)
-                if (w >= 1100) return 6
-                if (w >= 860) return 5
-                if (w >= 640) return 4
-                if (w >= 440) return 3
-                return 2
-            }
-            readonly property int computedCardWidth: Math.max(136, Math.floor((width - (cols - 1) * spacing) / cols))
+            onCountChanged: Qt.callLater(() => { libraryGrid.contentY = Qt.binding(() => libraryGrid.y) })
 
-            Repeater {
-                model: root.primaryItems
-                delegate: Item {
-                    id: cardSlot
-                    required property var modelData
-                    width: libraryGrid.computedCardWidth
-                    height: Math.max(1, cardDelegate.implicitHeight)
-                    readonly property bool inRenderWindow: {
-                        if (root.viewportHeight <= 0 || height <= 0) return true
-                        const baseY = libraryGrid.parent ? libraryGrid.parent.y : 0
-                        const top = baseY + y
-                        const bot = top + height
-                        const pad = Math.max(360, root.viewportHeight * 0.5)
-                        return bot >= (root.scrollY - pad) && top <= (root.scrollY + root.viewportHeight + pad)
-                    }
-
-                    LockupCard {
-                        id: cardDelegate
-                        visible: cardSlot.inRenderWindow
-                        itemData: cardSlot.modelData
-                        cardWidth: libraryGrid.computedCardWidth
-                        onActivated: (path) => root.itemActivated(path)
-                        onPlayRequested: (payload) => root.playRequested(payload)
-                        onContextMenuRequested: (payload, gx, gy) => root.contextMenuRequested(payload, gx, gy)
-                    }
-                }
+            delegate: LockupCard {
+                required property var modelData
+                itemData: modelData
+                cardWidth: libraryGridHost.cardWidth
+                onActivated: (path) => root.itemActivated(path)
+                onPlayRequested: (payload) => root.playRequested(payload)
+                onContextMenuRequested: (payload, gx, gy) => root.contextMenuRequested(payload, gx, gy)
             }
         }
     }
