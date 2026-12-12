@@ -116,11 +116,12 @@ pub struct PersistedPlaybackState {
     pub position_ms: u64,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct PositionTick {
     pub position_ms: u64,
     pub duration_ms: u64,
     pub progress: f64,
+    pub track_id: String,
 }
 
 struct ControllerInner {
@@ -506,6 +507,11 @@ impl MusicKitController {
                 let dur = g.duration_ms;
                 let playing = g.state == PlaybackStates::Playing;
                 let has = g.queue.current_item().is_some();
+                let track_id = g
+                    .queue
+                    .current_item()
+                    .map(|c| c.id.clone())
+                    .unwrap_or_default();
                 drop(g);
                 let progress = if dur > 0 {
                     (position_ms as f64 / dur as f64).clamp(0.0, 1.0)
@@ -527,6 +533,7 @@ impl MusicKitController {
                     position_ms,
                     duration_ms: dur,
                     progress,
+                    track_id,
                 });
                 if dur > 0 {
                     let rem = dur.saturating_sub(position_ms);
@@ -2171,10 +2178,16 @@ impl MusicKitController {
             } else {
                 0.0
             };
+            let track_id = g
+                .queue
+                .current_item()
+                .map(|c| c.id.clone())
+                .unwrap_or_default();
             PositionTick {
                 position_ms,
                 duration_ms: d,
                 progress: p,
+                track_id,
             }
         };
         let _ = self.position_tx.send(tick);
@@ -2366,7 +2379,7 @@ impl MusicKitController {
                 .await
                 .map_err(|e| ControllerError::Playback(e.to_string()))?;
         }
-        let (dur, progress, is_playing) = {
+        let (dur, progress, is_playing, track_id) = {
             let mut g = self.inner.write().await;
             g.position_ms = clamped_ms;
             if is_stopped {
@@ -2386,7 +2399,12 @@ impl MusicKitController {
             } else {
                 0.0
             };
-            (d, p, is_playing)
+            let track_id = g
+                .queue
+                .current_item()
+                .map(|c| c.id.clone())
+                .unwrap_or_default();
+            (d, p, is_playing, track_id)
         };
         if is_playing && had_active {
             self.send_play_start_async().await;
@@ -2395,6 +2413,7 @@ impl MusicKitController {
             position_ms: clamped_ms,
             duration_ms: dur,
             progress,
+            track_id,
         });
         self.emit_snapshot().await;
         Ok(())

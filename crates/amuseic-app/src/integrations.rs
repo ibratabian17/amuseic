@@ -1,3 +1,4 @@
+use crate::bridge::state::{log_error, log_info};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -125,6 +126,86 @@ struct LastFmTrackState {
     started_unix: u64,
     now_playing_sent: bool,
     scrobbled: bool,
+    last_position_ms: u64,
+    threshold_ms: u64,
+    listened_ms: u64,
+}
+
+/// Result of one Last.fm observation: what to send, and any track left unscrobbled.
+#[derive(Debug, PartialEq, Eq)]
+struct LastFmAction {
+    now_playing: bool,
+    scrobble: bool,
+    started_unix: u64,
+    /// Total time listened to the current track, used by the scrobble log.
+    listened_ms: u64,
+    /// Set when the track changed and the previous one never scrobbled: (track_key, listened_ms, threshold_ms).
+    left_unscrobbled: Option<(String, u64, u64)>,
+    /// True when the track key changed this call.
+    track_started: bool,
+}
+
+fn lastfm_threshold_ms(duration_ms: u64, scrobble_percent: u32) -> u64 {
+    let pct = scrobble_percent.clamp(25, 95) as u64;
+    if duration_ms >= 30_000 {
+        ((duration_ms * pct) / 100).min(240_000)
+    } else {
+        u64::MAX
+    }
+}
+
+/// Pure Last.fm decision for one observation: updates track state and says what to send.
+fn lastfm_decide(
+    st: &mut LastFmTrackState,
+    track: &TrackSnapshot,
+    scrobble_percent: u32,
+    now_unix: u64,
+) -> LastFmAction {
+    let track_key = format!("{}::{}::{}", track.track_id, track.title, track.artist);
+    let threshold_ms = lastfm_threshold_ms(track.duration_ms, scrobble_percent);
+
+    let mut left_unscrobbled = None;
+    let mut track_started = false;
+    // Repeat-one keeps the same track id, so a jump back to the start counts as a new play.
+    let replayed = track.position_ms < 5_000 && st.last_position_ms >= track.position_ms + 10_000;
+    if st.track_key != track_key || replayed {
+        if !st.track_key.is_empty() && !st.scrobbled {
+            left_unscrobbled = Some((st.track_key.clone(), st.listened_ms, st.threshold_ms));
+        }
+        st.track_key = track_key;
+        st.started_unix = now_unix;
+        st.now_playing_sent = false;
+        st.scrobbled = false;
+        st.listened_ms = 0;
+        track_started = true;
+    } else if track.is_playing {
+        let delta = track.position_ms.saturating_sub(st.last_position_ms);
+        if delta <= 5_000 {
+            st.listened_ms = st.listened_ms.saturating_add(delta);
+        }
+    }
+
+    let now_playing = track.is_playing && !st.now_playing_sent;
+    if now_playing {
+        st.now_playing_sent = true;
+    }
+
+    let scrobble = track.is_playing && !st.scrobbled && st.listened_ms >= threshold_ms;
+    if scrobble {
+        st.scrobbled = true;
+    }
+
+    st.last_position_ms = track.position_ms;
+    st.threshold_ms = threshold_ms;
+
+    LastFmAction {
+        now_playing,
+        scrobble,
+        started_unix: st.started_unix,
+        listened_ms: st.listened_ms,
+        left_unscrobbled,
+        track_started,
+    }
 }
 
 pub struct IntegrationManager {
@@ -159,6 +240,34 @@ fn unix_now_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// Copies a position tick into the last snapshot. Returns false and changes nothing when the tick
+/// belongs to another track, e.g. the next track's first tick arriving before its snapshot.
+fn apply_position_tick(
+    last: &mut TrackSnapshot,
+    track_id: &str,
+    position_ms: u64,
+    duration_ms: u64,
+) -> bool {
+    if last.track_id != track_id {
+        return false;
+    }
+    last.position_ms = position_ms;
+    if duration_ms > 0 {
+        last.duration_ms = duration_ms;
+    }
+    true
+}
+
+fn lastfm_ready(cfg: &IntegrationConfig, track: &TrackSnapshot) -> bool {
+    cfg.lastfm_enabled
+        && !cfg.lastfm_api_key.trim().is_empty()
+        && !cfg.lastfm_api_secret.trim().is_empty()
+        && !cfg.lastfm_session_key.trim().is_empty()
+        && track.has_track
+        && !track.title.trim().is_empty()
+        && !track.artist.trim().is_empty()
 }
 
 fn format_template(tpl: &str, track: &TrackSnapshot) -> String {
@@ -558,14 +667,7 @@ impl IntegrationManager {
             None
         };
 
-        let lastfm_status = if cfg.lastfm_enabled
-            && !cfg.lastfm_api_key.trim().is_empty()
-            && !cfg.lastfm_api_secret.trim().is_empty()
-            && !cfg.lastfm_session_key.trim().is_empty()
-            && track.has_track
-            && !track.title.trim().is_empty()
-            && !track.artist.trim().is_empty()
-        {
+        let lastfm_status = if lastfm_ready(&cfg, &track) {
             self.process_lastfm_tick(&cfg, &track).await
         } else {
             None
@@ -574,42 +676,76 @@ impl IntegrationManager {
         (discord_status, lastfm_status)
     }
 
+    /// Called for every playback position tick so scrobbles fire mid-track; snapshots alone fire too rarely.
+    pub async fn on_position_tick(
+        &self,
+        track_id: &str,
+        position_ms: u64,
+        duration_ms: u64,
+    ) -> Option<String> {
+        let track = {
+            let Ok(mut guard) = self.last_track.lock() else {
+                return None;
+            };
+            if !apply_position_tick(&mut guard, track_id, position_ms, duration_ms) {
+                return None;
+            }
+            guard.clone()
+        };
+        let cfg = self.config.lock().map(|c| c.clone()).unwrap_or_default();
+        if !lastfm_ready(&cfg, &track) {
+            return None;
+        }
+        self.process_lastfm_tick(&cfg, &track).await
+    }
+
     async fn process_lastfm_tick(
         &self,
         cfg: &IntegrationConfig,
         track: &TrackSnapshot,
     ) -> Option<String> {
-        let track_key = format!("{}::{}::{}", track.track_id, track.title, track.artist);
-        let (send_np, send_scrobble, started_ts) = {
+        let action = {
             let Ok(mut st) = self.lastfm_track.lock() else {
                 return None;
             };
-            if st.track_key != track_key {
-                st.track_key = track_key;
-                st.started_unix = unix_now_secs();
-                st.now_playing_sent = false;
-                st.scrobbled = false;
-            }
-            let do_np = track.is_playing && !st.now_playing_sent;
-            if do_np {
-                st.now_playing_sent = true;
-            }
-            let pct = cfg.lastfm_scrobble_percent.clamp(25, 95) as u64;
-            let threshold_ms = if track.duration_ms >= 30_000 {
-                ((track.duration_ms * pct) / 100).min(240_000)
-            } else {
-                u64::MAX
+            let Ok(last) = self.last_track.lock() else {
+                return None;
             };
-            let do_scrobble = track.is_playing && !st.scrobbled && track.position_ms >= threshold_ms;
-            if do_scrobble {
-                st.scrobbled = true;
+            if last.track_id != track.track_id {
+                return None;
             }
-            (do_np, do_scrobble, st.started_unix)
+            lastfm_decide(&mut st, track, cfg.lastfm_scrobble_percent, unix_now_secs())
         };
+
+        if let Some((key, listened, threshold)) = &action.left_unscrobbled {
+            log_info(
+                "lastfm",
+                &format!("Not scrobbled: {key} listened {listened} ms of {threshold} ms"),
+            );
+        }
+
+        if action.track_started {
+            let threshold = lastfm_threshold_ms(track.duration_ms, cfg.lastfm_scrobble_percent);
+            let at = if threshold == u64::MAX {
+                "never (under 30s)".to_owned()
+            } else {
+                format!("{threshold} ms")
+            };
+            log_info(
+                "lastfm",
+                &format!(
+                    "Track started: \"{}\" by {}, duration {} ms, scrobble at {}",
+                    track.title.trim(),
+                    track.artist.trim(),
+                    track.duration_ms,
+                    at
+                ),
+            );
+        }
 
         let mut status_out = None;
 
-        if send_np {
+        if action.now_playing {
             let mut params = BTreeMap::new();
             params.insert("method".to_owned(), "track.updateNowPlaying".to_owned());
             params.insert("api_key".to_owned(), cfg.lastfm_api_key.trim().to_owned());
@@ -622,19 +758,22 @@ impl IntegrationManager {
             if track.duration_ms >= 1000 {
                 params.insert("duration".to_owned(), (track.duration_ms / 1000).to_string());
             }
-            let _ = self
+            if let Err(e) = self
                 .lastfm_signed_post(params, cfg.lastfm_api_secret.trim())
-                .await;
+                .await
+            {
+                log_error("lastfm", &format!("Now playing failed: {e}"));
+            }
         }
 
-        if send_scrobble {
+        if action.scrobble {
             let mut params = BTreeMap::new();
             params.insert("method".to_owned(), "track.scrobble".to_owned());
             params.insert("api_key".to_owned(), cfg.lastfm_api_key.trim().to_owned());
             params.insert("sk".to_owned(), cfg.lastfm_session_key.trim().to_owned());
             params.insert("artist[0]".to_owned(), track.artist.trim().to_owned());
             params.insert("track[0]".to_owned(), track.title.trim().to_owned());
-            params.insert("timestamp[0]".to_owned(), started_ts.to_string());
+            params.insert("timestamp[0]".to_owned(), action.started_unix.to_string());
             if !track.album.trim().is_empty() {
                 params.insert("album[0]".to_owned(), track.album.trim().to_owned());
             }
@@ -643,9 +782,18 @@ impl IntegrationManager {
                 .await
             {
                 Ok(_) => {
+                    log_info(
+                        "lastfm",
+                        &format!(
+                            "Scrobbled \"{}\" after listening {} ms",
+                            track.title.trim(),
+                            action.listened_ms
+                        ),
+                    );
                     status_out = Some(format!("Scrobbled \"{}\"", track.title.trim()));
                 }
                 Err(e) => {
+                    log_error("lastfm", &format!("Scrobble failed: {e}"));
                     status_out = Some(format!("Scrobble error: {e}"));
                 }
             }
@@ -873,5 +1021,89 @@ mod tests {
         let legacy: IntegrationConfig =
             serde_json::from_str("{}").expect("deserialize legacy integration config");
         assert!(legacy.wrapper_url.is_empty());
+    }
+
+    fn snap(id: &str, pos: u64, playing: bool) -> super::TrackSnapshot {
+        super::TrackSnapshot {
+            has_track: true,
+            is_playing: playing,
+            track_id: id.into(),
+            title: "Title".into(),
+            artist: "Artist".into(),
+            position_ms: pos,
+            duration_ms: 200_000,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn scrobbles_after_listening_past_threshold() {
+        let mut st = super::LastFmTrackState::default();
+        let mut pos = 0;
+        while pos <= 99_000 {
+            assert!(!super::lastfm_decide(&mut st, &snap("t", pos, true), 50, 1000).scrobble);
+            pos += 1_000;
+        }
+        assert!(super::lastfm_decide(&mut st, &snap("t", 100_000, true), 50, 1000).scrobble);
+        assert!(!super::lastfm_decide(&mut st, &snap("t", 101_000, true), 50, 1000).scrobble);
+    }
+
+    #[test]
+    fn paused_time_and_seeks_do_not_count() {
+        let mut st = super::LastFmTrackState::default();
+        super::lastfm_decide(&mut st, &snap("t", 0, true), 50, 1000);
+        super::lastfm_decide(&mut st, &snap("t", 4_000, true), 50, 1000);
+        super::lastfm_decide(&mut st, &snap("t", 8_000, false), 50, 1000);
+        super::lastfm_decide(&mut st, &snap("t", 150_000, true), 50, 1000);
+        assert!(!super::lastfm_decide(&mut st, &snap("t", 151_000, true), 50, 1000).scrobble);
+
+        let switched = super::lastfm_decide(&mut st, &snap("b", 0, true), 50, 1000);
+        assert_eq!(
+            switched.left_unscrobbled,
+            Some(("t::Title::Artist".to_owned(), 5_000, 100_000))
+        );
+    }
+
+    #[test]
+    fn new_track_resets_state() {
+        let mut st = super::LastFmTrackState::default();
+        super::lastfm_decide(&mut st, &snap("a", 0, true), 50, 1000);
+        super::lastfm_decide(&mut st, &snap("a", 4_000, true), 50, 1000);
+        let switched = super::lastfm_decide(&mut st, &snap("b", 0, true), 50, 2000);
+        assert!(switched.track_started);
+        assert!(switched.now_playing);
+        assert!(!switched.scrobble);
+        assert_eq!(switched.started_unix, 2000);
+    }
+
+    #[test]
+    fn position_tick_for_another_track_is_ignored() {
+        let mut last = snap("a", 200_000, true);
+        assert!(!super::apply_position_tick(&mut last, "b", 1_000, 150_000));
+        assert_eq!((last.position_ms, last.duration_ms), (200_000, 200_000));
+
+        assert!(super::apply_position_tick(&mut last, "a", 201_000, 0));
+        assert_eq!((last.position_ms, last.duration_ms), (201_000, 200_000));
+    }
+
+    #[test]
+    fn repeat_of_same_track_scrobbles_again() {
+        let mut st = super::LastFmTrackState::default();
+        let mut pos = 0;
+        while pos <= 200_000 {
+            super::lastfm_decide(&mut st, &snap("t", pos, true), 50, 1000);
+            pos += 1_000;
+        }
+        let replay = super::lastfm_decide(&mut st, &snap("t", 0, true), 50, 2000);
+        assert!(replay.track_started);
+        assert!(replay.now_playing);
+        assert_eq!(replay.started_unix, 2000);
+
+        let mut pos = 1_000;
+        while pos < 100_000 {
+            assert!(!super::lastfm_decide(&mut st, &snap("t", pos, true), 50, 2000).scrobble);
+            pos += 1_000;
+        }
+        assert!(super::lastfm_decide(&mut st, &snap("t", 100_000, true), 50, 2000).scrobble);
     }
 }

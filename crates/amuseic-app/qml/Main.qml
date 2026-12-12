@@ -721,6 +721,7 @@ ApplicationWindow {
     PlayerBridge {
         id: playerBridge
         Component.onCompleted: {
+            Theme.loadFromBridge(bridge)
             init_player()
             set_playback_transitions(Theme.gaplessPlayback, Theme.crossfadeMode, Theme.crossfadeDurationSec)
             set_museic_eq(Theme.eqConfigJson())

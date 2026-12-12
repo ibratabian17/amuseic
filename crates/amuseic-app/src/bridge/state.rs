@@ -906,12 +906,12 @@ pub(super) fn save_persisted_playback_state(state: &PersistedPlaybackState) {
     }
 }
 
-pub(super) fn log_error(scope: &str, msg: &str) {
+pub(crate) fn log_error(scope: &str, msg: &str) {
     tracing::error!(target: "amuseic", scope = scope, "{msg}");
     eprintln!("[amuseic][ERROR][{scope}] {msg}");
 }
 
-pub(super) fn log_info(scope: &str, msg: &str) {
+pub(crate) fn log_info(scope: &str, msg: &str) {
     tracing::info!(target: "amuseic", scope = scope, "{msg}");
     eprintln!("[amuseic][INFO][{scope}] {msg}");
 }

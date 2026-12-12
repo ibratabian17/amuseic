@@ -673,7 +673,10 @@ QtObject {
         return s
     }
 
+    // Loads settings once. Both AppBridge and PlayerBridge call it on completion,
+    // since QML runs sibling onCompleted handlers in no fixed order.
     function loadFromBridge(appBridge) {
+        if (_appBridge && _appBridge === appBridge) return
         _appBridge = appBridge
         if (!appBridge || typeof appBridge.load_settings_json !== "function") {
             refreshThemes()

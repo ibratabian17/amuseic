@@ -886,6 +886,24 @@ impl qobject::PlayerBridge {
                             }
                             qobj.as_mut().set_progress(synced_prog);
                         });
+                        let qt_thread_lastfm = qt_thread_pos.clone();
+                        shared_runtime().spawn(async move {
+                            if let Some(status) = crate::integrations::shared_integrations()
+                                .on_position_tick(
+                                    &tick.track_id,
+                                    tick.position_ms,
+                                    tick.duration_ms,
+                                )
+                                .await
+                            {
+                                let _ = qt_thread_lastfm.queue(move |mut qobj| {
+                                    let q = QString::from(&status);
+                                    if qobj.lastfm_status() != &q {
+                                        qobj.as_mut().set_lastfm_status(q);
+                                    }
+                                });
+                            }
+                        });
                         if last_persisted.elapsed() >= std::time::Duration::from_secs(5) {
                             last_persisted = std::time::Instant::now();
                             persist_notify_pos.notify_one();
