@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../js/ShelfScroll.js" as ShelfScroll
 
+// @slot ShelfGrid title=root.title items=root.items
 ColumnLayout {
     id: root
     property string title: ""
@@ -16,7 +17,9 @@ ColumnLayout {
     property string headerArtworkKind: ""
     property bool hasAmbientBg: false
     property bool isDarkAmbient: false
+    // @style-prop ShelfGrid color
     readonly property color fgPrimary: hasAmbientBg ? (isDarkAmbient ? "#ebffffff" : "#e0000000") : Theme.systemPrimary
+    // @style-prop "ShelfGrid > .subtitle" color
     readonly property color fgSecondary: hasAmbientBg ? (isDarkAmbient ? "#a3ffffff" : "#8f000000") : Theme.systemSecondary
     signal itemActivated(string routePath)
     signal playRequested(var payload)
@@ -51,6 +54,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 1
 
+            // @style "ShelfGrid > .eyebrow"
             Text {
                 visible: root.headerEyebrow.length > 0
                 text: root.headerEyebrow
@@ -69,6 +73,7 @@ ColumnLayout {
                     id: shelfHeaderInner
                     spacing: 5
 
+                    // @style "ShelfGrid > .title"
                     Text {
                         text: root.title
                         font.family: Typography.fontFamily
@@ -79,6 +84,7 @@ ColumnLayout {
                         elide: Text.ElideRight
                     }
 
+                    // @style "ShelfGrid > .icon"
                     SvgIcon {
                         visible: root.showChevron
                         Layout.preferredWidth: 10

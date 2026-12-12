@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Effects
 import "../singletons"
 
+// @slot ContextMenu
 Item {
     id: root
     anchors.fill: parent

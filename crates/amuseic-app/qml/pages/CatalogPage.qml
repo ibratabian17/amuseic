@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot CatalogPage routeKind=root.routeKind shelves=root.shelves tracks=root.tracks
 ColumnLayout {
     id: root
     property string routeKind: ""

@@ -168,8 +168,12 @@ Rectangle {
     radius: 6
     color: root.rowHovered ? rowHover : (root.isCurrentTrack ? rowHighlight : "transparent")
 
-    // @style "TrackRow > .divider"
-    Rectangle {
+    // @slot TrackRow trackData=root.trackData isCurrentTrack=root.isCurrentTrack isPlaying=root.isPlaying
+    Item {
+        anchors.fill: parent
+
+        // @style "TrackRow > .divider"
+        Rectangle {
         visible: root.rowIndex > 0 && !root.rowHovered && !root.isCurrentTrack
         anchors.top: parent.top
         anchors.left: parent.left
@@ -578,6 +582,7 @@ Rectangle {
                 }
             }
         }
+    }
     }
 
     function formatDuration(ms) {

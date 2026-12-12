@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../js/ShelfScroll.js" as ShelfScroll
 
+// @slot SongGridShelf title=root.title tracks=root.tracks
 ColumnLayout {
     id: root
     property string title: ""
@@ -11,7 +12,9 @@ ColumnLayout {
     property string seeAllRoute: ""
     property bool hasAmbientBg: false
     property bool isDarkAmbient: false
+    // @style-prop SongGridShelf color
     readonly property color fgPrimary: hasAmbientBg ? (isDarkAmbient ? "#ebffffff" : "#e0000000") : Theme.systemPrimary
+    // @style-prop "SongGridShelf > .subtitle" color
     readonly property color fgSecondary: hasAmbientBg ? (isDarkAmbient ? "#a3ffffff" : "#8f000000") : Theme.systemSecondary
     signal playTrackListRequested(var tracks, int startIndex)
     signal contextMenuRequested(var payload, real gx, real gy)
@@ -37,6 +40,7 @@ ColumnLayout {
             id: songGridHdrRow
             spacing: 6
 
+            // @style "SongGridShelf > .title"
             Text {
                 text: root.title
                 font.family: Typography.fontFamily
@@ -47,6 +51,7 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
 
+            // @style "SongGridShelf > .icon"
             SvgIcon {
                 width: 10
                 height: 10

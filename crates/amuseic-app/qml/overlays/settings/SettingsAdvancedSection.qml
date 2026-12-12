@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../singletons"
 
+// @slot SettingsAdvancedSection modal=modal
 ColumnLayout {
     required property var modal
     visible: modal.activeSection === "advanced"

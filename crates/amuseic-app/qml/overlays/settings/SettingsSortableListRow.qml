@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../singletons"
 
+// @slot SettingsSortableListRow title=sortRow.title
 ColumnLayout {
     id: sortRow
     property string title: ""

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot LibraryPage currentPath=root.currentPath shelves=root.shelves tracks=root.tracks
 ColumnLayout {
     id: root
     property bool isAuthenticated: false
@@ -190,6 +191,7 @@ ColumnLayout {
             anchors.centerIn: parent
             spacing: 10
 
+            // @style "LibraryPage > .title"
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 text: Strings.t("ASE.Web.Music.Error.EmptyLibraryState.Header")
@@ -199,6 +201,7 @@ ColumnLayout {
                 color: Theme.systemPrimary
             }
 
+            // @style "LibraryPage > .subtitle"
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 text: root.subtitle.length > 0
@@ -264,6 +267,7 @@ ColumnLayout {
                 color: Theme.systemPrimary
             }
 
+            // @style "LibraryPage > .subtitle"
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 text: root.subtitle.length > 0

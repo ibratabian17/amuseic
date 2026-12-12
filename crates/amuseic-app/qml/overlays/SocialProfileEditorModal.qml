@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot SocialProfileEditorModal
 Rectangle {
     id: modal
     property bool isOpen: false

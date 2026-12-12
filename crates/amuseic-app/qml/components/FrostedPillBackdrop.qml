@@ -1,6 +1,7 @@
 import QtQuick
 import "../singletons"
 
+// @slot FrostedPillBackdrop variant=root.variant hovered=root.hovered pressed=root.pressed
 Item {
     id: root
     property Item sourceItem: null

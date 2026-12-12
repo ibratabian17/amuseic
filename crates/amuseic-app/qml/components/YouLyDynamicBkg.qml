@@ -1,6 +1,7 @@
 import QtQuick
 import com.amuseic.rhi 1.0
 
+// @slot YouLyDynamicBkg artworkUrl=root.artworkUrl playing=root.playing
 Item {
     id: root
 

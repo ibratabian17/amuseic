@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import "../../singletons"
 import "../../components"
 
+// @slot SettingsAppearanceSection modal=sectionRoot.modal
 ColumnLayout {
     id: sectionRoot
     required property var modal

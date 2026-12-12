@@ -2314,12 +2314,84 @@ fn canonical_component_name(raw_base: &str) -> Option<&'static str> {
         "sidepanel" | "side-panel" => Some("SidePanel"),
         "upnextdrawer" | "up-next" | "queue" => Some("UpNextDrawer"),
         "lyricsdrawer" | "lyrics-drawer" => Some("LyricsDrawer"),
+        "lcddisplay" | "lcd-display" | "lcd" => Some("LcdDisplay"),
+        "volumecontrol" | "volume-control" | "volume" => Some("VolumeControl"),
+        "searchbaroverlay" | "search-bar-overlay" | "search-bar" | "searchbar" => {
+            Some("SearchBarOverlay")
+        }
+        "footer" => Some("Footer"),
+        "topmobileheader" | "top-mobile-header" | "mobile-header" => Some("TopMobileHeader"),
+        "linuxwindowcontrols" | "linux-window-controls" | "window-controls" => {
+            Some("LinuxWindowControls")
+        }
         "fullscreenplayer" | "fullscreen-player" | "fullscreen" => Some("FullscreenPlayer"),
+        "miniplayerwindow" | "mini-player-window" | "miniplayer" | "mini-player" => {
+            Some("MiniPlayerWindow")
+        }
         "settingsmodal" | "modal" | "settings" => Some("SettingsModal"),
+        "castpickermodal" | "cast-picker-modal" | "cast-picker" => Some("CastPickerModal"),
+        "castlocalwindow" | "cast-local-window" => Some("CastLocalWindow"),
+        "casttvview" | "cast-tv-view" => Some("CastTvView"),
+        "artistbiomodal" | "artist-bio-modal" | "artist-bio" => Some("ArtistBioModal"),
+        "authoauthmodal" | "auth-oauth-modal" | "auth-modal" => Some("AuthOAuthModal"),
+        "editplaylistmodal" | "edit-playlist-modal" | "edit-playlist" => Some("EditPlaylistModal"),
+        "localeswitchermodal" | "locale-switcher-modal" | "locale-switcher" => {
+            Some("LocaleSwitcherModal")
+        }
+        "maxpinsmodal" | "max-pins-modal" | "max-pins" => Some("MaxPinsModal"),
+        "newfoldermodal" | "new-folder-modal" | "new-folder" => Some("NewFolderModal"),
+        "newplaylistmodal" | "new-playlist-modal" | "new-playlist" => Some("NewPlaylistModal"),
+        "socialprofileeditormodal" | "social-profile-editor-modal" => {
+            Some("SocialProfileEditorModal")
+        }
+        "videoplayer" | "video-player" => Some("VideoPlayer"),
         "contextmenu" | "context-menu" | "menu" | "popup" => Some("ContextMenu"),
         "switch" | "toggle" => Some("Switch"),
         "card" | "artwork" => Some("Card"),
+        "lockupcard" | "lockup-card" => Some("LockupCard"),
         "trackrow" | "track-row" => Some("TrackRow"),
+        "heroshelf" | "hero-shelf" => Some("HeroShelf"),
+        "circlelockupshelf" | "circle-lockup-shelf" => Some("CircleLockupShelf"),
+        "moretoexploreshelf" | "more-to-explore-shelf" => Some("MoreToExploreShelf"),
+        "powerswooshshelf" | "power-swoosh-shelf" => Some("PowerSwooshShelf"),
+        "songgridshelf" | "song-grid-shelf" => Some("SongGridShelf"),
+        "tworowlockupshelf" | "two-row-lockup-shelf" => Some("TwoRowLockupShelf"),
+        "topsearchlockupshelf" | "top-search-lockup-shelf" => Some("TopSearchLockupShelf"),
+        "seeallshelfview" | "see-all-shelf-view" | "see-all" => Some("SeeAllShelfView"),
+        "shelfgrid" | "shelf-grid" => Some("ShelfGrid"),
+        "applequeueview" | "apple-queue-view" | "queue-view" => Some("AppleQueueView"),
+        "marqueetext" | "marquee-text" => Some("MarqueeText"),
+        "spinner" => Some("Spinner"),
+        "frostedpillbackdrop" | "frosted-pill-backdrop" | "frosted-pill" => {
+            Some("FrostedPillBackdrop")
+        }
+        "artistviewportbackdrop" | "artist-viewport-backdrop" => Some("ArtistViewportBackdrop"),
+        "youlydynamicbkg" | "youly-dynamic-bkg" => Some("YouLyDynamicBkg"),
+        "homepage" | "home-page" | "home" => Some("HomePage"),
+        "catalogpage" | "catalog-page" | "catalog" => Some("CatalogPage"),
+        "librarypage" | "library-page" | "library" => Some("LibraryPage"),
+        "searchpage" | "search-page" | "search" => Some("SearchPage"),
+        "detailpage" | "detail-page" | "detail" => Some("DetailPage"),
+        "settingsinsetgroup" | "settings-inset-group" => Some("SettingsInsetGroup"),
+        "settingsbuttonrow" | "settings-button-row" => Some("SettingsButtonRow"),
+        "settingsswitchrow" | "settings-switch-row" => Some("SettingsSwitchRow"),
+        "settingsinlinesliderrow" | "settings-inline-slider-row" => Some("SettingsInlineSliderRow"),
+        "settingspopupselectrow" | "settings-popup-select-row" => Some("SettingsPopupSelectRow"),
+        "settingsexpandrow" | "settings-expand-row" => Some("SettingsExpandRow"),
+        "settingssortablelistrow" | "settings-sortable-list-row" => Some("SettingsSortableListRow"),
+        "settingssectiontitle" | "settings-section-title" => Some("SettingsSectionTitle"),
+        "settingsrowsep" | "settings-row-sep" => Some("SettingsRowSep"),
+        "settingsgeneralsection" | "settings-general-section" => Some("SettingsGeneralSection"),
+        "settingsappearancesection" | "settings-appearance-section" => {
+            Some("SettingsAppearanceSection")
+        }
+        "settingsaudiosection" | "settings-audio-section" => Some("SettingsAudioSection"),
+        "settingseqsection" | "settings-eq-section" => Some("SettingsEqSection"),
+        "settingslyricssection" | "settings-lyrics-section" => Some("SettingsLyricsSection"),
+        "settingsintegrationssection" | "settings-integrations-section" => {
+            Some("SettingsIntegrationsSection")
+        }
+        "settingsadvancedsection" | "settings-advanced-section" => Some("SettingsAdvancedSection"),
         "button" => Some("Button"),
         "slider" => Some("Slider"),
         "input" => Some("Input"),
@@ -3190,21 +3262,20 @@ fn build_layout_from_styles(rules: &[Value]) -> Map<String, Value> {
 fn scan_theme_slots(theme_dir: &Path) -> Map<String, Value> {
     let mut slots = Map::new();
     let slots_dir = theme_dir.join("slots");
-    let supported = [
-        ("PlayerBar", "PlayerBar.qml"),
-        ("NavigationSidebar", "NavigationSidebar.qml"),
-        ("LyricsDrawer", "LyricsDrawer.qml"),
-        ("UpNextDrawer", "UpNextDrawer.qml"),
-        ("FullscreenPlayer", "FullscreenPlayer.qml"),
-        ("ProgressSlider", "ProgressSlider.qml"),
-        ("Slider", "Slider.qml"),
-        ("Switch", "Switch.qml"),
-        ("DynamicPalette", "DynamicPalette.qml"),
-    ];
-    for (slot_key, filename) in supported {
-        let p = slots_dir.join(filename);
-        if p.is_file() {
-            slots.insert(slot_key.to_owned(), Value::String(path_to_file_url(&p)));
+    let Ok(entries) = std::fs::read_dir(&slots_dir) else {
+        return slots;
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("qml")))
+        .collect();
+    files.sort();
+    for p in files {
+        if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+            if !stem.is_empty() {
+                slots.insert(stem.to_owned(), Value::String(path_to_file_url(&p)));
+            }
         }
     }
     slots

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot VolumeControl
 RowLayout {
     id: root
     property bool darkSurface: Theme.isDark
@@ -30,6 +31,7 @@ RowLayout {
             SpringAnimation { spring: Theme.springFast; damping: Theme.dampingFast }
         }
 
+        // @style "VolumeControl > .button" hover=volBtnMouse.containsMouse pressed=volBtnMouse.pressed
         Rectangle {
             anchors.fill: parent
             radius: Theme.radiusSm + 2

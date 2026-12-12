@@ -472,9 +472,11 @@ Window {
         }
     }
 
+    // @slot VideoPlayer playerBridge=root.playerBridge
     Rectangle {
         id: viewport
         anchors.fill: parent
+        // @style-prop VideoPlayer borderRadius
         radius: root.miniMode ? 16 : 0
         color: "#000000"
         clip: true

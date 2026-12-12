@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import "../singletons"
 
+// @slot LinuxWindowControls
 Item {
     id: linuxCsd
     property bool isLinuxCsdChrome: false
@@ -26,7 +27,9 @@ Item {
         anchors.rightMargin: 10
         spacing: 6
 
+        // @style-prop LinuxWindowControls color
         readonly property color iconColor: (linuxCsd.effectiveDarkAmbient || Theme.isDark) ? "#e6ffffff" : "#d9141417"
+        // @style-prop "LinuxWindowControls > .item:hover" background
         readonly property color hoverBg: (linuxCsd.effectiveDarkAmbient || Theme.isDark) ? "#26ffffff" : "#1a000000"
 
         Rectangle {

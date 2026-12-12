@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import "../../singletons"
 
+// @slot SettingsLyricsSection modal=modal
 ColumnLayout {
     required property var modal
     visible: modal.activeSection === "lyrics"

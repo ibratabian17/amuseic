@@ -369,12 +369,7 @@ When enabled, a draggable, collapsible floating **Theme Inspector** overlay appe
 
 ## Optional QML Slots (Power Users)
 
-For structural changes that go beyond CSS (custom transport layouts, visualizers, extra metadata badges), include QML files inside `slots/`:
-
-- `slots/PlayerBar.qml`
-- `slots/NavigationSidebar.qml`
-- `slots/LyricsDrawer.qml`
-- `slots/UpNextDrawer.qml`
+For structural changes that go beyond CSS (custom transport layouts, visualizers, extra metadata badges), include QML files inside `slots/` matching any component name (for example `slots/PlayerBar.qml`, `slots/NavigationSidebar.qml`, `slots/LyricsDrawer.qml`, `slots/UpNextDrawer.qml`, `slots/Footer.qml`, `slots/LockupCard.qml`, `slots/HomePage.qml`, `slots/DetailPage.qml`, `slots/MiniPlayerWindow.qml`, etc.). Any `.qml` file in `slots/` is automatically discovered by its filename stem.
 
 Custom QML slots are **disabled by default** for security. Users must explicitly enable **Allow Custom QML Slots** in **Settings → Appearance → Installed** (under **Advanced**). If a custom slot fails to compile or load, AMuseic automatically falls back to the built-in component and displays a dismissible error banner.
 

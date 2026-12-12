@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot AuthOAuthModal
 Item {
     id: root
     anchors.fill: parent

@@ -55,6 +55,7 @@ Window {
         win.closedByUser()
     }
 
+    // @slot CastLocalWindow playerBridge=win.playerBridge
     Item {
         id: rootFocus
         anchors.fill: parent

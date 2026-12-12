@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Effects
 import "../singletons"
 
+// @slot PowerSwooshShelf title=root.title items=root.items
 ColumnLayout {
     id: root
     property string title: ""
@@ -49,6 +50,7 @@ ColumnLayout {
             id: swooshHdrInner
             spacing: 5
 
+            // @style "PowerSwooshShelf > .title"
             Text {
                 text: root.title
                 font.family: Typography.fontFamily
@@ -59,6 +61,7 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
 
+            // @style "PowerSwooshShelf > .icon"
             SvgIcon {
                 visible: root.showChevron
                 Layout.preferredWidth: 10

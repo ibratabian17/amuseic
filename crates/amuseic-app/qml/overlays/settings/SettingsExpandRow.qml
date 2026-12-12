@@ -2,12 +2,14 @@ import QtQuick
 import QtQuick.Layouts
 import "../../singletons"
 
+// @slot SettingsExpandRow title=title expanded=expanded
 Rectangle {
     property string title: ""
     property bool expanded: false
     signal toggled()
     Layout.fillWidth: true
     Layout.preferredHeight: 36
+    // @style-prop SettingsExpandRow background
     color: expMouse.containsMouse ? (Theme.isDark ? "#0affffff" : "#06000000") : "transparent"
 
     RowLayout {

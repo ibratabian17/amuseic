@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import "../../singletons"
 import "../../components"
 
+// @slot SettingsIntegrationsSection modal=integrationsCol.modal
 ColumnLayout {
     id: integrationsCol
     required property var modal

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../singletons"
 
+// @slot NewFolderModal
 Item {
     id: modal
     property bool isOpen: false

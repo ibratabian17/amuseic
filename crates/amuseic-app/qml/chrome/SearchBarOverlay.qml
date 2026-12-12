@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot SearchBarOverlay
 Item {
     id: root
 

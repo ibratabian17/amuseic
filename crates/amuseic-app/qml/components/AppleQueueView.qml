@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Effects
 import "../singletons"
 
+// @slot AppleQueueView
 Item {
     id: root
 
@@ -11,10 +12,13 @@ Item {
     property bool panelOpen: false
 
     // Visual palette (customizable by UpNextDrawer vs FullscreenPlayer)
+    // @style-prop AppleQueueView color
     property color fgPrimary: "#f2ffffff"
+    // @style-prop "AppleQueueView > .secondary" color
     property color fgSecondary: "#99ffffff"
     property color subtleBg: "#1affffff"
     property color hoverBg: "#18ffffff"
+    // @style-prop "AppleQueueView > .divider" background
     property color dividerColor: "#18ffffff"
     property color activePillBg: "#e6ffffff"
     property color activePillFg: "#1c1c1e"

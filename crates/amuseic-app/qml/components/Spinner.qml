@@ -1,9 +1,11 @@
 import QtQuick
 import "../singletons"
 
+// @slot Spinner running=root.running
 Item {
     id: root
     property bool running: true
+    // @style-prop Spinner color
     property color color: Theme.systemSecondary
     property int spokeCount: 12
     property int duration: 800

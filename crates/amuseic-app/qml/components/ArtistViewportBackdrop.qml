@@ -3,6 +3,7 @@ import QtQuick.Effects
 import com.amuseic.rhi 1.0
 import "../singletons"
 
+// @slot ArtistViewportBackdrop heroArtworkUrl=artistViewportBackdrop.heroArtworkUrl
 Item {
     id: artistViewportBackdrop
     property bool artistHeroFlush: false

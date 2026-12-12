@@ -6,6 +6,7 @@ import "../js/MediaFormat.js" as MediaFormat
 import com.amuseic.lyrics 1.0
 import com.amuseic.rhi 1.0
 
+// @slot CastTvView playerBridge=tvWin.playerBridge
 Item {
     id: tvWin
     width: Theme.castTvWidth

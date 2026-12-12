@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot LocaleSwitcherModal
 Item {
     id: root
     anchors.fill: parent

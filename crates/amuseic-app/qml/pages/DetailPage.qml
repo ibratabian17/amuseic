@@ -5,6 +5,7 @@ import com.amuseic.rhi 1.0
 import "../singletons"
 import "../components"
 
+// @slot DetailPage routeKind=root.routeKind title=root.title tracks=root.tracks
 ColumnLayout {
     id: root
     property string routeKind: "album"
@@ -848,6 +849,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 8
 
+                // @style "DetailPage > .title"
                 Text {
                     Layout.fillWidth: !(root.isProfile && root.isVerifiedProfile)
                     text: root.title
@@ -858,6 +860,7 @@ ColumnLayout {
                     color: root.fgPrimary
                 }
 
+                // @style "DetailPage > .badge"
                 Rectangle {
                     visible: root.isProfile && root.isVerifiedProfile
                     Layout.alignment: Qt.AlignVCenter

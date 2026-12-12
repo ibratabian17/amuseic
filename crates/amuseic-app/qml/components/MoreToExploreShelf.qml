@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../singletons"
 
+// @slot MoreToExploreShelf title=root.title items=root.items
 ColumnLayout {
     id: root
     property string title: ""
@@ -11,6 +12,7 @@ ColumnLayout {
 
     spacing: 14
 
+    // @style "MoreToExploreShelf > .title"
     Text {
         visible: root.title.length > 0
         Layout.fillWidth: true
@@ -37,6 +39,7 @@ ColumnLayout {
 
             Repeater {
                 model: root.items
+                // @style "MoreToExploreShelf > .item" hover=linkMouse.containsMouse morph
                 delegate: Rectangle {
                     required property var modelData
                     readonly property int cols: widthHint()
@@ -57,6 +60,7 @@ ColumnLayout {
                     anchors.rightMargin: 16
                     spacing: 8
 
+                    // @style "MoreToExploreShelf > .item > .title"
                     Text {
                         Layout.fillWidth: true
                         text: modelData.title || ""
@@ -67,6 +71,7 @@ ColumnLayout {
                         color: Theme.systemPrimary
                     }
 
+                    // @style "MoreToExploreShelf > .item > .icon"
                     SvgIcon {
                         width: 10
                         height: 10

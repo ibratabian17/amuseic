@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../singletons"
 
+// @slot SettingsEqSection modal=eqSection.modal
 ColumnLayout {
     id: eqSection
     required property var modal

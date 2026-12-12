@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../js/ShelfScroll.js" as ShelfScroll
 
+// @slot CircleLockupShelf title=root.title items=root.items
 ColumnLayout {
     id: root
     property string title: ""
@@ -26,6 +27,7 @@ ColumnLayout {
             id: circleHdrRow
             spacing: 6
 
+            // @style "CircleLockupShelf > .title"
             Text {
                 text: root.title
                 font.family: Typography.fontFamily
@@ -36,6 +38,7 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
 
+            // @style "CircleLockupShelf > .icon"
             SvgIcon {
                 Layout.preferredWidth: 10
                 Layout.preferredHeight: 10

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot ArtistBioModal
 Rectangle {
     id: modal
     property bool isOpen: false
@@ -14,6 +15,7 @@ Rectangle {
 
     visible: isOpen
     anchors.fill: parent
+    // @style-prop ArtistBioModal::backdrop background
     color: Theme.modalScrimColor
     z: Theme.zModal
 

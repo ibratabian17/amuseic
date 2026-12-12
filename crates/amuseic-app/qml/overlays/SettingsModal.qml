@@ -7,6 +7,7 @@ import "../singletons"
 import "../components"
 import "./settings"
 
+// @slot SettingsModal appBridge=root.appBridge
 Item {
     id: root
     anchors.fill: parent

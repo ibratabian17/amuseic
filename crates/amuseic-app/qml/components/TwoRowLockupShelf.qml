@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../js/ShelfScroll.js" as ShelfScroll
 
+// @slot TwoRowLockupShelf title=root.title items=root.items
 ColumnLayout {
     id: root
     property string title: ""
@@ -35,6 +36,7 @@ ColumnLayout {
             id: twoRowHdrInner
             spacing: 6
 
+            // @style "TwoRowLockupShelf > .title"
             Text {
                 text: root.title
                 font.family: Typography.fontFamily
@@ -45,6 +47,7 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
 
+            // @style "TwoRowLockupShelf > .icon"
             SvgIcon {
                 visible: root.showChevron
                 width: 10

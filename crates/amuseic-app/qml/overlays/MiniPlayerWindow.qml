@@ -112,18 +112,23 @@ Window {
         return m + "." + (s < 10 ? "0" : "") + s
     }
 
+    // @slot MiniPlayerWindow
     Rectangle {
         id: card
         anchors.fill: parent
         anchors.margins: Qt.platform.os === "osx" ? 0 : 4
+        // @style-prop MiniPlayerWindow borderRadius
         radius: 18
         clip: true
+        // @style-prop MiniPlayerWindow background
         color: Theme.increasedContrast
             ? (Theme.isDark ? "#18181c" : "#f5f5f7")
             : (Qt.platform.os === "osx"
                 ? (Theme.isDark ? "#6618181c" : "#78f7f7fa")
                 : (Theme.isDark ? "#cc1c1c20" : "#d9f5f5f7"))
+        // @style-prop MiniPlayerWindow borderWidth
         border.width: 1
+        // @style-prop MiniPlayerWindow borderColor
         border.color: Theme.isDark ? "#29ffffff" : "#22000000"
 
         Item {

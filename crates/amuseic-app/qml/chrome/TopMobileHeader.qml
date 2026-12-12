@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot TopMobileHeader
 Rectangle {
     id: root
     property bool drawerOpen: false
@@ -14,6 +15,7 @@ Rectangle {
     signal accountRequested()
 
     height: Theme.mobileHeaderHeight
+    // @style-prop TopMobileHeader background
     color: Theme.mobileNavigationBg
 
     MouseArea {
@@ -32,6 +34,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: 1
+        // @style-prop TopMobileHeader borderColor
         color: Theme.navigationBorderColor
     }
 

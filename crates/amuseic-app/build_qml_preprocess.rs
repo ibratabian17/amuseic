@@ -485,7 +485,20 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
 
     let inner_preprocessed = preprocess_qml(inner);
     let lines: Vec<String> = inner_preprocessed.lines().map(|l| l.to_owned()).collect();
-    let kind = d.arg("kind").unwrap_or("surface");
+    let kind = d.arg("kind").unwrap_or_else(|| {
+        let ht = header.trim_start();
+        if ht.starts_with("Text") || ht.starts_with("Label") {
+            "text"
+        } else if ht.starts_with("SvgIcon") {
+            "icon"
+        } else if ht.starts_with("RectShadow") {
+            "shadow"
+        } else if ht.starts_with("GlassBackdrop") {
+            "backdrop"
+        } else {
+            "surface"
+        }
+    });
     let sel = &d.selector;
 
     let mut out_lines: Vec<String> = Vec::new();
@@ -583,18 +596,14 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                             }
                         }
                         "font.pixelSize" => {
-                            if d.has_flag("font-size") {
-                                Some(format!("{lhs} {}", style_int(sel, "fontSize", &val)))
-                            } else {
-                                None
-                            }
+                            Some(format!("{lhs} {}", style_int(sel, "fontSize", &val)))
                         }
                         "font.letterSpacing" => {
-                            if d.has_flag("letter-spacing") {
-                                Some(format!("{lhs} {}", style_num(sel, "letterSpacing", &val)))
-                            } else {
-                                None
-                            }
+                            Some(format!("{lhs} {}", style_num(sel, "letterSpacing", &val)))
+                        }
+                        "opacity" => Some(format!("{lhs} {}", style_num(sel, "opacity", &val))),
+                        "visible" => {
+                            Some(format!("{lhs} ({val}) && {}", style_bool(sel, "visible", "true")))
                         }
                         "text" => {
                             if d.has_flag("transform") {
@@ -627,6 +636,10 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                                 build_state_color(d, "color", &val)
                             };
                             Some(format!("{lhs} {expr}"))
+                        }
+                        "opacity" => Some(format!("{lhs} {}", style_num(sel, "opacity", &val))),
+                        "visible" => {
+                            Some(format!("{lhs} ({val}) && {}", style_bool(sel, "visible", "true")))
                         }
                         _ => None,
                     },
@@ -792,25 +805,23 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
                                 None
                             }
                         }
+                        "visible" => {
+                            Some(format!("{lhs} ({val}) && {}", style_bool(sel, "visible", "true")))
+                        }
                         "opacity" => {
-                            if d.has_flag("opacity") {
-                                Some(format!("{lhs} {}", style_num(sel, "opacity", &val)))
-                            } else {
-                                None
-                            }
+                            Some(format!("{lhs} {}", style_num(sel, "opacity", &val)))
+                        }
+                        "spacing" => {
+                            Some(format!("{lhs} {}", style_int(sel, "gap", &val)))
                         }
                         "scale" => {
-                            if d.has_flag("hover-scale") {
-                                if let Some(hover) = d.arg("hover") {
-                                    let s_expr = style_num(&format!("{sel}:hover"), "scale", "1.0");
-                                    Some(format!(
-                                        "{lhs} ({val}) !== 1.0 ? ({val}) : (({hover}) ? {s_expr} : 1.0)"
-                                    ))
-                                } else {
-                                    None
-                                }
+                            if let Some(hover) = d.arg("hover") {
+                                let s_expr = style_num(&format!("{sel}:hover"), "scale", "1.0");
+                                Some(format!(
+                                    "{lhs} ({val}) !== 1.0 ? ({val}) : (({hover}) ? {s_expr} : 1.0)"
+                                ))
                             } else {
-                                None
+                                Some(format!("{lhs} {}", style_num(sel, "scale", &val)))
                             }
                         }
                         _ => None,
@@ -887,7 +898,7 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
     format!("{header}\n{}\n{tail}", out_lines.join("\n"))
 }
 
-fn build_slot_loader(d: &Directive, indent: &str) -> String {
+fn build_slot_loader(d: &Directive, indent: &str, root_is_layout: bool) -> String {
     let slot_name = &d.selector;
     let loader_id = d.arg("id").unwrap_or("customSlotLoader");
     let css_sel = d.arg("selector").unwrap_or(slot_name);
@@ -959,7 +970,17 @@ fn build_slot_loader(d: &Directive, indent: &str) -> String {
             bindings.push("if (item.hasOwnProperty(\"reducedMotion\")) item.reducedMotion = Qt.binding(() => Theme.effectiveReducedMotion)".to_owned());
             bindings.push(format!("if (item.hasOwnProperty(\"windowActive\")) item.windowActive = Qt.binding(() => {win_active})"));
         }
-        _ => {}
+        _ => {
+            let mut extra: Vec<(&String, &String)> = d
+                .args
+                .iter()
+                .filter(|(k, _)| !matches!(k.as_str(), "id" | "selector" | "slotWidth" | "slotHeight"))
+                .collect();
+            extra.sort_by(|a, b| a.0.cmp(b.0));
+            for (k, v) in extra {
+                bindings.push(format!("if (item.hasOwnProperty(\"{k}\")) item.{k} = Qt.binding(() => {v})"));
+            }
+        }
     }
 
     let body = bindings
@@ -968,10 +989,20 @@ fn build_slot_loader(d: &Directive, indent: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n");
 
+    let layout_or_anchors = if root_is_layout {
+        format!(
+            "{indent}    Layout.fillWidth: true\n\
+             {indent}    Layout.fillHeight: true\n\
+             {indent}    visible: status === Loader.Ready"
+        )
+    } else {
+        format!("{indent}    anchors.fill: parent")
+    };
+
     format!(
         "{indent}Loader {{\n\
          {indent}    id: {loader_id}\n\
-         {indent}    anchors.fill: parent\n\
+         {layout_or_anchors}\n\
          {indent}    active: Theme.slotsEnabled && Boolean(Theme.activeThemeSlots && Theme.activeThemeSlots.{slot_name})\n\
          {indent}    source: active ? Theme.activeThemeSlots.{slot_name} : \"\"\n\
          {indent}    onLoaded: {{\n\
@@ -979,6 +1010,68 @@ fn build_slot_loader(d: &Directive, indent: &str) -> String {
          {body}\n\
          {indent}    }}\n\
          {indent}}}"
+    )
+}
+
+fn is_visual_qml_child(trimmed: &str) -> bool {
+    let Some(before) = trimmed.strip_suffix('{') else {
+        return false;
+    };
+    let ty = before.trim();
+    if ty.is_empty() || !ty.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+        return false;
+    }
+    let base = ty
+        .split(|c: char| c.is_ascii_whitespace() || c == '.')
+        .next()
+        .unwrap_or(ty);
+    !matches!(
+        base,
+        "Connections"
+            | "Timer"
+            | "QtObject"
+            | "Repeater"
+            | "Component"
+            | "Behavior"
+            | "NumberAnimation"
+            | "ColorAnimation"
+            | "SpringAnimation"
+            | "PropertyAnimation"
+            | "SequentialAnimation"
+            | "ParallelAnimation"
+            | "PauseAnimation"
+            | "ScriptAction"
+            | "State"
+            | "Transition"
+            | "ListModel"
+            | "ListElement"
+            | "Action"
+            | "Shortcut"
+            | "FontLoader"
+            | "ButtonGroup"
+            | "DropShadow"
+            | "ShaderEffectSource"
+            | "DragHandler"
+            | "TapHandler"
+            | "HoverHandler"
+            | "WheelHandler"
+            | "PinchHandler"
+            | "MediaDevices"
+            | "MediaPlayer"
+            | "AudioOutput"
+            | "CastTvEncoder"
+            | "Keys"
+            | "PropertyChanges"
+            | "AnchorChanges"
+            | "ParentChange"
+            | "StateChangeScript"
+            | "Binding"
+            | "Instantiator"
+            | "Window"
+            | "Dialog"
+            | "Popup"
+            | "Menu"
+            | "ToolTip"
     )
 }
 
@@ -993,6 +1086,11 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
     let header = &block_src[..=open_idx];
     let inner = &block_src[open_idx + 1..close_idx];
     let tail = &block_src[close_idx..];
+    let header_trimmed = header.trim_start();
+    let root_is_rect = header_trimmed.starts_with("Rectangle");
+    let root_is_layout = header_trimmed.starts_with("ColumnLayout")
+        || header_trimmed.starts_with("RowLayout")
+        || header_trimmed.starts_with("GridLayout");
 
     let inner_preprocessed = preprocess_qml(inner);
     let lines: Vec<String> = inner_preprocessed.lines().map(|l| l.to_owned()).collect();
@@ -1023,13 +1121,14 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
         let trimmed = line.trim();
         let (delta, _) = brace_delta(line);
 
-        if depth == 0 && !inserted_loader && trimmed.ends_with('{') {
-            out_lines.push(build_slot_loader(d, &prop_indent));
+        if depth == 0 && !inserted_loader && trimmed.ends_with('{') && is_visual_qml_child(trimmed)
+        {
+            out_lines.push(build_slot_loader(d, &prop_indent, root_is_layout));
             out_lines.push(String::new());
             inserted_loader = true;
         }
 
-        if depth == 0 && trimmed.starts_with("Rectangle") && trimmed.ends_with('{') {
+        if depth == 0 && is_visual_qml_child(trimmed) {
             in_hidden_visual = true;
             visual_has_visible = false;
             out_lines.push(line.clone());
@@ -1061,6 +1160,14 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
 
         if depth == 0 {
             if let Some((lhs, prop_name)) = split_prop_decl(line) {
+                if root_is_rect && prop_name == "color" {
+                    let rhs = trimmed.split_once(':').map(|(_, r)| r.trim()).unwrap_or("\"transparent\"");
+                    out_lines.push(format!(
+                        "{lhs} {loader_id}.status === Loader.Ready ? \"transparent\" : ({rhs})"
+                    ));
+                    depth += delta;
+                    continue;
+                }
                 if let Some(slot_h) = d.arg("slotHeight") {
                     if prop_name == "Layout.preferredHeight" || prop_name == "height" {
                         let rhs = trimmed.split_once(':').map(|(_, r)| r.trim()).unwrap_or("20");
@@ -1089,7 +1196,7 @@ fn transform_slot_block(d: &Directive, block_src: &str) -> String {
     }
 
     if !inserted_loader {
-        out_lines.push(build_slot_loader(d, &prop_indent));
+        out_lines.push(build_slot_loader(d, &prop_indent, root_is_layout));
     }
 
     format!("{header}\n{}\n{tail}", out_lines.join("\n"))

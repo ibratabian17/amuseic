@@ -5,6 +5,7 @@ import "../singletons"
 import "../components"
 import "../js/ShelfScroll.js" as ShelfScroll
 
+// @slot SearchPage queryText=root.queryText shelves=root.shelves tracks=root.tracks
 ColumnLayout {
     id: root
     property var shelves: []
@@ -250,6 +251,7 @@ ColumnLayout {
             Layout.leftMargin: root.gutter
             Layout.rightMargin: root.gutter
 
+            // @style "SearchPage > .title"
             Text {
                 Layout.fillWidth: true
                 text: Strings.t("FUSE.Search.RecentlySearched")
@@ -259,6 +261,7 @@ ColumnLayout {
                 color: Theme.systemPrimary
             }
 
+            // @style "SearchPage > .button"
             Text {
                 text: Strings.t("FUSE.Search.Clear")
                 font.family: Typography.fontFamily

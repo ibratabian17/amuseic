@@ -4,6 +4,7 @@ import "../singletons"
 import "../components"
 import "../js/ShelfScroll.js" as ShelfScroll
 
+// @slot HeroShelf title=root.title items=root.items
 ColumnLayout {
     id: root
     property string title: ""
@@ -34,6 +35,7 @@ ColumnLayout {
 
     spacing: 12
 
+    // @style "HeroShelf > .title"
     Text {
         visible: root.title.length > 0
         Layout.fillWidth: true

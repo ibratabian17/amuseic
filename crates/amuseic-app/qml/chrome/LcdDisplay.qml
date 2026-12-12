@@ -5,6 +5,7 @@ import "../singletons"
 import "../components"
 import "../js/MediaFormat.js" as MediaFormat
 
+// @slot LcdDisplay
 Item {
     id: root
     property bool darkSurface: Theme.isDark

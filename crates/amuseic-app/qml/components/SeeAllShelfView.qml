@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../singletons"
 
+// @slot SeeAllShelfView activeSeeAllShelf=seeAllCol.activeSeeAllShelf
 ColumnLayout {
     id: seeAllCol
     property var activeSeeAllShelf: null
@@ -25,6 +26,7 @@ ColumnLayout {
     readonly property var shelfItems: (activeSeeAllShelf && activeSeeAllShelf.items) ? activeSeeAllShelf.items : []
     readonly property var shelfTracks: (activeSeeAllShelf && activeSeeAllShelf.tracks) ? activeSeeAllShelf.tracks : []
     readonly property bool isWideGrid: shelfItems.length > 0 && ((activeSeeAllShelf.kind || "") === "wide" || (shelfItems[0].aspect_ratio || "") === "wide")
+    // @style-prop SeeAllShelfView color
     readonly property color seeAllFg: effectiveBgHex.length > 0 ? (effectiveDarkAmbient ? "#ebffffff" : "#e0000000") : Theme.systemPrimary
 
     RowLayout {
@@ -69,6 +71,7 @@ ColumnLayout {
             }
         }
 
+        // @style "SeeAllShelfView > .title"
         Text {
             Layout.fillWidth: true
             text: seeAllCol.activeSeeAllShelf ? (seeAllCol.activeSeeAllShelf.title || "") : ""

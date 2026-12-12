@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot EditPlaylistModal
 Item {
     id: modal
     property bool isOpen: false

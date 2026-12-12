@@ -1,9 +1,11 @@
 import QtQuick
 import "../singletons"
 
+// @slot MarqueeText text=root.text
 Item {
     id: root
     property string text: ""
+    // @style-prop MarqueeText color
     property color textColor: Theme.systemPrimary
     property int fontSize: Typography.bodySize
     property int fontWeight: Font.Normal

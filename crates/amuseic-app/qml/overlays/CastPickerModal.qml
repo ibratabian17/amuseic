@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot CastPickerModal playerBridge=root.playerBridge
 Item {
     id: root
     anchors.fill: parent

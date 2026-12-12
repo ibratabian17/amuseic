@@ -8,6 +8,7 @@ import "../components"
 import "../js/MediaFormat.js" as MediaFormat
 import com.amuseic.lyrics 1.0
 
+// @slot FullscreenPlayer
 Item {
     id: root
     anchors.fill: parent

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../singletons"
 import "../components"
 
+// @slot HomePage shelves=root.shelves tracks=root.tracks isAuthenticated=root.isAuthenticated
 ColumnLayout {
     id: root
     property bool isAuthenticated: false
@@ -24,6 +25,7 @@ ColumnLayout {
 
     spacing: 28
 
+    // @style "HomePage > .card" morph
     Rectangle {
         visible: !root.isAuthenticated
         Layout.fillWidth: true
@@ -46,6 +48,7 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 10
 
+                // @style "HomePage > .icon"
                 SvgIcon {
                     width: 120
                     height: 26
@@ -55,6 +58,7 @@ ColumnLayout {
                     iconColor: Theme.systemPrimary
                 }
 
+                // @style "HomePage > .title"
                 Text {
                     width: parent.width
                     text: root.editorialNotes.length > 0
@@ -67,6 +71,7 @@ ColumnLayout {
                     color: Theme.systemPrimary
                 }
 
+                // @style "HomePage > .subtitle"
                 Text {
                     width: Math.min(parent.width, 540)
                     text: root.subtitle.length > 0
@@ -82,6 +87,7 @@ ColumnLayout {
                     topPadding: 6
                     spacing: 12
 
+                    // @style "HomePage > .button" hover=signInBtnMouse.containsMouse pressed=signInBtnMouse.pressed morph
                     Rectangle {
                         width: 128
                         height: 36

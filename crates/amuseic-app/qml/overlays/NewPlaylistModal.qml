@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../singletons"
 
+// @slot NewPlaylistModal
 Item {
     id: modal
     property bool isOpen: false

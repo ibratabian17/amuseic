@@ -1,13 +1,16 @@
 import QtQuick
 import "../singletons"
 
+// @slot LockupCard itemData=root.itemData cardWidth=root.cardWidth
 Item {
     id: root
     property var itemData: ({})
     property int cardWidth: 168
     property bool hasAmbientBg: false
     property bool isDarkAmbient: false
+    // @style-prop LockupCard color
     readonly property color fgPrimary: hasAmbientBg ? (isDarkAmbient ? "#ebffffff" : "#e0000000") : Theme.systemPrimary
+    // @style-prop "LockupCard > .subtitle" color
     readonly property color fgSecondary: hasAmbientBg ? (isDarkAmbient ? "#a3ffffff" : "#8f000000") : Theme.systemSecondary
     signal activated(string routePath)
     signal playRequested(var payload)
@@ -136,6 +139,7 @@ Item {
                 }
             }
 
+            // @style "LockupCard > .artwork" keep-color
             Rectangle {
                 anchors.fill: parent
                 radius: root.isArtist ? width / 2 : Theme.artworkRadius
@@ -240,6 +244,7 @@ Item {
                 height: 16
                 clip: true
 
+                // @style "LockupCard > .title"
                 Text {
                     id: cardTitleTxt
                     anchors.left: parent.left
@@ -253,6 +258,7 @@ Item {
                     color: root.fgPrimary
                 }
 
+                // @style "LockupCard > .badge"
                 Rectangle {
                     id: explicitBadge
                     visible: !!root.itemData.is_explicit
@@ -275,6 +281,7 @@ Item {
                 }
             }
 
+            // @style "LockupCard > .subtitle"
             Text {
                 width: root.cardWidth
                 text: root.itemData.subtitle || ""

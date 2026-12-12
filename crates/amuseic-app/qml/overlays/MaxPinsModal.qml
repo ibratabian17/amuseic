@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../singletons"
 
+// @slot MaxPinsModal
 Rectangle {
     id: modal
     property bool isOpen: false
@@ -10,6 +11,7 @@ Rectangle {
 
     visible: isOpen
     anchors.fill: parent
+    // @style-prop MaxPinsModal::backdrop background
     color: Theme.modalScrimColor
     z: Theme.zModal
 
