@@ -96,6 +96,12 @@ elif command -v macdeployqt >/dev/null 2>&1; then
 fi
 
 if [[ -n "${MACDEPLOYQT}" ]]; then
+    # Qt 6.12's QtGui links QtDBus, but macdeployqt only resolves @rpath dependencies
+    # inside the bundle, so pre-copy it for transitive discovery.
+    QT_LIB_DIR="$(dirname "${MACDEPLOYQT}")/../lib"
+    if [[ -d "${QT_LIB_DIR}/QtDBus.framework" && ! -d "${CONTENTS}/Frameworks/QtDBus.framework" ]]; then
+        ditto "${QT_LIB_DIR}/QtDBus.framework" "${CONTENTS}/Frameworks/QtDBus.framework"
+    fi
     echo "==> Deploying Qt 6 runtime with ${MACDEPLOYQT}..."
     "${MACDEPLOYQT}" "${APP_BUNDLE}" \
         -qmldir="${ROOT_DIR}/crates/amuseic-app/qml" \
@@ -183,20 +189,25 @@ for fw in \
     QtQuickControls2MacOSStyleImpl.framework \
     QtQuickControls2IOS.framework \
     QtQuickControls2IOSStyleImpl.framework \
+    QtQuickControls2Native.framework \
+    QtQmlLocalStorage.framework \
     QtSql.framework \
     QtVirtualKeyboard.framework \
-    QtPdf.framework \
-    QtDBus.framework; do
+    QtPdf.framework; do
     rm -rf "${CONTENTS}/Frameworks/${fw}"
 done
 
 if [[ -d "${CONTENTS}/Resources/qml/QtQuick/Controls" ]]; then
-    for style in FluentWinUI3 Fusion Imagine Material Universal Windows macOS iOS; do
+    for style in FluentWinUI3 Fusion Imagine Material Universal Windows macOS iOS Native; do
         rm -rf "${CONTENTS}/Resources/qml/QtQuick/Controls/${style}"
         rm -rf "${CONTENTS}/Resources/qml/QtQuick/Controls/${style}Impl"
+        style_lower="$(printf '%s' "${style}" | tr '[:upper:]' '[:lower:]')"
+        rm -f "${CONTENTS}/PlugIns/quick/libqtquickcontrols2${style_lower}styleplugin.dylib" \
+              "${CONTENTS}/PlugIns/quick/libqtquickcontrols2${style_lower}styleimplplugin.dylib"
     done
     rm -rf "${CONTENTS}/Resources/qml/QtQuick/Controls/designer"
 fi
+rm -f "${CONTENTS}/PlugIns/quick/libqmllocalstorageplugin.dylib"
 
 rm -rf \
     "${CONTENTS}/PlugIns/sqldrivers" \
@@ -247,6 +258,50 @@ if command -v codesign >/dev/null 2>&1; then
     echo "==> Applying ad-hoc codesign (${BUNDLE_ID})..."
     codesign --force --sign - --identifier "${BUNDLE_ID}.auth-helper" "${CONTENTS}/MacOS/amuseic-auth-helper"
     codesign --force --deep --sign - --identifier "${BUNDLE_ID}" "${APP_BUNDLE}"
+fi
+
+# A pruned framework that is still linked kills the app in dyld at launch, so fail
+# the bundle instead of shipping a binary that cannot load.
+if command -v otool >/dev/null 2>&1; then
+    echo "==> Verifying bundled @rpath dependencies..."
+    rpath_list() {
+        otool -l "$1" | awk '/cmd LC_RPATH/ { next_line=1; next } next_line && /^[ \t]*path / { sub(/^[ \t]*path /, ""); sub(/ \(offset [0-9]+\)$/, ""); print; next_line=0 }'
+    }
+    unresolved=0
+    # dyld resolves @rpath against the rpaths of the referencing image and of the
+    # main executable, so the executable's rpaths apply to every bundled binary.
+    exe_rpaths=()
+    while IFS= read -r rpath; do
+        exe_rpaths+=("${rpath//@executable_path/${CONTENTS}/MacOS}")
+    done < <(rpath_list "${CONTENTS}/MacOS/AMuseic")
+    while IFS= read -r bin_file; do
+        file -b "${bin_file}" | grep -q "Mach-O" || continue
+        rpaths=()
+        while IFS= read -r rpath; do
+            rpath="${rpath//@executable_path/${CONTENTS}/MacOS}"
+            rpath="${rpath//@loader_path/$(dirname "${bin_file}")}"
+            rpaths+=("${rpath}")
+        done < <(rpath_list "${bin_file}")
+        rpaths+=("${exe_rpaths[@]}")
+        while IFS= read -r dep; do
+            dep_path="${dep#@rpath/}"
+            resolved=0
+            for rpath in "${rpaths[@]}"; do
+                if [[ -e "${rpath}/${dep_path}" ]]; then
+                    resolved=1
+                    break
+                fi
+            done
+            if [[ ${resolved} -eq 0 ]]; then
+                echo "ERROR: ${bin_file#"${CONTENTS}/"} cannot resolve ${dep}" >&2
+                unresolved=1
+            fi
+        done < <(otool -L "${bin_file}" | awk 'NR > 1 && $1 ~ /^@rpath\// { print $1 }')
+    done < <(find "${CONTENTS}" -type f)
+    if [[ ${unresolved} -ne 0 ]]; then
+        echo "ERROR: bundle has unresolved @rpath dependencies" >&2
+        exit 1
+    fi
 fi
 
 echo "==> Done! Launch with: open \"${APP_BUNDLE}\""
