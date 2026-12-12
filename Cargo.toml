@@ -36,6 +36,9 @@ tao = "0.34"
 
 [profile.dev]
 incremental = false
+# Debug builds die on any panic so bugs surface immediately; release unwinds so a
+# panicking tokio task is dropped instead of taking the whole app down.
+panic = "abort"
 
 [profile.test]
 incremental = false
@@ -45,7 +48,6 @@ incremental = false
 opt-level = "s"
 lto = "fat"
 codegen-units = 1
-panic = "abort"
 strip = true
 
 [profile.release.package.amuseic-playback]

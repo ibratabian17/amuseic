@@ -10,6 +10,7 @@ mod integrations;
 mod library_cache;
 mod lyrics_prompts;
 mod lyrics_translation;
+mod panic_log;
 mod qml_patcher;
 mod settings;
 mod theme_manager;
@@ -46,6 +47,8 @@ fn parse_sing_model_arg() -> Option<std::path::PathBuf> {
 }
 
 fn main() {
+    panic_log::install();
+
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--compile-sing-model" {

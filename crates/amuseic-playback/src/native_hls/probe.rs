@@ -2,14 +2,15 @@ use crate::eac3::{Eac3Decoder, extract_fmp4_audio_samples};
 use crate::hls::inspect_fmp4_segment;
 use crate::traits::{AudioFormat, PlaybackError};
 use std::io::Cursor;
-use symphonia::core::codecs::{
-    CODEC_TYPE_AAC, CODEC_TYPE_ALAC, CODEC_TYPE_FLAC, CODEC_TYPE_MP3, DecoderOptions,
+use symphonia::core::codecs::audio::{
+    AudioCodecId, AudioDecoderOptions, well_known::CODEC_ID_AAC, well_known::CODEC_ID_ALAC,
+    well_known::CODEC_ID_FLAC, well_known::CODEC_ID_MP3,
 };
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 #[derive(Debug, Clone)]
 pub struct DecodedAudioSummary {
@@ -19,6 +20,10 @@ pub struct DecodedAudioSummary {
     pub decoded_frames: u64,
     pub duration_ms: u64,
     pub format: AudioFormat,
+}
+
+pub(super) fn audio_decoder_options() -> AudioDecoderOptions {
+    AudioDecoderOptions::default().gapless(false)
 }
 
 pub fn decode_audio_bytes(bytes: &[u8]) -> Result<DecodedAudioSummary, PlaybackError> {
@@ -45,60 +50,69 @@ pub(super) fn decode_audio_bytes_internal(
 
     let cursor = Cursor::new(bytes.to_vec());
     let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
-    let probed_res = symphonia::default::get_probe().format(
+    let probed_res = symphonia::default::get_probe().probe(
         &Hint::new(),
         mss,
-        &FormatOptions::default(),
-        &MetadataOptions::default(),
+        FormatOptions::default(),
+        MetadataOptions::default(),
     );
 
-    let mut probed = match probed_res {
+    let mut reader = match probed_res {
         Ok(p) => p,
         Err(e) => return decode_eac3_summary(bytes, quick_probe, &format!("symphonia probe: {e}")),
     };
 
-    let Some(track) = probed.format.default_track() else {
+    let Some(track) = reader.default_track(TrackType::Audio) else {
         return decode_eac3_summary(bytes, quick_probe, "symphonia: no default track");
     };
     let track_id = track.id;
-    let mut params = track.codec_params.clone();
+    let Some(mut params) = track.codec_params.as_ref().and_then(|p| p.audio()).cloned() else {
+        return decode_eac3_summary(bytes, quick_probe, "symphonia: default track is not audio");
+    };
+    let num_frames = track.num_frames;
     let mut bit_depth = params
         .bits_per_sample
         .or(params.bits_per_coded_sample)
         .unwrap_or(0);
-    if params.codec == CODEC_TYPE_ALAC {
-        if let Some(cfg) = crate::alac::extract_alac_config_from_init(bytes) {
-            params.sample_rate = Some(cfg.sample_rate);
-            if cfg.bit_depth > 0 {
-                bit_depth = u32::from(cfg.bit_depth);
-            }
+    if params.codec == CODEC_ID_ALAC
+        && let Some(cfg) = crate::alac::extract_alac_config_from_init(bytes)
+    {
+        params.sample_rate = Some(cfg.sample_rate);
+        if cfg.bit_depth > 0 {
+            bit_depth = u32::from(cfg.bit_depth);
         }
     }
     let sample_rate = params.sample_rate.unwrap_or(44_100);
-    let channels = params.channels.map(|c| c.count()).unwrap_or(2).max(1);
+    let channels = params
+        .channels
+        .as_ref()
+        .map(|c| c.count())
+        .unwrap_or(2)
+        .max(1);
     let format = codec_to_audio_format(params.codec);
-    let est_duration_ms = params
-        .n_frames
+    let est_duration_ms = num_frames
         .map(|n| (n * 1000) / u64::from(sample_rate.max(1)))
         .unwrap_or(0);
 
-    let mut decoder =
-        match symphonia::default::get_codecs().make(&params, &DecoderOptions::default()) {
-            Ok(d) => d,
-            Err(e) => {
-                return decode_eac3_summary(
-                    bytes,
-                    quick_probe,
-                    &format!("symphonia codec {:?}: {e}", params.codec),
-                );
-            }
-        };
+    let mut decoder = match symphonia::default::get_codecs()
+        .make_audio_decoder(&params, &audio_decoder_options())
+    {
+        Ok(d) => d,
+        Err(e) => {
+            return decode_eac3_summary(
+                bytes,
+                quick_probe,
+                &format!("symphonia codec {:?}: {e}", params.codec),
+            );
+        }
+    };
 
     let mut decoded_frames = 0u64;
     let mut packets_decoded = 0u32;
     loop {
-        let packet = match probed.format.next_packet() {
-            Ok(pkt) => pkt,
+        let packet = match reader.next_packet() {
+            Ok(Some(pkt)) => pkt,
+            Ok(None) => break,
             Err(SymphoniaError::IoError(err))
                 if err.kind() == std::io::ErrorKind::UnexpectedEof =>
             {
@@ -110,7 +124,7 @@ pub(super) fn decode_audio_bytes_internal(
             }
             Err(_) => break,
         };
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
         if let Ok(decoded) = decoder.decode(&packet) {
@@ -175,13 +189,12 @@ fn decode_eac3_summary(
     })
 }
 
-pub(super) fn codec_to_audio_format(codec: symphonia::core::codecs::CodecType) -> AudioFormat {
+pub(super) fn codec_to_audio_format(codec: AudioCodecId) -> AudioFormat {
     match codec {
-        CODEC_TYPE_AAC => AudioFormat::Aac,
-        CODEC_TYPE_ALAC => AudioFormat::Alac,
-        CODEC_TYPE_FLAC => AudioFormat::Flac,
-        CODEC_TYPE_MP3 => AudioFormat::Mp3,
+        CODEC_ID_AAC => AudioFormat::Aac,
+        CODEC_ID_ALAC => AudioFormat::Alac,
+        CODEC_ID_FLAC => AudioFormat::Flac,
+        CODEC_ID_MP3 => AudioFormat::Mp3,
         _ => AudioFormat::Pcm,
     }
 }
-
