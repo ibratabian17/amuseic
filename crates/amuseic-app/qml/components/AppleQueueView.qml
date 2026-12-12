@@ -180,7 +180,7 @@ Item {
         const effH = Math.max(flick.contentHeight, root.expectedContentHeight)
         const minY = -flick.topMargin
         const maxY = Math.max(minY, effH - flick.height)
-        const desired = root.anchorY + root._anchorHeaderOffset - flick.topMargin
+        const desired = root.anchorY
         const targetY = Math.max(minY, Math.min(desired, maxY))
         flick.contentY = targetY
         root.prevAnchorY = root.anchorY
