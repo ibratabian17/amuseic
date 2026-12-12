@@ -30,7 +30,9 @@ pub async fn fetch_library_recently_added(
         .param("omit[resource]", "autos");
 
     let body = client.get_json("/v1/me/library/recently-added", &q).await?;
-    let items = collect_paginated_library_items(client, lang, body, 4).await;
+    let items =
+        collect_paginated_library_items(client, "/v1/me/library/recently-added", &q, body, 4)
+            .await?;
     let shelves = if items.is_empty() {
         Vec::new()
     } else {
@@ -65,7 +67,8 @@ pub async fn fetch_library_artists(
     }
 
     let body = client.get_json("/v1/me/library/artists", &q).await?;
-    let items = collect_paginated_library_items(client, lang, body, 10).await;
+    let items =
+        collect_paginated_library_items(client, "/v1/me/library/artists", &q, body, 10).await?;
     let shelves = if items.is_empty() {
         Vec::new()
     } else {
@@ -199,7 +202,8 @@ pub async fn fetch_library_albums(
     }
 
     let body = client.get_json("/v1/me/library/albums", &q).await?;
-    let items = collect_paginated_library_items(client, lang, body, 10).await;
+    let items =
+        collect_paginated_library_items(client, "/v1/me/library/albums", &q, body, 10).await?;
     let shelves = if items.is_empty() {
         Vec::new()
     } else {
@@ -486,13 +490,9 @@ pub async fn fetch_library_playlist_folder(
         .param("omit[resource]", "autos")
         .param("extend[library-playlists]", "tags");
 
-    let body = client
-        .get_json(
-            &format!("/v1/me/library/playlist-folders/{folder_id}/children"),
-            &q,
-        )
-        .await?;
-    let items = collect_paginated_library_items(client, lang, body, 10).await;
+    let path = format!("/v1/me/library/playlist-folders/{folder_id}/children");
+    let body = client.get_json(&path, &q).await?;
+    let items = collect_paginated_library_items(client, &path, &q, body, 10).await?;
     let title = if folder_id == "p.playlistsroot" {
         "All Playlists".to_owned()
     } else {
@@ -907,42 +907,69 @@ fn track_matches_query_tokens(track: &TrackItem, tokens: &[String]) -> bool {
         .all(|token| fields.iter().any(|field| field.contains(token.as_str())))
 }
 
+/// Fetches the library pages after the first one. The `next` cursor drops
+/// `limit`, `include`, `sort` and every other param, so each page re-sends
+/// `query` with only `offset` changed. `meta.total` sets the page count; lists
+/// without a total (recently added) stop after `max_pages_without_total`
+/// follow-up pages.
 async fn collect_paginated_library_items(
     client: &AmpClient,
-    lang: &str,
+    path: &str,
+    query: &AmpQuery,
     first_body: Value,
-    max_pages: usize,
-) -> Vec<LockupItem> {
+    max_pages_without_total: usize,
+) -> Result<Vec<LockupItem>, ApiError> {
     let mut items = map_library_items(&first_body);
-    let mut next_href = first_body
+    // A cursor without an offset falls back to the first page only.
+    let Some(step) = first_body
         .get("next")
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|u| !u.is_empty())
-        .map(str::to_owned);
-    for _ in 0..max_pages {
-        let Some(href) = next_href.take() else {
-            break;
-        };
-        let Ok(next_body) = crate::extended_endpoints::fetch_next_cursor(
-            client,
-            crate::client::AmpHost::Default,
-            &href,
-            lang,
-        )
-        .await
-        else {
-            break;
-        };
-        items.extend(map_library_items(&next_body));
-        next_href = next_body
-            .get("next")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|u| !u.is_empty())
-            .map(str::to_owned);
+        .and_then(next_offset)
+        .filter(|step| *step > 0)
+    else {
+        return Ok(items);
+    };
+    let total = first_body
+        .get("meta")
+        .and_then(|meta| meta.get("total"))
+        .and_then(Value::as_u64);
+    let offsets: Vec<usize> = match total {
+        Some(total) => (step..total as usize).step_by(step).collect(),
+        None => (1..=max_pages_without_total).map(|page| page * step).collect(),
+    };
+    let mut seen: std::collections::HashSet<String> =
+        items.iter().map(|item| item.id.clone()).collect();
+    // The pages are independent requests keyed by offset, but firing every one
+    // at once would load-shed on a very large library, so they go in rounds.
+    for round in offsets.chunks(10) {
+        let mut handles = AbortOnDrop(VecDeque::with_capacity(round.len()));
+        for &offset in round {
+            let task_client = client.clone();
+            let task_path = path.to_owned();
+            let task_query = query.clone().param("offset", offset.to_string());
+            handles.push_back(tokio::spawn(async move {
+                with_transient_retries(|| {
+                    task_client.get_json_with_meta(AmpHost::Default, &task_path, &task_query)
+                })
+                .await
+            }));
+        }
+        while let Some(handle) = handles.pop_front() {
+            let resp = handle
+                .await
+                .map_err(|err| ApiError::Http(format!("library page task failed: {err}")))??;
+            for item in map_library_items(&resp.body) {
+                if seen.insert(item.id.clone()) {
+                    items.push(item);
+                }
+            }
+        }
     }
-    items
+    eprintln!(
+        "[amuseic-api] library-list collected {} items",
+        items.len()
+    );
+    Ok(items)
 }
 
 /// Converts an absolute expiration timestamp into a local `Instant`, or `None`
@@ -994,7 +1021,7 @@ fn library_songs_query(lang: &str, sort: Option<&str>, offset: usize) -> AmpQuer
 }
 
 /// Apple sheds load with 429/5xx answers that usually pass on a later attempt.
-fn is_transient_library_songs_error(err: &ApiError) -> bool {
+fn is_transient_library_error(err: &ApiError) -> bool {
     match err {
         // `BadStatus` renders as "bad status code 500 for …"; match on the
         // status so a body or URL change cannot hide it.
@@ -1006,6 +1033,29 @@ fn is_transient_library_songs_error(err: &ApiError) -> bool {
     }
 }
 
+/// Retries a library page fetch on the transient 429/5xx answers Apple returns
+/// under load, so one hiccup does not abandon a songs traversal or a page round.
+async fn with_transient_retries<T, F, Fut>(mut call: F) -> Result<T, ApiError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, ApiError>>,
+{
+    const RETRY_DELAYS_MS: [u64; 3] = [1500, 3000, 4500];
+    let mut attempt = 0usize;
+    loop {
+        match call().await {
+            Ok(value) => return Ok(value),
+            Err(err) => {
+                if attempt >= RETRY_DELAYS_MS.len() || !is_transient_library_error(&err) {
+                    return Err(err);
+                }
+                tokio::time::sleep(Duration::from_millis(RETRY_DELAYS_MS[attempt])).await;
+                attempt += 1;
+            }
+        }
+    }
+}
+
 /// Fetches one Songs page, retrying the transient 5xx/429 answers Apple
 /// returns under load so one hiccup does not abandon the whole traversal.
 async fn fetch_library_song_page(
@@ -1014,27 +1064,11 @@ async fn fetch_library_song_page(
     sort: Option<&str>,
     offset: usize,
 ) -> Result<AmpResponse, ApiError> {
-    const RETRY_DELAYS_MS: [u64; 3] = [1500, 3000, 4500];
-    let mut attempt = 0usize;
-    loop {
-        match client
-            .get_json_with_meta_no_cache(
-                AmpHost::Default,
-                "/v1/me/library/songs",
-                &library_songs_query(lang, sort, offset),
-            )
-            .await
-        {
-            Ok(resp) => return Ok(resp),
-            Err(err) => {
-                if attempt >= RETRY_DELAYS_MS.len() || !is_transient_library_songs_error(&err) {
-                    return Err(err);
-                }
-                tokio::time::sleep(Duration::from_millis(RETRY_DELAYS_MS[attempt])).await;
-                attempt += 1;
-            }
-        }
-    }
+    let q = library_songs_query(lang, sort, offset);
+    with_transient_retries(|| {
+        client.get_json_with_meta_no_cache(AmpHost::Default, "/v1/me/library/songs", &q)
+    })
+    .await
 }
 
 /// Offset carried by a `next` cursor href, e.g. `/v1/me/library/songs?l=en-GB&offset=200`.
@@ -1079,7 +1113,7 @@ fn absorb_library_song_page(
         .map(str::to_owned)
 }
 
-/// One round of in-flight library songs page requests, consumed in offset order.
+/// One round of in-flight library page requests, consumed in offset order.
 /// Whatever is still queued when the round ends for any reason — terminal page,
 /// sequential fallback, error, or a dropped caller — is aborted instead of
 /// being left running in the background.
