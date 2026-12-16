@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # Builds and runs AMuseic with the debug control channel on, saving full
 # stderr to target/amuseic-debug-<timestamp>.log while the terminal shows only
-# the app's own log lines. Pass --headless to run offscreen (no window).
+# the app's own log lines. Pass --headless to run offscreen (no window), or
+# --hidden on macOS for the normal renderer behind an invisible window.
 # See docs/debugging.md.
 set -euo pipefail
 
 profile="debug"
 show_all=0
 headless=0
+hidden=0
 for arg in "$@"; do
     case "$arg" in
         --release) profile="release" ;;
         --all) show_all=1 ;;
         --headless) headless=1 ;;
+        --hidden) hidden=1 ;;
         -h|--help)
-            echo "usage: $0 [--release] [--all] [--headless]"
+            echo "usage: $0 [--release] [--all] [--headless] [--hidden]"
             exit 0
             ;;
         *)
@@ -68,6 +71,9 @@ echo
 
 if (( headless )); then
     export QT_QPA_PLATFORM="offscreen:configfile=$root/scripts/headless-screen.json"
+fi
+if (( hidden )); then
+    export AMUSEIC_HIDDEN_WINDOW=1
 fi
 AMUSEIC_DEBUG_PORT="$port" "$binary" 2>"$log" &
 app_pid=$!

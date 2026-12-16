@@ -90,6 +90,16 @@ Native macOS window chrome and the menu bar are skipped as well. `/type` and
 `/key` need a focused item (click a field, or press `Ctrl+F` for search), and
 requests carrying an `Origin` header are refused.
 
+## Hidden window (macOS)
+
+`scripts/run-debug.sh --hidden` runs the normal macOS app with every window
+made fully transparent and click-through. The app also stays out of the Dock
+and the menu bar. It sets `AMUSEIC_HIDDEN_WINDOW=1`, which you can also export
+when you launch the binary directly. Unlike headless mode, it renders with Metal,
+so screenshots include artwork, icons and shader content, and the native window
+code (menu actions, trackpad swipes) still runs. Drive it through the same
+control channel.
+
 ## Diagnosing a library that will not populate
 
 1. `scripts/amuseic-debug state` — if `library_sync_state` stays `building`
