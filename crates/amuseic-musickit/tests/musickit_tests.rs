@@ -74,6 +74,7 @@ fn make_wav_file(name: &str) -> std::path::PathBuf {
 
 struct CountingBackend {
     clears: AtomicUsize,
+    volumes: Mutex<Vec<f32>>,
     tx: tokio::sync::broadcast::Sender<PlaybackEvent>,
 }
 
@@ -82,6 +83,7 @@ impl CountingBackend {
         let (tx, _) = tokio::sync::broadcast::channel(8);
         Self {
             clears: AtomicUsize::new(0),
+            volumes: Mutex::new(Vec::new()),
             tx,
         }
     }
@@ -103,8 +105,11 @@ impl PlaybackBackend for CountingBackend {
     fn seek(&self, _position_ms: u64) -> BoxFuture<'_, Result<(), PlaybackError>> {
         Box::pin(async { Ok(()) })
     }
-    fn set_volume(&self, _volume: f32) -> BoxFuture<'_, Result<(), PlaybackError>> {
-        Box::pin(async { Ok(()) })
+    fn set_volume(&self, volume: f32) -> BoxFuture<'_, Result<(), PlaybackError>> {
+        Box::pin(async move {
+            self.volumes.lock().unwrap().push(volume);
+            Ok(())
+        })
     }
     fn state(&self) -> BackendState {
         BackendState::Idle
@@ -173,6 +178,48 @@ async fn queue_mutations_clear_prepared_next() {
     ctrl.play_next_tracks(vec![sample_track("4", "")], false)
         .await;
     assert_eq!(backend.clears.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn output_mute_silences_backend_without_touching_persisted_mute() {
+    let store = Arc::new(InMemoryCredentialStore::new());
+    let http = reqwest::Client::new();
+    let reflector = Reflector::with_domain_bases(http.clone(), Vec::new());
+    let sk = Arc::new(StoreKit::with_dependencies(
+        "dev-tok",
+        store,
+        reflector,
+        http,
+        StoreKitEndpoints::default(),
+    ));
+    let instance = MusicKitInstance::new(MusicKitConfig::default(), sk);
+    let client = Arc::new(AmpClient::with_base_url("http://127.0.0.1:1").unwrap());
+    let backend = Arc::new(CountingBackend::new());
+    let activity = PlayActivityClient::new(reqwest::Client::new(), "http://127.0.0.1:1/play");
+    let ctrl = MusicKitController::new(instance, client, backend.clone(), activity);
+
+    ctrl.set_output_muted(true).await.unwrap();
+    assert_eq!(*backend.volumes.lock().unwrap(), vec![0.0]);
+    assert!(ctrl.snapshot().await.is_muted);
+    assert!(!ctrl.export_persisted_state().await.muted);
+
+    ctrl.set_volume(0.5).await.unwrap();
+    assert_eq!(*backend.volumes.lock().unwrap(), vec![0.0, 0.0]);
+
+    let saved: PersistedPlaybackState = serde_json::from_value(json!({
+        "volume": 0.5,
+        "saved_volume": 0.5,
+        "muted": false,
+        "autoplay_enabled": false,
+    }))
+    .unwrap();
+    ctrl.restore_persisted_state(saved).await;
+    assert_eq!(*backend.volumes.lock().unwrap(), vec![0.0, 0.0, 0.0]);
+    assert!(!ctrl.export_persisted_state().await.muted);
+
+    ctrl.set_output_muted(false).await.unwrap();
+    assert_eq!(*backend.volumes.lock().unwrap(), vec![0.0, 0.0, 0.0, 0.5]);
+    assert!(!ctrl.snapshot().await.is_muted);
 }
 
 #[test]

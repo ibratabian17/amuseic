@@ -135,6 +135,7 @@ struct ControllerInner {
     volume: f32,
     muted: bool,
     saved_volume: f32,
+    output_muted: bool,
     is_preview: bool,
     audio_format: AudioFormat,
     audio_quality: AudioQuality,
@@ -205,6 +206,7 @@ impl MusicKitController {
             volume: 0.8,
             muted: false,
             saved_volume: 0.8,
+            output_muted: false,
             is_preview: false,
             audio_format: AudioFormat::Unknown,
             audio_quality: AudioQuality::Aac,
@@ -479,7 +481,7 @@ impl MusicKitController {
             },
             autoplay_enabled: g.queue.autoplay_enabled,
             volume: f64::from(g.volume),
-            is_muted: g.muted,
+            is_muted: g.muted || g.output_muted,
             current_index: g.queue.current_index.map(|i| i as i32).unwrap_or(-1),
             queue_context_title: g.queue.context_title.clone().unwrap_or_default(),
             queue: g.queue.items.clone(),
@@ -818,7 +820,12 @@ impl MusicKitController {
         } else {
             0.8
         };
-        let effective_vol = if state.muted { 0.0 } else { volume };
+        let output_muted = self.inner.read().await.output_muted;
+        let effective_vol = if state.muted || output_muted {
+            0.0
+        } else {
+            volume
+        };
         let _ = self.backend.set_volume(effective_vol).await;
 
         let valid_idx = state.current_index.filter(|&idx| idx < state.items.len());
@@ -2660,10 +2667,13 @@ impl MusicKitController {
                 g.saved_volume = clamped;
             }
         }
-        let eff = if self.inner.read().await.muted {
-            0.0
-        } else {
-            clamped
+        let eff = {
+            let g = self.inner.read().await;
+            if g.muted || g.output_muted {
+                0.0
+            } else {
+                clamped
+            }
         };
         self.backend
             .set_volume(eff)
@@ -2673,11 +2683,26 @@ impl MusicKitController {
         Ok(())
     }
 
-    pub async fn toggle_mute(&self) -> Result<(), ControllerError> {
+    /// Silences the audio backend for this process without changing the persisted mute setting.
+    pub async fn set_output_muted(&self, muted: bool) -> Result<(), ControllerError> {
         let effective = {
             let mut g = self.inner.write().await;
+            g.output_muted = muted;
+            if muted || g.muted { 0.0 } else { g.volume }
+        };
+        self.backend
+            .set_volume(effective)
+            .await
+            .map_err(|e| ControllerError::Playback(e.to_string()))?;
+        self.emit_snapshot().await;
+        Ok(())
+    }
+
+    pub async fn toggle_mute(&self) -> Result<(), ControllerError> {
+        let (level, output_muted) = {
+            let mut g = self.inner.write().await;
             g.muted = !g.muted;
-            if g.muted {
+            let level = if g.muted {
                 if g.volume > 0.0 {
                     g.saved_volume = g.volume;
                 }
@@ -2690,8 +2715,10 @@ impl MusicKitController {
                 };
                 g.volume = restore;
                 restore
-            }
+            };
+            (level, g.output_muted)
         };
+        let effective = if output_muted { 0.0 } else { level };
         self.backend
             .set_volume(effective)
             .await

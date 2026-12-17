@@ -964,6 +964,11 @@ impl qobject::PlayerBridge {
         shared_runtime().spawn(async move {
             let (sf, lang) = current_locale();
             ctrl.set_locale(&sf, &lang).await;
+            if std::env::var("AMUSEIC_HIDDEN_WINDOW").is_ok_and(|v| v == "1")
+                && let Err(err) = ctrl.set_output_muted(true).await
+            {
+                log_error("player", &format!("hidden window mute failed: {err}"));
+            }
             if let Some(saved) = load_persisted_playback_state() {
                 ctrl.restore_persisted_state(saved).await;
             }
