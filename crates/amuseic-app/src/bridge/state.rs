@@ -446,9 +446,9 @@ pub(super) fn mock_pins_state() -> &'static StdRwLock<Vec<PinItem>> {
     })
 }
 
-/// Directory holding the app's user data files: Application Support on macOS,
-/// APPDATA on Windows, and `~/.config` elsewhere. The crate root's caches read
-/// it too, so it is visible outside this module.
+/// Shared data folder: Application Support on macOS, APPDATA on Windows, and
+/// `~/.config` elsewhere. Every build reads the library cache from here, so it is
+/// visible outside this module; per-process files go in `instance_data_dir`.
 pub(crate) fn app_support_dir() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -488,8 +488,14 @@ pub(crate) fn app_support_dir() -> Option<std::path::PathBuf> {
         .map(|h| std::path::PathBuf::from(h).join(".config").join("amuseic"))
 }
 
+/// This process's own data folder (settings, queue, themes, panic log). It differs from
+/// `app_support_dir` only for an unbundled macOS build; the library cache stays shared.
+pub(crate) fn instance_data_dir() -> Option<std::path::PathBuf> {
+    app_support_dir().map(amuseic_musickit::offline::instance_dir_for)
+}
+
 pub(super) fn settings_file_path() -> Option<std::path::PathBuf> {
-    app_support_dir().map(|dir| dir.join("settings.json"))
+    instance_data_dir().map(|dir| dir.join("settings.json"))
 }
 
 pub(super) fn shared_library_store() -> &'static Arc<LibraryStore> {

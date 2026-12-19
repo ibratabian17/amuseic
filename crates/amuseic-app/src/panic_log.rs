@@ -1,11 +1,11 @@
 use std::io::Write;
 
 /// Installed first thing in `main`: appends every panic (time, thread, message with
-/// `file:line`, backtrace) to `panic.log` in the app support dir, then runs the default
+/// `file:line`, backtrace) to `panic.log` in the instance data dir, then runs the default
 /// hook so stderr output is unchanged. Launches from Finder have no stderr, so this file
 /// is the only record of a panic there.
 pub fn install() {
-    let Some(dir) = crate::bridge::state::app_support_dir() else {
+    let Some(dir) = crate::bridge::state::instance_data_dir() else {
         eprintln!("[amuseic-panic] no app support dir; panics are reported on stderr only");
         return;
     };
@@ -31,7 +31,7 @@ pub fn install() {
 }
 
 pub fn record_fatal(message: &str) {
-    let Some(dir) = crate::bridge::state::app_support_dir() else {
+    let Some(dir) = crate::bridge::state::instance_data_dir() else {
         return;
     };
     let path = dir.join("panic.log");

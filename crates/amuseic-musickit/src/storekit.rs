@@ -226,17 +226,7 @@ impl KeychainWithFallbackStore {
         // On macOS, unbundled ad-hoc `cargo run` binaries change CDHash on every rebuild and
         // trigger repeated Keychain password prompts with a generic exec icon. Only query
         // macOS Keychain when running inside a proper `.app` bundle (or when explicitly opted in).
-        #[cfg(target_os = "macos")]
-        {
-            let is_bundled = std::env::current_exe()
-                .ok()
-                .and_then(|p| p.to_str().map(|s| s.contains(".app/Contents/MacOS/")))
-                .unwrap_or(false);
-            if !is_bundled {
-                return false;
-            }
-        }
-        true
+        !crate::offline::is_unbundled_macos_build()
     }
 
     fn default_config_dir() -> PathBuf {

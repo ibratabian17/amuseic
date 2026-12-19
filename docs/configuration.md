@@ -19,6 +19,14 @@ limits and integration settings (Discord, Last.fm, ListenBrainz, Wrapper). They 
 automatically by the app. You normally do not need to edit this file by hand.
 Back it up before manual changes.
 
+On macOS, a build running outside an `.app` bundle (`cargo run`,
+`target/debug/AMuseic`, `scripts/run-debug.sh`) keeps its settings, queue,
+themes, audio cache and offline downloads in
+`~/Library/Application Support/amuseic-dev` instead. It cannot read the signed
+app's Keychain key, so sharing the audio cache would break playback in both.
+The library cache and sign-in stay shared, so a debug build starts signed in
+with your library.
+
 ## Custom themes directory
 
 User-installed and GitHub-downloaded themes are stored in a `themes` directory

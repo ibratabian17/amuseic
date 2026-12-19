@@ -72,6 +72,33 @@ pub fn default_amuseic_save_dir() -> PathBuf {
     home.join(".config").join("amuseic")
 }
 
+/// True for a macOS build running outside an `.app` bundle (`cargo run`, `target/debug`).
+/// Such a build stays out of the Keychain, so its audio cache key differs from the signed app's.
+pub fn is_unbundled_macos_build() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        !std::env::current_exe()
+            .ok()
+            .and_then(|p| p.to_str().map(|s| s.contains(".app/Contents/MacOS/")))
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// Maps the shared data folder to this process's own: settings, queue and audio cache live here.
+/// An unbundled macOS build uses an `amuseic-dev` sibling so it never touches the signed app's
+/// files, which it cannot decrypt.
+pub fn instance_dir_for(shared: PathBuf) -> PathBuf {
+    if is_unbundled_macos_build() {
+        shared.with_file_name("amuseic-dev")
+    } else {
+        shared
+    }
+}
+
 fn unix_now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -138,17 +165,7 @@ fn use_os_keyring() -> bool {
     if std::env::var_os("AMUSEIC_USE_KEYCHAIN").is_some() {
         return true;
     }
-    #[cfg(target_os = "macos")]
-    {
-        let is_bundled = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.to_str().map(|s| s.contains(".app/Contents/MacOS/")))
-            .unwrap_or(false);
-        if !is_bundled {
-            return false;
-        }
-    }
-    true
+    !is_unbundled_macos_build()
 }
 
 fn machine_binding_material() -> Vec<u8> {
@@ -789,7 +806,7 @@ fn load_package_dir(
 
 impl OfflineStorageManager {
     pub fn new_default() -> Self {
-        Self::new_in_dir(default_amuseic_save_dir(), true)
+        Self::new_in_dir(instance_dir_for(default_amuseic_save_dir()), true)
     }
 
     pub fn new_in_dir(save_dir: PathBuf, allow_keyring: bool) -> Self {
@@ -1768,6 +1785,20 @@ mod tests {
             duration_ms: 180_000,
             kind: "songs".to_owned(),
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn unbundled_macos_build_keeps_instance_data_beside_the_shared_folder() {
+        let shared = PathBuf::from("/Users/me/Library/Application Support/amuseic");
+        let instance = instance_dir_for(shared.clone());
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                instance,
+                PathBuf::from("/Users/me/Library/Application Support/amuseic-dev")
+            );
+        } else {
+            assert_eq!(instance, shared);
         }
     }
 
