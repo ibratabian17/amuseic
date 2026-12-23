@@ -307,6 +307,12 @@ pub mod qobject {
         fn library_toast(self: Pin<&mut AuthBridge>, message_key: QString);
 
         #[qsignal]
+        fn item_rating_loaded(self: Pin<&mut AuthBridge>, id: QString, rating: i32);
+
+        #[qsignal]
+        fn suggest_less_failed(self: Pin<&mut AuthBridge>, id: QString);
+
+        #[qsignal]
         fn library_share_url_resolved(
             self: Pin<&mut AuthBridge>,
             action_id: QString,
@@ -332,7 +338,15 @@ pub mod qobject {
         );
 
         #[qinvokable]
-        fn suggest_less(self: Pin<&mut AuthBridge>, kind: &QString, id: &QString);
+        fn set_suggest_less(
+            self: Pin<&mut AuthBridge>,
+            kind: &QString,
+            id: &QString,
+            suggest_less: bool,
+        );
+
+        #[qinvokable]
+        fn load_item_rating(self: Pin<&mut AuthBridge>, kind: &QString, id: &QString);
 
         #[qinvokable]
         fn add_to_playlist(
@@ -341,9 +355,6 @@ pub mod qobject {
             track_id: &QString,
             track_kind: &QString,
         );
-
-        #[qinvokable]
-        fn undo_suggest_less(self: Pin<&mut AuthBridge>, kind: &QString, id: &QString);
 
         #[qinvokable]
         fn create_playlist_with_item(

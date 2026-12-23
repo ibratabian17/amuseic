@@ -3504,3 +3504,42 @@ async fn album_share_url_is_the_release_most_songs_share() {
         assert_eq!(url, expected, "{name}");
     }
 }
+
+#[tokio::test]
+async fn fetch_item_rating_reports_suggest_less_and_unknown() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((mut sock, _)) = listener.accept().await {
+            let mut buf = vec![0u8; 8192];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first = req.lines().next().unwrap_or("");
+            let (status, body) = if first.contains("/v1/catalog/us?") && first.contains("songs") {
+                (
+                    "200 OK",
+                    r#"{"resources":{"songs":{"1":{"id":"1","type":"songs","attributes":{"personalRating":-1}}}}}"#,
+                )
+            } else if first.contains("/v1/me/ratings/library-albums/l.2") {
+                ("200 OK", r#"{"data":[{"attributes":{"value":-1}}]}"#)
+            } else {
+                ("404 Not Found", "{}")
+            };
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = sock.write_all(resp.as_bytes()).await;
+        }
+    });
+    let client = crate::client::AmpClient::with_base_url(format!("http://{addr}")).unwrap();
+    client.set_developer_token(Some("dev-tok".into())).await;
+    client.set_user_token(Some("user-tok".into())).await;
+
+    let song = fetch_item_rating(&client, "us", "en-us", "songs", "1").await;
+    let album = fetch_item_rating(&client, "us", "en-us", "albums", "l.2").await;
+    let unknown = fetch_item_rating(&client, "us", "en-us", "playlists", "pl.3").await;
+
+    assert_eq!((song, album, unknown), (Some(-1), Some(-1), None));
+}

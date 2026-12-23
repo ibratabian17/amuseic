@@ -1,3 +1,4 @@
+use super::library::normalize_resource_type;
 use crate::client::{AmpClient, ApiError};
 use crate::query::AmpQuery;
 use amuseic_core::artwork::{ArtworkFormat, format_artwork_url, format_artwork_url_js};
@@ -1543,39 +1544,30 @@ pub(super) async fn hydrate_library_detail_user_states(
     }
 }
 
-pub async fn fetch_track_favorite_state(
+/// The user's rating of an item: 1 favourite, -1 suggest less, 0 none; `None` when Apple Music
+/// did not say.
+pub async fn fetch_item_rating(
     client: &AmpClient,
     sf: &str,
     lang: &str,
     kind: &str,
     id: &str,
-) -> bool {
+) -> Option<i8> {
     if !client.has_user_token().await || id.is_empty() || id.starts_with("daap.") {
-        return false;
+        return None;
     }
-    let eff_kind = if kind.is_empty() {
-        if id.starts_with("i.") {
-            "library-songs"
-        } else {
-            "songs"
-        }
-    } else if id.starts_with("i.") && kind == "songs" {
-        "library-songs"
+    let kind = normalize_resource_type(if kind.is_empty() { "songs" } else { kind }, id);
+    let state = if kind.starts_with("library-") {
+        let states = fetch_library_user_states(client, lang, kind, &[id]).await;
+        states.get(id).copied()
     } else {
-        kind
+        let states = fetch_catalog_user_states(client, sf, lang, kind, &[id]).await;
+        states.get(id).map(|&(_, rating)| rating)
     };
-    if eff_kind.starts_with("library-") {
-        let lib_states = fetch_library_user_states(client, lang, eff_kind, &[id]).await;
-        if let Some(&rating) = lib_states.get(id) {
-            return rating == 1;
-        }
-        return fetch_me_rating(client, lang, eff_kind, id).await == Some(1);
+    match state {
+        Some(rating) if rating != 0 => Some(rating),
+        _ => fetch_me_rating(client, lang, kind, id).await.or(state),
     }
-    let states = fetch_catalog_user_states(client, sf, lang, eff_kind, &[id]).await;
-    if let Some(&(_, rating)) = states.get(id) {
-        return rating == 1;
-    }
-    fetch_me_rating(client, lang, eff_kind, id).await == Some(1)
 }
 
 pub fn local_timezone_offset() -> String {

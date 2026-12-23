@@ -368,7 +368,8 @@ Item {
                         album_name: root.playerBridge.track_album,
                         artwork_url: root.playerBridge.track_artwork_url,
                         artist_id: root.playerBridge.track_artist_id,
-                        album_id: root.playerBridge.track_album_id
+                        album_id: root.playerBridge.track_album_id,
+                        is_favorited: root.playerBridge.track_is_favorited
                     }, gx, gy)
                 }
             }

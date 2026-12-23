@@ -20,6 +20,8 @@ Item {
     property var pinsList: []
     property var downloadedIds: []
     property var downloadingIds: []
+    // Ratings by item id that are newer than the ones in item payloads.
+    property var itemRatings: ({})
     property real anchorX: 0
     property real anchorY: 0
     property real edgeMargin: 12
@@ -31,6 +33,21 @@ Item {
 
     signal actionTriggered(string actionId, var item, var extra)
     signal closed()
+    signal ratingLookupRequested(string kind, string id)
+
+    onTargetItemChanged: {
+        const id = targetItem.id || ""
+        const kind = (targetItem.kind || "").toLowerCase()
+        if (id && sessionRating(targetItem) === undefined
+                && /^(library-)?(songs|albums|playlists|artists|music-videos)$/.test(kind)) {
+            ratingLookupRequested(kind, id)
+        }
+    }
+
+    function sessionRating(it) {
+        const rating = itemRatings[it.id || ""]
+        return rating !== undefined ? rating : itemRatings[it.catalog_id || ""]
+    }
 
     readonly property bool isPinned: {
         const id = targetItem.id || ""
@@ -95,7 +112,9 @@ Item {
         const kind = (it.kind || "").toLowerCase()
         const isPinContext = !!it.is_pin_context
         const inLib = !!it.in_library || kind.indexOf("library-") === 0
-        const isFav = !!it.is_favorited
+        const rating = sessionRating(it)
+        const isFav = rating !== undefined ? rating === 1 : !!it.is_favorited
+        const isSuggestedLess = (rating !== undefined ? rating : it.rating) === -1
         const isArtist = kind === "artists" || kind === "library-artists"
         const isStation = kind === "stations"
         const isTrack = kind === "songs" || kind === "library-songs" || kind === "music-videos" || kind === "library-music-videos"
@@ -240,14 +259,9 @@ Item {
         })
         if (!isStation) {
             list.push({
-                id: "suggest_less",
-                label: Strings.t("ASE.Web.Music.Shared.ContextualMenu.SuggestLess"),
-                icon: "qrc:/icons/actions/suggest-less.svg"
-            })
-            list.push({
-                id: "undo_suggest_less",
-                label: Strings.t("ASE.Web.Music.Shared.ContextualMenu.UndoSuggestLess"),
-                icon: "qrc:/icons/actions/suggest-less-filled.svg"
+                id: isSuggestedLess ? "undo_suggest_less" : "suggest_less",
+                label: isSuggestedLess ? Strings.t("ASE.Web.Music.Shared.ContextualMenu.UndoSuggestLess") : Strings.t("ASE.Web.Music.Shared.ContextualMenu.SuggestLess"),
+                icon: isSuggestedLess ? "qrc:/icons/actions/suggest-less-filled.svg" : "qrc:/icons/actions/suggest-less.svg"
             })
         }
 

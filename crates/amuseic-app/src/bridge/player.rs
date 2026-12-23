@@ -614,10 +614,11 @@ fn push_snapshot_to_qt(
                     shared_runtime().spawn(async move {
                         let client = Arc::clone(shared_client());
                         let (sf, lang) = current_locale();
-                        let fav = endpoints::fetch_track_favorite_state(
+                        let fav = endpoints::fetch_item_rating(
                             &client, &sf, &lang, &tkind_fav, &tid_fav,
                         )
-                        .await;
+                        .await
+                            == Some(1);
                         let expected = QString::from(&tid_fav);
                         let _ = qt_thread_fav.queue(move |mut q| {
                             if q.track_id() == &expected {
