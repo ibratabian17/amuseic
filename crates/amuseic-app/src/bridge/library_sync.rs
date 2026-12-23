@@ -1246,11 +1246,7 @@ async fn try_run_daap_sync(
                 if c.daap_id > 0 {
                     store.save_daap_container_membership(c.daap_id, &membership_items, &collabs);
                 }
-                let mut page = store.local_playlist_detail_with_extra(
-                    &pl_id,
-                    raw_tracks,
-                    &playlist_only_by_daap_id,
-                );
+                let mut page = store.local_playlist_detail(&pl_id, raw_tracks);
                 if !collabs.is_empty() {
                     page.collaborators = collabs;
                 }
