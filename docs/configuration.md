@@ -19,13 +19,15 @@ limits and integration settings (Discord, Last.fm, ListenBrainz, Wrapper). They 
 automatically by the app. You normally do not need to edit this file by hand.
 Back it up before manual changes.
 
-On macOS, a build running outside an `.app` bundle (`cargo run`,
+On macOS, a debug build running outside an `.app` bundle (`cargo run`,
 `target/debug/AMuseic`, `scripts/run-debug.sh`) keeps only its encrypted audio
 cache and offline downloads in `~/Library/Application Support/amuseic-dev`
 instead, since it cannot read the signed app's Keychain key and would otherwise
 wipe undecryptable audio files. For the same reason its Apple Store session is
-`~/.config/amuseic-dev/apple_store.json`, so it needs its own sign-in. Bundled
-builds started with `AMUSEIC_NO_KEYCHAIN=1` use that session too. Non-encrypted
+`~/.config/amuseic-dev/apple_store.json`, so it needs its own sign-in. Release
+builds (`./build.sh run --release`) use the same Keychain key and folders as the
+bundled app, so macOS may ask for Keychain access after a rebuild. Any build
+started with `AMUSEIC_NO_KEYCHAIN=1` uses the `amuseic-dev` folders. Non-encrypted
 data (settings, queue, themes and library cache) stays shared in
 `~/Library/Application Support/amuseic`.
 

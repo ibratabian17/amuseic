@@ -72,15 +72,16 @@ pub fn default_amuseic_save_dir() -> PathBuf {
     home.join(".config").join("amuseic")
 }
 
-/// True for a macOS build running outside an `.app` bundle (`cargo run`, `target/debug`).
+/// True for a macOS debug build running outside an `.app` bundle (`cargo run`, `target/debug`).
 /// Such a build stays out of the Keychain, so its audio cache key differs from the signed app's.
-pub fn is_unbundled_macos_build() -> bool {
+pub fn is_unbundled_macos_debug_build() -> bool {
     #[cfg(target_os = "macos")]
     {
-        !std::env::current_exe()
-            .ok()
-            .and_then(|p| p.to_str().map(|s| s.contains(".app/Contents/MacOS/")))
-            .unwrap_or(false)
+        cfg!(debug_assertions)
+            && !std::env::current_exe()
+                .ok()
+                .and_then(|p| p.to_str().map(|s| s.contains(".app/Contents/MacOS/")))
+                .unwrap_or(false)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -90,7 +91,7 @@ pub fn is_unbundled_macos_build() -> bool {
 
 /// Maps the shared data folder to this process's own non-encrypted data folder
 /// (settings, queue, themes, panic log). Only a hidden-window run uses an `amuseic-hidden`
-/// sibling so it leaves the user's files alone; unbundled macOS builds keep sharing
+/// sibling so it leaves the user's files alone; unbundled macOS debug builds keep sharing
 /// non-encrypted data with the signed app.
 pub fn instance_dir_for(shared: PathBuf) -> PathBuf {
     let hidden = std::env::var("AMUSEIC_HIDDEN_WINDOW").is_ok_and(|v| v == "1");
@@ -107,17 +108,17 @@ fn instance_dir_for_mode(shared: PathBuf, hidden: bool) -> PathBuf {
 
 /// Maps the shared data folder to this process's encrypted audio storage folder
 /// (encrypted song cache, offline downloads, and local key file). A hidden-window run uses
-/// `amuseic-hidden`; an unbundled macOS build uses `amuseic-dev` because it stays out of
-/// the Keychain and would otherwise fail to decrypt and wipe the signed app's encrypted data.
+/// `amuseic-hidden`; a macOS build that stays out of the Keychain uses `amuseic-dev`
+/// because it would otherwise fail to decrypt and wipe the signed app's encrypted data.
 pub fn encrypted_storage_dir_for(shared: PathBuf) -> PathBuf {
     let hidden = std::env::var("AMUSEIC_HIDDEN_WINDOW").is_ok_and(|v| v == "1");
-    encrypted_storage_dir_for_mode(shared, hidden)
+    encrypted_storage_dir_for_mode(shared, hidden, use_os_keyring())
 }
 
-fn encrypted_storage_dir_for_mode(shared: PathBuf, hidden: bool) -> PathBuf {
+fn encrypted_storage_dir_for_mode(shared: PathBuf, hidden: bool, keychain: bool) -> PathBuf {
     if hidden {
         shared.with_file_name("amuseic-hidden")
-    } else if is_unbundled_macos_build() {
+    } else if cfg!(target_os = "macos") && !keychain {
         shared.with_file_name("amuseic-dev")
     } else {
         shared
@@ -190,7 +191,7 @@ fn use_os_keyring() -> bool {
     if std::env::var_os("AMUSEIC_USE_KEYCHAIN").is_some() {
         return true;
     }
-    !is_unbundled_macos_build()
+    !is_unbundled_macos_debug_build()
 }
 
 fn machine_binding_material() -> Vec<u8> {
@@ -1814,10 +1815,14 @@ mod tests {
     }
 
     #[test]
-    fn unbundled_macos_build_isolates_only_encrypted_storage() {
+    fn macos_build_without_keychain_isolates_only_encrypted_storage() {
         let shared = PathBuf::from("/Users/me/Library/Application Support/amuseic");
         assert_eq!(instance_dir_for_mode(shared.clone(), false), shared);
-        let encrypted = encrypted_storage_dir_for_mode(shared.clone(), false);
+        assert_eq!(
+            encrypted_storage_dir_for_mode(shared.clone(), false, true),
+            shared
+        );
+        let encrypted = encrypted_storage_dir_for_mode(shared.clone(), false, false);
         if cfg!(target_os = "macos") {
             assert_eq!(
                 encrypted,
@@ -1836,7 +1841,7 @@ mod tests {
             PathBuf::from("/Users/me/Library/Application Support/amuseic-hidden")
         );
         assert_eq!(
-            encrypted_storage_dir_for_mode(shared, true),
+            encrypted_storage_dir_for_mode(shared, true, true),
             PathBuf::from("/Users/me/Library/Application Support/amuseic-hidden")
         );
     }

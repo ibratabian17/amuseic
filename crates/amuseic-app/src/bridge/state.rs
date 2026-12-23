@@ -496,8 +496,8 @@ pub(crate) fn app_support_dir() -> Option<std::path::PathBuf> {
 }
 
 /// This process's own non-encrypted data folder (settings, queue, themes, panic log).
-/// A hidden-window run uses an `amuseic-hidden` sibling; unbundled macOS builds keep
-/// sharing non-encrypted data while isolating only encrypted audio storage in `amuseic-dev`.
+/// A hidden-window run uses an `amuseic-hidden` sibling; macOS builds without Keychain
+/// access keep sharing it, isolating only encrypted audio storage in `amuseic-dev`.
 pub(crate) fn instance_data_dir() -> Option<std::path::PathBuf> {
     app_support_dir().map(amuseic_musickit::offline::instance_dir_for)
 }
