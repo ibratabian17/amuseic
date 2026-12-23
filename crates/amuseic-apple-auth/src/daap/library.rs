@@ -1094,7 +1094,7 @@ fn parse_track_mlit(buf: &[u8]) -> Option<DaapTrack> {
                     track.is_compilation = v != 0;
                 }
             }
-            b"ajPO" | b"aePO" => {
+            b"ajpo" => {
                 if let Some(v) = dmap::decode_uint(val) {
                     track.is_playlist_only = v != 0;
                 }
@@ -1987,6 +1987,19 @@ mod tests {
         assert!(items[0].is_explicit);
         assert!(!items[0].is_music_video());
         assert_eq!(deleted, vec![99]);
+    }
+
+    #[test]
+    fn reads_which_songs_are_only_in_a_playlist() {
+        let song = |id: u32, flag: u8| {
+            let mut mlit = atom(b"miid", &id.to_be_bytes());
+            mlit.extend_from_slice(&atom(b"ajpo", &[flag]));
+            atom(b"mlit", &mlit)
+        };
+        let body = [song(1, 0), song(2, 1)].concat();
+        let (items, _) = parse_items_response(&atom(b"adbs", &atom(b"mlcl", &body)));
+        let flags: Vec<bool> = items.iter().map(|t| t.is_playlist_only).collect();
+        assert_eq!(flags, [false, true]);
     }
 
     #[test]

@@ -599,6 +599,30 @@
     "description": "Copyright notice displayed at the bottom of catalog pages.",
     "value": "Copyright © 2026 Apple Inc. 保留一切權利。"
   },
+  "Amuseic.Handoff.AddShortcut": {
+    "description": "Button in the cast picker on macOS that adds the Continue on iPhone shortcut to the Shortcuts app.",
+    "value": "加入捷徑"
+  },
+  "Amuseic.Handoff.AddShortcutHint": {
+    "description": "Text above the Add Shortcut button in the cast picker on macOS.",
+    "value": "捷徑會加入這部 Mac，並透過 iCloud 同步到 iPhone。"
+  },
+  "Amuseic.Handoff.AddressHint": {
+    "description": "Text above the computer address in the cast picker, shown while Continue on iPhone is on.",
+    "value": "加入捷徑時會要求輸入這個位址。按一下即可拷貝。"
+  },
+  "Amuseic.Handoff.Failed": {
+    "description": "Error shown when Continue on iPhone cannot be turned on.",
+    "value": "無法開啟：@@error@@"
+  },
+  "Amuseic.Handoff.Subtitle": {
+    "description": "Explains the Continue on iPhone switch in the cast picker.",
+    "value": "在 iPhone 上執行 AMuseic 捷徑，即可將播放佇列移轉過去。兩部裝置必須連上同一個 Wi-Fi。"
+  },
+  "Amuseic.Handoff.Title": {
+    "description": "Switch label in the cast picker for moving playback to an iPhone.",
+    "value": "在 iPhone 上繼續播放"
+  },
   "Amuseic.Home.FallbackHeadline": {
     "description": "Hero headline shown on the Home page when the user is signed out.",
     "value": "發掘為你量身打造的音樂。"

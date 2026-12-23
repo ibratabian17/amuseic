@@ -11,7 +11,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const LIBRARY_STORE_VERSION: u32 = 2;
-pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 11;
+pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 12;
 pub const DETAIL_STORE_VERSION: u32 = 8;
 pub const FULL_RECONCILE_TTL_SECS: u64 = 24 * 3600;
 pub const RECENTLY_ADDED_PROBE_LIMIT: usize = 15;
@@ -152,6 +152,13 @@ struct MusicVideosFile {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct PlaylistOnlySongsFile {
+    version: u32,
+    saved_at_unix: u64,
+    tracks: HashMap<u32, TrackItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct DetailPageFile {
     version: u32,
     saved_at_unix: u64,
@@ -164,6 +171,9 @@ struct LibraryStoreInner {
     loaded_from_disk: bool,
     meta: LibrarySyncMeta,
     songs: Option<Arc<SongList>>,
+    /// Songs in a playlist but not in the library, by DAAP id. Playlists list only DAAP ids, so
+    /// without these their rows would have no title.
+    playlist_only_songs: HashMap<u32, TrackItem>,
     albums: Option<LockupList>,
     artists: Option<LockupList>,
     playlists: Option<Vec<LockupItem>>,
@@ -217,6 +227,11 @@ impl LibraryStore {
         let songs = read_json::<SongsFile>(&dir.join("songs.json"))
             .filter(|f| f.version == LIBRARY_STORE_VERSION)
             .map(|f| f.tracks);
+        let playlist_only_songs =
+            read_json::<PlaylistOnlySongsFile>(&dir.join("playlist_only_songs.json"))
+                .filter(|f| f.version == LIBRARY_STORE_VERSION)
+                .map(|f| f.tracks)
+                .unwrap_or_default();
         let albums = read_json::<LockupsFile>(&dir.join("albums.json"))
             .filter(|f| f.version == LIBRARY_STORE_VERSION)
             .map(|f| LockupList::from(f.items.as_slice()));
@@ -249,6 +264,7 @@ impl LibraryStore {
         guard.progress.last_sync_unix = meta.last_full_sync_unix.max(meta.last_probe_unix);
         guard.meta = meta;
         guard.songs = songs;
+        guard.playlist_only_songs = playlist_only_songs;
         guard.albums = albums;
         guard.artists = artists;
         guard.playlists = playlists;
@@ -475,6 +491,11 @@ impl LibraryStore {
             }
         }
 
+        for (&daap_id, t) in &guard.playlist_only_songs {
+            if t.id == trimmed || t.catalog_id == trimmed {
+                out.push(daap_id);
+            }
+        }
         for (&daap_id, track_id) in &guard.meta.daap_item_id_map {
             if daap_id > 0 && matched_track_ids.contains(track_id) {
                 out.push(daap_id);
@@ -624,6 +645,36 @@ impl LibraryStore {
 
         if let Some(dir) = self.root_dir.as_deref() {
             let _ = write_json_atomic(&dir.join("sync_meta.json"), &meta);
+        }
+    }
+
+    /// Updates the songs that are in a playlist but not in the library. `removed_daap_ids` are the
+    /// songs deleted, or added to the library, since the last sync.
+    pub fn apply_daap_playlist_only_sync(
+        &self,
+        incoming: HashMap<u32, TrackItem>,
+        removed_daap_ids: impl IntoIterator<Item = u32>,
+        is_full_snapshot: bool,
+    ) {
+        self.load_from_disk_if_needed();
+        let file = {
+            let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            let songs = &mut guard.playlist_only_songs;
+            if is_full_snapshot {
+                songs.clear();
+            }
+            for daap_id in removed_daap_ids {
+                songs.remove(&daap_id);
+            }
+            songs.extend(incoming);
+            PlaylistOnlySongsFile {
+                version: LIBRARY_STORE_VERSION,
+                saved_at_unix: now_unix_secs(),
+                tracks: songs.clone(),
+            }
+        };
+        if let Some(dir) = self.root_dir.as_deref() {
+            let _ = write_json_atomic(&dir.join("playlist_only_songs.json"), &file);
         }
     }
 
@@ -2127,10 +2178,6 @@ impl LibraryStore {
         }
     }
 
-    pub fn local_playlist_detail(&self, id: &str, fetched_tracks: Vec<TrackItem>) -> PageData {
-        self.local_playlist_detail_with_extra(id, fetched_tracks, &HashMap::new())
-    }
-
     /// Persists updated collaboration invite URL and/or invite type on a cached playlist
     /// (including inside nested folders) so reopening Manage Collaboration reuses the
     /// current invite link without regenerating it.
@@ -2195,12 +2242,7 @@ impl LibraryStore {
         }
     }
 
-    pub fn local_playlist_detail_with_extra(
-        &self,
-        id: &str,
-        fetched_tracks: Vec<TrackItem>,
-        extra_by_daap_id: &HashMap<u32, TrackItem>,
-    ) -> PageData {
+    pub fn local_playlist_detail(&self, id: &str, fetched_tracks: Vec<TrackItem>) -> PageData {
         let trimmed = id.trim();
         self.load_from_disk_if_needed();
         let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
@@ -2246,24 +2288,19 @@ impl LibraryStore {
                 keep(t.clone());
             }
         }
-        for t in extra_by_daap_id.values() {
-            if wanted.contains(t.id.as_str()) || wanted.contains(t.catalog_id.as_str()) {
-                keep(t.clone());
-            }
-        }
-
         let tracks: Vec<TrackItem> = fetched_tracks
             .into_iter()
             .map(|mut t| {
-                let extra_hit = parse_daap_id(&t.id)
-                    .and_then(|did| extra_by_daap_id.get(&did));
+                let playlist_only =
+                    parse_daap_id(&t.id).and_then(|did| guard.playlist_only_songs.get(&did));
                 let cached = by_id
                     .get(&t.id)
                     .map(Arc::as_ref)
                     .or_else(|| by_id.get(mapped_id(&t.id)?).map(Arc::as_ref))
-                    .or(extra_hit)
+                    .or(playlist_only)
                     .or_else(|| by_cat.get(&t.catalog_id).map(Arc::as_ref));
                 if let Some(c) = cached {
+                    t.in_library = c.in_library;
                     if (t.id.is_empty() || t.id.starts_with("daap."))
                         && !c.id.is_empty()
                         && !c.id.starts_with("daap.")
@@ -4388,6 +4425,49 @@ mod tests {
         store.save_playlists(vec![broken]);
         assert!(store.playlists_need_heal());
         assert!(store.playlists_items().unwrap().is_empty());
+    }
+
+    #[test]
+    fn playlist_only_songs_show_in_their_playlist_as_not_in_the_library() {
+        let base = temp_base("playlist-only");
+        let store = LibraryStore::new(Some(base.clone()));
+        let owned = TrackItem {
+            in_library: true,
+            ..daap_track("i.1", "Owned")
+        };
+        let (_, id_map) = store.apply_daap_songs_sync(vec![(1, owned)], &[], true);
+        store.record_daap_commit(1, Some(id_map), None, "en-GB", 1, true);
+        let extra = TrackItem {
+            in_library: false,
+            ..daap_track("i.2", "Playlist only")
+        };
+        let bare = |id: &str| TrackItem {
+            id: id.into(),
+            in_library: true,
+            ..Default::default()
+        };
+
+        store.apply_daap_playlist_only_sync(HashMap::from([(2, extra)]), [], true);
+
+        let reopened = LibraryStore::new(Some(base.clone()));
+        let rows = |store: &LibraryStore| -> Vec<(String, bool)> {
+            store
+                .local_playlist_detail("p.1", vec![bare("daap.1"), bare("daap.2")])
+                .tracks
+                .into_iter()
+                .map(|t| (t.title, t.in_library))
+                .collect()
+        };
+        assert_eq!(
+            rows(&reopened),
+            [("Owned".into(), true), ("Playlist only".into(), false)]
+        );
+        assert_eq!(reopened.find_daap_ids_for_ref("i.2"), [2]);
+        assert_eq!(reopened.songs_window(0, 9).unwrap().1, 1);
+
+        reopened.apply_daap_playlist_only_sync(HashMap::new(), [2], false);
+        assert_eq!(rows(&reopened)[1], (String::new(), true));
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]

@@ -3524,6 +3524,7 @@ ApplicationWindow {
                 backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
                 localCastActive: root.localCastActive
                 onToggleLocalCastRequested: root.localCastActive = !root.localCastActive
+                onCopyTextRequested: (text) => clipboardHelper.copyText(text)
             }
         }
 

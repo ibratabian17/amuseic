@@ -95,9 +95,19 @@ impl Drop for InnerState {
     }
 }
 
+#[derive(Clone)]
+struct Account {
+    account_id: Option<String>,
+    storefront: Option<String>,
+    device_guid: Option<String>,
+}
+
 pub struct AppleMusicStore {
     state_path: PathBuf,
+    /// Held for a whole request, which takes minutes for a library sync.
     inner: Mutex<Option<InnerState>>,
+    /// The account in `inner`, readable during a request because the UI thread asks for it.
+    account: Mutex<Option<Account>>,
     device_limit_hit: AtomicBool,
     sap_signer: crate::sap_signer::AmpSapSigner,
 }
@@ -107,6 +117,7 @@ impl AppleMusicStore {
         Self {
             state_path: state_path.into(),
             inner: Mutex::new(None),
+            account: Mutex::new(None),
             device_limit_hit: AtomicBool::new(false),
             sap_signer: crate::sap_signer::AmpSapSigner::new(),
         }
@@ -117,17 +128,37 @@ impl AppleMusicStore {
     }
 
     pub fn is_signed_in(&self) -> bool {
-        self.inner
+        self.account().is_some()
+    }
+
+    fn account(&self) -> Option<Account> {
+        self.account
             .lock()
-            .ok()
-            .is_some_and(|g| g.as_ref().is_some_and(|s| !s.session.is_null()))
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn set_account(&self, account: Option<Account>) {
+        *self.account.lock().unwrap_or_else(|e| e.into_inner()) = account;
+    }
+
+    fn sign_in(&self, inner: &mut Option<InnerState>, state: InnerState) {
+        self.set_account(Some(Account {
+            account_id: state.account_id.clone(),
+            storefront: state.storefront.clone(),
+            device_guid: state.device_guid.clone(),
+        }));
+        *inner = Some(state);
+    }
+
+    fn take_signed_in(&self, inner: &mut Option<InnerState>) -> Option<InnerState> {
+        self.set_account(None);
+        inner.take()
     }
 
     pub fn account_summary(&self) -> Option<(String, Option<String>)> {
-        self.inner.lock().ok().and_then(|g| {
-            g.as_ref()
-                .and_then(|s| s.account_id.clone().map(|id| (id, s.storefront.clone())))
-        })
+        let account = self.account()?;
+        Some((account.account_id?, account.storefront))
     }
 
     pub fn has_device_provisioning(&self) -> bool {
@@ -140,12 +171,7 @@ impl AppleMusicStore {
     }
 
     pub fn device_summary(&self) -> String {
-        let guid = self
-            .inner
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().and_then(|s| s.device_guid.clone()));
-        if let Some(g) = guid {
+        if let Some(g) = self.account().and_then(|account| account.device_guid) {
             return format!("Virtual device provisioned (GUID {})", short_guid(&g));
         }
         if self.is_signed_in() {
@@ -197,7 +223,7 @@ impl AppleMusicStore {
         state.session = session_ptr;
         populate_session_meta(&mut state)?;
         checkpoint_state(state.client, state.session, &self.state_path)?;
-        *guard = Some(state);
+        self.sign_in(&mut guard, state);
         Ok(true)
     }
 
@@ -245,7 +271,7 @@ impl AppleMusicStore {
             .inner
             .lock()
             .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
-        *guard = Some(state);
+        self.sign_in(&mut guard, state);
         Ok(summary)
     }
 
@@ -254,7 +280,7 @@ impl AppleMusicStore {
             .inner
             .lock()
             .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
-        if let Some(state) = guard.take() {
+        if let Some(state) = self.take_signed_in(&mut guard) {
             let _ = unsafe {
                 aauth_client_set_session_data(state.client, AAUTH_SESSION_STORE, b"".as_ptr(), 0)
             };
@@ -277,7 +303,7 @@ impl AppleMusicStore {
             .lock()
             .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
         let mut server_deauth_ok = false;
-        if let Some(state) = guard.take()
+        if let Some(state) = self.take_signed_in(&mut guard)
             && !state.session.is_null()
             && let Ok(guid) = session_guid(state.session)
         {
@@ -1969,6 +1995,21 @@ mod tests {
             plist::Value::Data(bytes.to_vec()),
         );
         plist::Value::Dictionary(dict)
+    }
+
+    #[test]
+    fn account_status_does_not_wait_for_a_running_request() {
+        let store = std::sync::Arc::new(super::AppleMusicStore::new("unused"));
+        let _running_request = store.inner.lock().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reader = std::sync::Arc::clone(&store);
+        std::thread::spawn(move || {
+            let status = (reader.is_signed_in(), reader.account_summary());
+            reader.device_summary();
+            tx.send(status).unwrap();
+        });
+        let status = rx.recv_timeout(std::time::Duration::from_secs(2));
+        assert_eq!(status, Ok((false, None)));
     }
 
     #[test]

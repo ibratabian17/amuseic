@@ -599,6 +599,30 @@
     "description": "Copyright notice displayed at the bottom of catalog pages.",
     "value": "Copyright © 2026 Apple Inc. สงวนสิทธิ์ทั้งหมด"
   },
+  "Amuseic.Handoff.AddShortcut": {
+    "description": "Button in the cast picker on macOS that adds the Continue on iPhone shortcut to the Shortcuts app.",
+    "value": "เพิ่มคำสั่งลัด"
+  },
+  "Amuseic.Handoff.AddShortcutHint": {
+    "description": "Text above the Add Shortcut button in the cast picker on macOS.",
+    "value": "คำสั่งลัดจะถูกเพิ่มบน Mac เครื่องนี้ แล้ว iCloud จะเชื่อมข้อมูลไปยัง iPhone ของคุณ"
+  },
+  "Amuseic.Handoff.AddressHint": {
+    "description": "Text above the computer address in the cast picker, shown while Continue on iPhone is on.",
+    "value": "คำสั่งลัดจะขอที่อยู่นี้เมื่อคุณเพิ่ม คลิกเพื่อคัดลอก"
+  },
+  "Amuseic.Handoff.Failed": {
+    "description": "Error shown when Continue on iPhone cannot be turned on.",
+    "value": "เปิดใช้ไม่ได้: @@error@@"
+  },
+  "Amuseic.Handoff.Subtitle": {
+    "description": "Explains the Continue on iPhone switch in the cast picker.",
+    "value": "เรียกใช้คำสั่งลัด AMuseic บน iPhone เพื่อย้ายคิวไปที่นั่น อุปกรณ์ทั้งสองต้องอยู่บน Wi-Fi เดียวกัน"
+  },
+  "Amuseic.Handoff.Title": {
+    "description": "Switch label in the cast picker for moving playback to an iPhone.",
+    "value": "เล่นต่อบน iPhone"
+  },
   "Amuseic.Home.FallbackHeadline": {
     "description": "Hero headline shown on the Home page when the user is signed out.",
     "value": "ค้นพบเพลงที่คัดสรรตามรสนิยมของคุณ"

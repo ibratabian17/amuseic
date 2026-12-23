@@ -19,6 +19,25 @@ While connected, you can control playback, seek, and adjust device volume or
 mute directly from AMuseic. Disconnect from the **Speakers & TVs** picker to
 return playback to your computer.
 
+## Continue on iPhone
+
+Move the current song, position and queue to Apple Music on your iPhone.
+
+1. Open **Speakers & TVs** and turn on **Continue on iPhone**.
+2. On a Mac, click **Add Shortcut** and confirm in the Shortcuts app. iCloud
+   syncs it to your iPhone. On Windows and Linux, add the shortcut on the iPhone.
+   It asks for the address shown under the switch.
+3. Run the shortcut. AMuseic pauses and the iPhone plays from the same position.
+
+Up to 100 songs are moved. If the queue contains a song you uploaded, every song
+is looked up in the iPhone's library, so Apple Music songs that are not in your
+library are skipped. The shortcut lists the songs it could not find.
+
+While the switch is on, AMuseic listens on port 47811. Anyone on your network who
+has the address can read the queue and pause playback, so keep it private.
+
+`scripts/build-handoff-shortcut.py` builds both versions of the shortcut.
+
 ## Requirements
 
 - Your computer and the target device must be on the same local network (LAN).
