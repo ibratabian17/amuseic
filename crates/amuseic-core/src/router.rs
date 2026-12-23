@@ -805,4 +805,257 @@ mod tests {
         );
         assert_eq!(Route::parse("/replay/all-time-insights"), Route::Replay);
     }
+
+    fn assert_routes(cases: &[(&str, Route)]) {
+        for (path, expected) in cases {
+            assert_eq!(&Route::parse(path), expected, "{path}");
+        }
+    }
+
+    fn not_found(path: &str) -> Route {
+        Route::NotFound { path: path.into() }
+    }
+
+    #[test]
+    fn library_paths_round_trip() {
+        let id = || "l.42".to_owned();
+        let cases = [
+            ("/library/songs", Route::LibrarySongs),
+            ("/library/downloaded", Route::LibraryDownloaded),
+            (
+                "/library/downloaded/album/l.42",
+                Route::LibraryDownloadedAlbum { id: id() },
+            ),
+            ("/library/music-videos", Route::LibraryMusicVideos),
+            ("/library/albums", Route::LibraryAlbums),
+            ("/library/albums/l.42", Route::LibraryAlbum { id: id() }),
+            ("/library/artist/l.42", Route::LibraryArtist { id: id() }),
+            (
+                "/library/playlist-folder/l.42",
+                Route::LibraryPlaylistFolder { id: id() },
+            ),
+            (
+                "/library/made-for-you",
+                Route::LibraryMadeForYou { sort: None },
+            ),
+            (
+                "/library/made-for-you?sort=name",
+                Route::LibraryMadeForYou {
+                    sort: Some("name".into()),
+                },
+            ),
+            ("/library/recently-added", Route::LibraryRecentlyAdded),
+            ("/library/composers", Route::LibraryComposers),
+            ("/library/genres", Route::LibraryGenres),
+            ("/library/compilations", Route::LibraryCompilations),
+            ("/library/tv-and-movies", Route::LibraryTvAndMovies),
+        ];
+        assert_routes(&cases);
+        for (path, route) in &cases {
+            assert_eq!(route.canonical_path(), *path);
+        }
+        assert_routes(&[
+            (
+                "/library/artists",
+                Route::LibraryArtist { id: "all".into() },
+            ),
+            ("/library/artists/l.42", Route::LibraryArtist { id: id() }),
+        ]);
+    }
+
+    #[test]
+    fn parses_chart_and_see_all_links() {
+        let charts = |kind: Option<&str>, genre_id: Option<&str>| Route::Charts {
+            kind: kind.map(Into::into),
+            genre_id: genre_id.map(Into::into),
+        };
+        let see_all = || Route::ArtistSeeAll {
+            id: "7".into(),
+            section: "top-songs".into(),
+        };
+        assert_routes(&[
+            ("/us/charts", charts(None, None)),
+            ("/us/new/top-charts?genreId=20", charts(None, Some("20"))),
+            ("/us/browse/top-charts/songs", charts(Some("songs"), None)),
+            ("/us/charts/albums/20", charts(Some("albums"), Some("20"))),
+            ("/us/artist/7/see-all/top-songs", see_all()),
+            ("/us/artist/some-name/7/see-all/top-songs", see_all()),
+            (
+                "/recommendations/6-27/see-all",
+                Route::RecommendationSeeAll { id: "6-27".into() },
+            ),
+        ]);
+    }
+
+    #[test]
+    fn parses_song_video_profile_and_lyrics_links() {
+        assert_routes(&[
+            ("/us/song/some-name/9", Route::Song { id: "9".into() }),
+            (
+                "/us/music-video/some-name/9",
+                Route::MusicVideo { id: "9".into() },
+            ),
+            (
+                "/us/profile/someone",
+                Route::Profile {
+                    handle: "someone".into(),
+                },
+            ),
+            (
+                "/us/lyrics/9?ts=10&te=20&tk=token&l=ja",
+                Route::LyricsSnippet {
+                    id: "9".into(),
+                    ts: 10,
+                    te: 20,
+                    tk: "token".into(),
+                    lang: Some("ja".into()),
+                },
+            ),
+        ]);
+    }
+
+    #[test]
+    fn concert_filters_round_trip_and_ignore_empty_values() {
+        let concerts =
+            |geo: Option<&str>, date: Option<&str>, genre: Option<&str>| Route::Concerts {
+                geo_hash: geo.map(Into::into),
+                date_preset: date.map(Into::into),
+                genre_id: genre.map(Into::into),
+            };
+        let filtered = concerts(Some("u3q"), Some("this-week"), Some("20"));
+        let path = "/concerts?geo=u3q&date=this-week&genre=20";
+        assert_eq!(filtered.canonical_path(), path);
+        assert_eq!(
+            concerts(Some(""), Some(""), Some("")).canonical_path(),
+            "/concerts"
+        );
+        assert_routes(&[
+            (path, filtered),
+            ("/concerts?geo=&date=&genre=", concerts(None, None, None)),
+            ("/concerts/55", Route::ConcertDetail { id: "55".into() }),
+            (
+                "/concerts/artist/55",
+                Route::ArtistConcerts { id: "55".into() },
+            ),
+        ]);
+    }
+
+    #[test]
+    fn parses_legacy_store_links() {
+        let id = || "5".to_owned();
+        assert_routes(&[
+            (
+                "/WebObjects/MZStore.woa/wa/viewTop?genreId=20",
+                Route::Charts {
+                    kind: None,
+                    genre_id: Some("20".into()),
+                },
+            ),
+            (
+                "/WebObjects/MZStore.woa/wa/viewGrouping?id=5",
+                Route::Grouping { id: id() },
+            ),
+            (
+                "/WebObjects/MZStore.woa/wa/viewMultiRoom?fcId=5",
+                Route::MultiRoom { id: id() },
+            ),
+            (
+                "/WebObjects/MZStore.woa/wa/viewArtist?id=5",
+                Route::Artist { id: id() },
+            ),
+            (
+                "/WebObjects/MZStore.woa/wa/viewArtistSeeAll?id=5&section=top-songs",
+                Route::ArtistSeeAll {
+                    id: id(),
+                    section: "top-songs".into(),
+                },
+            ),
+            (
+                "/WebObjects/MZStore.woa/wa/viewArtistSeeAll?id=5&section=",
+                Route::Artist { id: id() },
+            ),
+            (
+                "/WebObjects/MZStore.woa/wa/viewPlaylist?id=5",
+                Route::Playlist { id: id() },
+            ),
+            (
+                "/WebObjects/MZStore.woa/wa/viewMusicVideo?id=5",
+                Route::MusicVideo { id: id() },
+            ),
+            (
+                "/WebObjects/MZStoreElements2.woa/wa/socialProfile?id=5",
+                Route::Profile { handle: id() },
+            ),
+            (
+                "/WebObjects/MZStore.woa/wa/viewRadioStation?id=5",
+                Route::LiveRadioSchedule { id: id() },
+            ),
+            (
+                "/WebObjects/MZStore.woa/wa/viewRadioStation?id=",
+                Route::Radio,
+            ),
+        ]);
+    }
+
+    #[test]
+    fn links_with_an_empty_id_are_not_found() {
+        for path in [
+            "/WebObjects/MZStore.woa/wa/viewMultiRoom?fcId=",
+            "/WebObjects/MZStore.woa/wa/viewArtist?id=",
+            "/WebObjects/MZStore.woa/wa/viewArtistSeeAll?id=",
+            "/WebObjects/MZStore.woa/wa/viewPlaylist?id=",
+            "/WebObjects/MZStore.woa/wa/viewMusicVideo?id=",
+            "/WebObjects/MZStoreElements2.woa/wa/socialProfile?id=",
+            "/collection/featured?fcId=",
+            "/join?p=",
+        ] {
+            assert_routes(&[(path, not_found(path))]);
+        }
+    }
+
+    #[test]
+    fn parses_transfer_deeplink_and_ipod_links() {
+        assert_routes(&[
+            ("/transfer-music", Route::TransferMusic),
+            (
+                "/transfer-music/auth-callback",
+                Route::TransferMusicAuthCallback,
+            ),
+            (
+                "/deeplink?app=music&p=home",
+                Route::DeepLink {
+                    app: Some("music".into()),
+                    p: Some("home".into()),
+                },
+            ),
+            ("/ipod", Route::Ipod),
+        ]);
+    }
+
+    #[test]
+    fn search_terms_decode_escapes_and_keep_malformed_ones() {
+        for (query, term) in [
+            ("bj%c3%b6rk", "bj\u{f6}rk"),
+            ("100%", "100%"),
+            ("50%2", "50%2"),
+            ("%zzap", "%zzap"),
+        ] {
+            assert_routes(&[(
+                &format!("/search?term={query}"),
+                Route::SearchResults {
+                    term: term.into(),
+                    scope: None,
+                },
+            )]);
+        }
+    }
+
+    #[test]
+    fn search_paths_leave_unreserved_characters_readable() {
+        let route = Route::SearchResults {
+            term: "a-b_c.d~e f".into(),
+            scope: None,
+        };
+        assert_eq!(route.canonical_path(), "/search?term=a-b_c.d~e%20f");
+    }
 }
