@@ -95,7 +95,7 @@ requests carrying an `Origin` header are refused.
 
 `scripts/run-debug.sh --hidden` runs the normal macOS app with every window
 made fully transparent and click-through. The app also stays out of the Dock
-and the menu bar. It sets `AMUSEIC_HIDDEN_WINDOW=1`, which you can also export
+and the menu bar, and macOS never activates it, so your own window keeps focus. It sets `AMUSEIC_HIDDEN_WINDOW=1`, which you can also export
 when you launch the binary directly. Unlike headless mode, it renders with Metal,
 so screenshots include artwork, icons and shader content, and the native window
 code (menu actions, trackpad swipes) still runs. Audio output is silenced for

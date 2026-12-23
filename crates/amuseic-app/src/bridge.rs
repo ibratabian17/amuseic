@@ -86,9 +86,6 @@ pub mod qobject {
         fn set_keep_awake(self: &AppBridge, enabled: bool);
 
         #[qinvokable]
-        fn hidden_window_mode(self: &AppBridge) -> bool;
-
-        #[qinvokable]
         fn window_chrome_mode(self: &AppBridge) -> QString;
 
         #[qinvokable]

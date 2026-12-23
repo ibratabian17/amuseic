@@ -175,10 +175,6 @@ impl qobject::AppBridge {
         std::process::exit(0);
     }
 
-    pub fn hidden_window_mode(&self) -> bool {
-        super::state::hidden_window_mode()
-    }
-
     pub fn window_chrome_mode(&self) -> QString {
         #[cfg(target_os = "macos")]
         {

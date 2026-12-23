@@ -655,9 +655,10 @@ void amuseic_configure_macos_windows() {
     @autoreleasepool {
     amuseic_build_macos_menu_bar();
     // Debug runs driven through the control channel: real rendering, nothing on screen or in the Dock.
+    // Prohibited, unlike Accessory, also makes macOS refuse to activate the app.
     const bool hiddenWindows = qEnvironmentVariableIntValue("AMUSEIC_HIDDEN_WINDOW") == 1;
     if (hiddenWindows) {
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
     }
 
     for (QWindow *win : QGuiApplication::topLevelWindows()) {
