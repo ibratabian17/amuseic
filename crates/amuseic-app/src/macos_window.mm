@@ -38,6 +38,7 @@ extern "C" void amuseic_set_menu_action_callback(AmuseicMenuActionCallback cb) {
 @interface AmuseicMenuTarget : NSObject
 + (instancetype)shared;
 - (void)handleMenuAction:(NSMenuItem *)sender;
+- (void)handleClose:(NSMenuItem *)sender;
 @end
 
 @implementation AmuseicMenuTarget
@@ -61,6 +62,15 @@ extern "C" void amuseic_set_menu_action_callback(AmuseicMenuActionCallback cb) {
             g_menu_action_cb(utf8);
         }
     }
+}
+
+- (void)handleClose:(NSMenuItem *)sender {
+    const QWindow *window = QGuiApplication::focusWindow();
+    if (g_menu_action_cb && window && window->property("settingsOpen").toBool()) {
+        g_menu_action_cb("close_settings");
+        return;
+    }
+    [NSApp sendAction:@selector(performClose:) to:nil from:sender];
 }
 @end
 
@@ -200,7 +210,8 @@ static void amuseic_build_macos_menu_bar() {
     h.newPlaylistItem = amuseic_action_item(@"New Playlist…", @"new_playlist", @"n", NSEventModifierFlagCommand, @"music.note.list");
     [fileMenu addItem:h.newPlaylistItem];
     [fileMenu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem *closeItem = amuseic_responder_item(@"Close Window", @selector(performClose:), @"w", NSEventModifierFlagCommand, @"xmark.square");
+    NSMenuItem *closeItem = amuseic_responder_item(@"Close Window", @selector(handleClose:), @"w", NSEventModifierFlagCommand, @"xmark.square");
+    closeItem.target = [AmuseicMenuTarget shared];
     [fileMenu addItem:closeItem];
 
     fileMenuItem.submenu = fileMenu;

@@ -567,6 +567,8 @@ ApplicationWindow {
         }
     }
 
+    // Read by handleClose: in macos_window.mm.
+    readonly property bool settingsOpen: settingsModal.isOpen
     property bool _macMenuSyncPending: false
     property bool _eqSyncPending: false
 
@@ -602,6 +604,8 @@ ApplicationWindow {
     function handleMacMenuAction(actionId) {
         if (actionId === "open_settings") {
             settingsModal.isOpen ? settingsModal.close() : settingsModal.open("")
+        } else if (actionId === "close_settings") {
+            settingsModal.close()
         } else if (actionId === "open_shortcuts") {
             settingsModal.open("general")
         } else if (actionId === "open_locale") {
