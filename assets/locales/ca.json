@@ -679,13 +679,53 @@
     "description": "",
     "value": "Les teves llistes"
   },
+  "Amuseic.Library.FindIn": {
+    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
+    "value": "Cerca a @@section@@"
+  },
   "Amuseic.Library.Genres": {
     "description": "Sidebar navigation item and page title for the Genres library section.",
     "value": "Genres"
   },
+  "Amuseic.Library.NoMatchingItems": {
+    "description": "Empty state label shown when a library search or filter yields no matches.",
+    "value": "No hi ha cap coincidència"
+  },
+  "Amuseic.Library.RecentlyAdded.Earlier": {
+    "description": "Time group heading in Recently Added for items without a recent timestamp.",
+    "value": "Anteriorment"
+  },
+  "Amuseic.Library.RecentlyAdded.Last3Months": {
+    "description": "Time group heading in Recently Added for items added in the last 3 months.",
+    "value": "Últims 3 mesos"
+  },
+  "Amuseic.Library.RecentlyAdded.Last6Months": {
+    "description": "Time group heading in Recently Added for items added in the last 6 months.",
+    "value": "Últims 6 mesos"
+  },
+  "Amuseic.Library.RecentlyAdded.LastMonth": {
+    "description": "Time group heading in Recently Added for items added last month.",
+    "value": "El mes passat"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisWeek": {
+    "description": "Time group heading in Recently Added for items added this week.",
+    "value": "Aquesta setmana"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisYear": {
+    "description": "Time group heading in Recently Added for items added earlier this year.",
+    "value": "Aquest any"
+  },
+  "Amuseic.Library.RecentlyAdded.Yesterday": {
+    "description": "Time group heading in Recently Added for items added yesterday.",
+    "value": "Ahir"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "S’ha eliminat de la biblioteca"
+  },
+  "Amuseic.Library.SortBy": {
+    "description": "Section header in the library sort and filter dropdown menu.",
+    "value": "Ordena per"
   },
   "Amuseic.Library.TvAndMovies": {
     "description": "Sidebar navigation item and page title for the TV & Movies library section.",
@@ -2731,6 +2771,22 @@
     "description": "Tab label in the Up Next drawer for viewing recently played tracks.",
     "value": "Historial"
   },
+  "Amuseic.Video.Audio": {
+    "description": "Header label for the audio track switcher menu in the video player.",
+    "value": "Àudio"
+  },
+  "Amuseic.Video.DefaultAudio": {
+    "description": "Fallback label for the default audio track in the video player.",
+    "value": "Predeterminat"
+  },
+  "Amuseic.Video.NoSubtitles": {
+    "description": "Empty state shown in the video player subtitles menu when no subtitle tracks are available.",
+    "value": "Sense subtítols"
+  },
+  "Amuseic.Video.Stereo": {
+    "description": "Channel badge label for stereo (2-channel) video audio tracks.",
+    "value": "Estèreo"
+  },
   "Amuseic.Video.TrackNumber": {
     "description": "Track number label shown in the video player playlist; keep @@index@@ untranslated.",
     "value": "Pista @@index@@"
@@ -2882,45 +2938,5 @@
   "Reset": {
     "description": "Button label to reset Equalizer bands or a section back to default values.",
     "value": "Restableix"
-  },
-  "Amuseic.Library.FindIn": {
-    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
-    "value": "Cerca a @@section@@"
-  },
-  "Amuseic.Library.SortBy": {
-    "description": "Section header in the library sort and filter dropdown menu.",
-    "value": "Ordena per"
-  },
-  "Amuseic.Library.NoMatchingItems": {
-    "description": "Empty state label shown when a library search or filter yields no matches.",
-    "value": "No hi ha cap coincidència"
-  },
-  "Amuseic.Library.RecentlyAdded.Yesterday": {
-    "description": "Time group heading in Recently Added for items added yesterday.",
-    "value": "Ahir"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisWeek": {
-    "description": "Time group heading in Recently Added for items added this week.",
-    "value": "Aquesta setmana"
-  },
-  "Amuseic.Library.RecentlyAdded.LastMonth": {
-    "description": "Time group heading in Recently Added for items added last month.",
-    "value": "El mes passat"
-  },
-  "Amuseic.Library.RecentlyAdded.Last3Months": {
-    "description": "Time group heading in Recently Added for items added in the last 3 months.",
-    "value": "Últims 3 mesos"
-  },
-  "Amuseic.Library.RecentlyAdded.Last6Months": {
-    "description": "Time group heading in Recently Added for items added in the last 6 months.",
-    "value": "Últims 6 mesos"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisYear": {
-    "description": "Time group heading in Recently Added for items added earlier this year.",
-    "value": "Aquest any"
-  },
-  "Amuseic.Library.RecentlyAdded.Earlier": {
-    "description": "Time group heading in Recently Added for items without a recent timestamp.",
-    "value": "Anteriorment"
   }
 }

@@ -679,13 +679,53 @@
     "description": "",
     "value": "आपकी प्लेलिस्ट"
   },
+  "Amuseic.Library.FindIn": {
+    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
+    "value": "@@section@@ में खोजें"
+  },
   "Amuseic.Library.Genres": {
     "description": "Sidebar navigation item and page title for the Genres library section.",
     "value": "Genres"
   },
+  "Amuseic.Library.NoMatchingItems": {
+    "description": "Empty state label shown when a library search or filter yields no matches.",
+    "value": "कोई मिलता-जुलता आइटम नहीं"
+  },
+  "Amuseic.Library.RecentlyAdded.Earlier": {
+    "description": "Time group heading in Recently Added for items without a recent timestamp.",
+    "value": "पहले"
+  },
+  "Amuseic.Library.RecentlyAdded.Last3Months": {
+    "description": "Time group heading in Recently Added for items added in the last 3 months.",
+    "value": "पिछले 3 महीने"
+  },
+  "Amuseic.Library.RecentlyAdded.Last6Months": {
+    "description": "Time group heading in Recently Added for items added in the last 6 months.",
+    "value": "पिछले 6 महीने"
+  },
+  "Amuseic.Library.RecentlyAdded.LastMonth": {
+    "description": "Time group heading in Recently Added for items added last month.",
+    "value": "पिछले महीने"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisWeek": {
+    "description": "Time group heading in Recently Added for items added this week.",
+    "value": "इस सप्ताह"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisYear": {
+    "description": "Time group heading in Recently Added for items added earlier this year.",
+    "value": "इस वर्ष"
+  },
+  "Amuseic.Library.RecentlyAdded.Yesterday": {
+    "description": "Time group heading in Recently Added for items added yesterday.",
+    "value": "कल"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "लाइब्रेरी से हटाया गया"
+  },
+  "Amuseic.Library.SortBy": {
+    "description": "Section header in the library sort and filter dropdown menu.",
+    "value": "इसके अनुसार क्रमबद्ध करें"
   },
   "Amuseic.Library.TvAndMovies": {
     "description": "Sidebar navigation item and page title for the TV & Movies library section.",
@@ -2731,6 +2771,22 @@
     "description": "Tab label in the Up Next drawer for viewing recently played tracks.",
     "value": "हिस्ट्री"
   },
+  "Amuseic.Video.Audio": {
+    "description": "Header label for the audio track switcher menu in the video player.",
+    "value": "ऑडियो"
+  },
+  "Amuseic.Video.DefaultAudio": {
+    "description": "Fallback label for the default audio track in the video player.",
+    "value": "डिफ़ॉल्ट"
+  },
+  "Amuseic.Video.NoSubtitles": {
+    "description": "Empty state shown in the video player subtitles menu when no subtitle tracks are available.",
+    "value": "कोई सबटाइटल नहीं"
+  },
+  "Amuseic.Video.Stereo": {
+    "description": "Channel badge label for stereo (2-channel) video audio tracks.",
+    "value": "स्टीरियो"
+  },
   "Amuseic.Video.TrackNumber": {
     "description": "Track number label shown in the video player playlist; keep @@index@@ untranslated.",
     "value": "ट्रैक @@index@@"
@@ -2882,45 +2938,5 @@
   "Reset": {
     "description": "Button label to reset Equalizer bands or a section back to default values.",
     "value": "रीसेट करें"
-  },
-  "Amuseic.Library.FindIn": {
-    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
-    "value": "@@section@@ में खोजें"
-  },
-  "Amuseic.Library.SortBy": {
-    "description": "Section header in the library sort and filter dropdown menu.",
-    "value": "इसके अनुसार क्रमबद्ध करें"
-  },
-  "Amuseic.Library.NoMatchingItems": {
-    "description": "Empty state label shown when a library search or filter yields no matches.",
-    "value": "कोई मिलता-जुलता आइटम नहीं"
-  },
-  "Amuseic.Library.RecentlyAdded.Yesterday": {
-    "description": "Time group heading in Recently Added for items added yesterday.",
-    "value": "कल"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisWeek": {
-    "description": "Time group heading in Recently Added for items added this week.",
-    "value": "इस सप्ताह"
-  },
-  "Amuseic.Library.RecentlyAdded.LastMonth": {
-    "description": "Time group heading in Recently Added for items added last month.",
-    "value": "पिछले महीने"
-  },
-  "Amuseic.Library.RecentlyAdded.Last3Months": {
-    "description": "Time group heading in Recently Added for items added in the last 3 months.",
-    "value": "पिछले 3 महीने"
-  },
-  "Amuseic.Library.RecentlyAdded.Last6Months": {
-    "description": "Time group heading in Recently Added for items added in the last 6 months.",
-    "value": "पिछले 6 महीने"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisYear": {
-    "description": "Time group heading in Recently Added for items added earlier this year.",
-    "value": "इस वर्ष"
-  },
-  "Amuseic.Library.RecentlyAdded.Earlier": {
-    "description": "Time group heading in Recently Added for items without a recent timestamp.",
-    "value": "पहले"
   }
 }

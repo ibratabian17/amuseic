@@ -679,13 +679,53 @@
     "description": "",
     "value": "Deine Playlists"
   },
+  "Amuseic.Library.FindIn": {
+    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
+    "value": "In @@section@@ suchen"
+  },
   "Amuseic.Library.Genres": {
     "description": "Sidebar navigation item and page title for the Genres library section.",
     "value": "Genres"
   },
+  "Amuseic.Library.NoMatchingItems": {
+    "description": "Empty state label shown when a library search or filter yields no matches.",
+    "value": "Keine passenden Objekte"
+  },
+  "Amuseic.Library.RecentlyAdded.Earlier": {
+    "description": "Time group heading in Recently Added for items without a recent timestamp.",
+    "value": "Früher"
+  },
+  "Amuseic.Library.RecentlyAdded.Last3Months": {
+    "description": "Time group heading in Recently Added for items added in the last 3 months.",
+    "value": "Letzte 3 Monate"
+  },
+  "Amuseic.Library.RecentlyAdded.Last6Months": {
+    "description": "Time group heading in Recently Added for items added in the last 6 months.",
+    "value": "Letzte 6 Monate"
+  },
+  "Amuseic.Library.RecentlyAdded.LastMonth": {
+    "description": "Time group heading in Recently Added for items added last month.",
+    "value": "Letzter Monat"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisWeek": {
+    "description": "Time group heading in Recently Added for items added this week.",
+    "value": "Diese Woche"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisYear": {
+    "description": "Time group heading in Recently Added for items added earlier this year.",
+    "value": "Dieses Jahr"
+  },
+  "Amuseic.Library.RecentlyAdded.Yesterday": {
+    "description": "Time group heading in Recently Added for items added yesterday.",
+    "value": "Gestern"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "Aus Mediathek entfernt"
+  },
+  "Amuseic.Library.SortBy": {
+    "description": "Section header in the library sort and filter dropdown menu.",
+    "value": "Sortieren nach"
   },
   "Amuseic.Library.TvAndMovies": {
     "description": "Sidebar navigation item and page title for the TV & Movies library section.",
@@ -2731,6 +2771,22 @@
     "description": "Tab label in the Up Next drawer for viewing recently played tracks.",
     "value": "Verlauf"
   },
+  "Amuseic.Video.Audio": {
+    "description": "Header label for the audio track switcher menu in the video player.",
+    "value": "Audio"
+  },
+  "Amuseic.Video.DefaultAudio": {
+    "description": "Fallback label for the default audio track in the video player.",
+    "value": "Standard"
+  },
+  "Amuseic.Video.NoSubtitles": {
+    "description": "Empty state shown in the video player subtitles menu when no subtitle tracks are available.",
+    "value": "Keine Untertitel"
+  },
+  "Amuseic.Video.Stereo": {
+    "description": "Channel badge label for stereo (2-channel) video audio tracks.",
+    "value": "Stereo"
+  },
   "Amuseic.Video.TrackNumber": {
     "description": "Track number label shown in the video player playlist; keep @@index@@ untranslated.",
     "value": "Titel @@index@@"
@@ -2882,45 +2938,5 @@
   "Reset": {
     "description": "Button label to reset Equalizer bands or a section back to default values.",
     "value": "Zurücksetzen"
-  },
-  "Amuseic.Library.FindIn": {
-    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
-    "value": "In @@section@@ suchen"
-  },
-  "Amuseic.Library.SortBy": {
-    "description": "Section header in the library sort and filter dropdown menu.",
-    "value": "Sortieren nach"
-  },
-  "Amuseic.Library.NoMatchingItems": {
-    "description": "Empty state label shown when a library search or filter yields no matches.",
-    "value": "Keine passenden Objekte"
-  },
-  "Amuseic.Library.RecentlyAdded.Yesterday": {
-    "description": "Time group heading in Recently Added for items added yesterday.",
-    "value": "Gestern"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisWeek": {
-    "description": "Time group heading in Recently Added for items added this week.",
-    "value": "Diese Woche"
-  },
-  "Amuseic.Library.RecentlyAdded.LastMonth": {
-    "description": "Time group heading in Recently Added for items added last month.",
-    "value": "Letzter Monat"
-  },
-  "Amuseic.Library.RecentlyAdded.Last3Months": {
-    "description": "Time group heading in Recently Added for items added in the last 3 months.",
-    "value": "Letzte 3 Monate"
-  },
-  "Amuseic.Library.RecentlyAdded.Last6Months": {
-    "description": "Time group heading in Recently Added for items added in the last 6 months.",
-    "value": "Letzte 6 Monate"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisYear": {
-    "description": "Time group heading in Recently Added for items added earlier this year.",
-    "value": "Dieses Jahr"
-  },
-  "Amuseic.Library.RecentlyAdded.Earlier": {
-    "description": "Time group heading in Recently Added for items without a recent timestamp.",
-    "value": "Früher"
   }
 }

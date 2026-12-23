@@ -265,6 +265,10 @@ impl qobject::AppBridge {
         qobject::amuseic_configure_macos_windows();
     }
 
+    pub fn configure_video_window(&self, aspect_ratio: f64, chrome_visible: bool) {
+        qobject::amuseic_configure_video_window(aspect_ratio, chrome_visible);
+    }
+
     pub fn set_keep_awake(&self, enabled: bool) {
         qobject::amuseic_set_keep_awake(enabled);
     }
@@ -589,7 +593,11 @@ impl qobject::AppBridge {
         }
         let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
         let mut h2: u64 = 0xaf63_dc4c_8601_ec8c;
-        for (idx, b) in format!("amuseic-restrictions-v1:{trimmed}").as_bytes().iter().enumerate() {
+        for (idx, b) in format!("amuseic-restrictions-v1:{trimmed}")
+            .as_bytes()
+            .iter()
+            .enumerate()
+        {
             h1 ^= u64::from(*b).wrapping_add(idx as u64);
             h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
             h2 ^= u64::from(*b).rotate_left((idx % 7) as u32);

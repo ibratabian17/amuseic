@@ -79,6 +79,7 @@ pub struct PlaybackSnapshot {
     pub is_video: bool,
     pub video_url: String,
     pub video_subtitles_json: String,
+    pub video_audio_tracks_json: String,
     pub video_seek_seq: u64,
     pub video_seek_ms: u64,
 }
@@ -154,6 +155,7 @@ struct ControllerInner {
     loading_video: bool,
     video_url: String,
     video_subtitles_json: String,
+    video_audio_tracks_json: String,
     video_seek_seq: u64,
     video_seek_ms: u64,
     video_server: Option<amuseic_playback::LocalHlsServerHandle>,
@@ -225,6 +227,7 @@ impl MusicKitController {
             loading_video: false,
             video_url: String::new(),
             video_subtitles_json: String::new(),
+            video_audio_tracks_json: String::new(),
             video_seek_seq: 0,
             video_seek_ms: 0,
             video_server: None,
@@ -496,6 +499,7 @@ impl MusicKitController {
             is_video: g.is_video,
             video_url: g.video_url.clone(),
             video_subtitles_json: g.video_subtitles_json.clone(),
+            video_audio_tracks_json: g.video_audio_tracks_json.clone(),
             video_seek_seq: g.video_seek_seq,
             video_seek_ms: g.video_seek_ms,
         }
@@ -1662,6 +1666,8 @@ impl MusicKitController {
                 return;
             }
             g.state = PlaybackStates::Stopped;
+            g.is_video = false;
+            g.loading_video = false;
         }
         self.emit_snapshot().await;
     }
@@ -1677,17 +1683,25 @@ impl MusicKitController {
 
     async fn load_current_item(&self, my_seq: u64) -> Result<(), ControllerError> {
         let _ = self.backend.stop().await;
-        let (mut item, lang, cur_idx, resume_pos) = {
+        let (mut item, lang, cur_idx, resume_pos, is_video_item) = {
             let mut g = self.inner.write().await;
             let resume_pos = g.pending_resume_position_ms.take();
+            let was_video = g.is_video;
+            let next_is_video = g.queue.current_item().is_some_and(|c| {
+                matches!(
+                    c.kind.as_str(),
+                    "music-videos" | "library-music-videos" | "uploaded-videos"
+                )
+            });
             g.position_ms = resume_pos.unwrap_or(0);
             g.timed_metadata = None;
             g.state = PlaybackStates::Loading;
             g.status_notice.clear();
-            g.is_video = false;
-            g.loading_video = false;
+            g.is_video = was_video && next_is_video;
+            g.loading_video = next_is_video;
             g.video_url.clear();
             g.video_subtitles_json.clear();
+            g.video_audio_tracks_json.clear();
             g.video_server = None;
             if let Some(c) = g.queue.current_item_mut() {
                 c.transition_state(MediaItemState::Loading);
@@ -1698,6 +1712,7 @@ impl MusicKitController {
                 g.locale_lang.clone(),
                 g.queue.current_index,
                 resume_pos,
+                next_is_video,
             )
         };
 
@@ -1711,11 +1726,6 @@ impl MusicKitController {
             item: Some(media_item.clone()),
         });
         self.emit_snapshot().await;
-
-        let is_video_item = matches!(
-            media_item.kind.as_str(),
-            "music-videos" | "library-music-videos" | "uploaded-videos"
-        );
         let audio_quality = { self.inner.read().await.audio_quality };
 
         if let Some(local_src) = self.resolve_local_source(media_item, is_video_item, audio_quality)
@@ -2056,6 +2066,7 @@ impl MusicKitController {
                             })?
                         } else {
                             let mut g = self.inner.write().await;
+                            g.is_video = false;
                             g.loading_video = false;
                             g.state = PlaybackStates::Stopped;
                             if let Some(c) = g.queue.current_item_mut() {
@@ -2069,12 +2080,15 @@ impl MusicKitController {
                 };
                 let subs_json =
                     serde_json::to_string(&vid.subtitles).unwrap_or_else(|_| "[]".into());
+                let audio_tracks_json =
+                    serde_json::to_string(&vid.audio_tracks).unwrap_or_else(|_| "[]".into());
                 {
                     let mut g = self.inner.write().await;
                     g.loading_video = false;
                     g.is_video = true;
                     g.video_url = vid.play_url;
                     g.video_subtitles_json = subs_json;
+                    g.video_audio_tracks_json = audio_tracks_json;
                     g.video_server = vid.server;
                     g.is_preview = loaded_is_preview;
                     g.audio_format = audio_format;
@@ -2345,10 +2359,13 @@ impl MusicKitController {
         if self.inner.read().await.queue.current_item().is_none() {
             return Ok(());
         }
-        let (state, is_video) = {
+        let (state, is_video, loading_video) = {
             let g = self.inner.read().await;
-            (g.state, g.is_video)
+            (g.state, g.is_video, g.loading_video)
         };
+        if loading_video {
+            return Ok(());
+        }
         if matches!(
             state,
             PlaybackStates::Ended
@@ -2470,18 +2487,21 @@ impl MusicKitController {
     pub async fn close_video(&self) {
         self.send_play_end_async(PlayActivityEndReasonType::Stopped)
             .await;
-        {
+        let (pos, has) = {
             let mut g = self.inner.write().await;
             g.is_video = false;
             g.loading_video = false;
             g.video_url.clear();
             g.video_subtitles_json.clear();
+            g.video_audio_tracks_json.clear();
             g.video_server = None;
-            g.state = PlaybackStates::Paused;
+            g.state = PlaybackStates::Stopped;
             if let Some(c) = g.queue.current_item_mut() {
                 c.transition_state(MediaItemState::Ready);
             }
-        }
+            (g.position_ms, g.queue.current_item().is_some())
+        };
+        self.media_controls.update_playback(false, has, pos);
         self.emit_snapshot().await;
     }
 
@@ -2490,12 +2510,23 @@ impl MusicKitController {
             .await;
         let outcome = {
             let mut g = self.inner.write().await;
-            g.is_video = false;
-            g.loading_video = false;
             g.video_url.clear();
             g.video_subtitles_json.clear();
+            g.video_audio_tracks_json.clear();
             g.video_server = None;
-            g.queue.advance_on_end()
+            let out = g.queue.advance_on_end();
+            let next_is_video = matches!(
+                out,
+                AdvanceOutcome::RepeatCurrent | AdvanceOutcome::MoveTo(_)
+            ) && g.queue.current_item().is_some_and(|c| {
+                matches!(
+                    c.kind.as_str(),
+                    "music-videos" | "library-music-videos" | "uploaded-videos"
+                )
+            });
+            g.is_video = next_is_video;
+            g.loading_video = next_is_video;
+            out
         };
         match outcome {
             AdvanceOutcome::RepeatCurrent => {
@@ -2515,11 +2546,21 @@ impl MusicKitController {
                         return;
                     }
                 }
-                self.inner.write().await.state = PlaybackStates::Ended;
+                {
+                    let mut g = self.inner.write().await;
+                    g.is_video = false;
+                    g.loading_video = false;
+                    g.state = PlaybackStates::Ended;
+                }
                 self.emit_snapshot().await;
             }
             _ => {
-                self.inner.write().await.state = PlaybackStates::Ended;
+                {
+                    let mut g = self.inner.write().await;
+                    g.is_video = false;
+                    g.loading_video = false;
+                    g.state = PlaybackStates::Ended;
+                }
                 self.emit_snapshot().await;
             }
         }
@@ -2541,6 +2582,7 @@ impl MusicKitController {
             g.loading_video = false;
             g.video_url.clear();
             g.video_subtitles_json.clear();
+            g.video_audio_tracks_json.clear();
             g.video_server = None;
         }
         self.media_controls.update_playback(false, false, 0);

@@ -87,6 +87,7 @@ fn decrypts_apple_multi_trun_0_0_cbcs_with_constant_iv_and_zero_kid_fallback() {
         default_constant_iv: Some(iv.to_vec()),
         default_sample_description_index: 1,
         default_sample_size: 0,
+        encrypted_track_id: None,
         extra_descriptions: Vec::new(),
     };
     let mut keys = HashMap::new();
@@ -172,6 +173,7 @@ fn decrypts_cbcs_with_trex_default_desc_2_senc_iv_and_split_subsamples() {
         default_constant_iv: None,
         default_sample_description_index: 2,
         default_sample_size: 0,
+        encrypted_track_id: None,
         extra_descriptions: Vec::new(),
     };
     let defaults = TrackEncryptionDefaults {
@@ -185,6 +187,7 @@ fn decrypts_cbcs_with_trex_default_desc_2_senc_iv_and_split_subsamples() {
         default_constant_iv: Some([0x22u8; 16].to_vec()),
         default_sample_description_index: 2,
         default_sample_size: 0,
+        encrypted_track_id: None,
         extra_descriptions: vec![desc2],
     };
 

@@ -5,6 +5,8 @@
 
 void amuseic_configure_macos_windows();
 
+void amuseic_configure_video_window(double aspect_ratio, bool chrome_visible);
+
 void amuseic_set_keep_awake(bool enabled);
 
 void amuseic_set_cast_keep_awake(bool enabled);

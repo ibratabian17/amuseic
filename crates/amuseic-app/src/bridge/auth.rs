@@ -2159,13 +2159,11 @@ impl qobject::AuthBridge {
             let apple_store = shared_hls_backend().apple_store();
             if apple_store.is_signed_in() {
                 let meta = resolve_playlist_collab_meta(&pid, &lang);
-                let (idx, adam_hint) = resolve_collab_remove_targets(
-                    std::slice::from_ref(&tid),
-                    &meta.cached_tracks,
-                )
-                .into_iter()
-                .next()
-                .unwrap_or((None, tid.parse::<i64>().ok()));
+                let (idx, adam_hint) =
+                    resolve_collab_remove_targets(std::slice::from_ref(&tid), &meta.cached_tracks)
+                        .into_iter()
+                        .next()
+                        .unwrap_or((None, tid.parse::<i64>().ok()));
                 let store_bg = Arc::clone(&apple_store);
                 let gid = meta.global_id.clone();
                 let name = meta.playlist_name.clone();
@@ -2184,12 +2182,7 @@ impl qobject::AuthBridge {
                 {
                     Ok(Ok(_)) => {
                         invalidate_playlist_caches(&client, &pid).await;
-                        queue_collab_success(
-                            qt_thread,
-                            None,
-                            None,
-                            "Reaction sent (DAAP)".into(),
-                        );
+                        queue_collab_success(qt_thread, None, None, "Reaction sent (DAAP)".into());
                         return;
                     }
                     Ok(Err(e)) => {
@@ -2199,10 +2192,7 @@ impl qobject::AuthBridge {
                         );
                     }
                     Err(e) => {
-                        log_error(
-                            "collab",
-                            &format!("DAAP reaction task join failed: {e}"),
-                        );
+                        log_error("collab", &format!("DAAP reaction task join failed: {e}"));
                     }
                 }
             }
@@ -2333,10 +2323,7 @@ impl qobject::AuthBridge {
                         );
                     }
                     if !daap_ok {
-                        queue_playlist_edit_error(
-                            qt_thread,
-                            "DAAP update playlist failed".into(),
-                        );
+                        queue_playlist_edit_error(qt_thread, "DAAP update playlist failed".into());
                         return;
                     }
                     updated_via_daap = true;
@@ -2352,10 +2339,7 @@ impl qobject::AuthBridge {
                     )
                     .await
                 {
-                    queue_playlist_edit_error(
-                        qt_thread,
-                        format!("Update playlist failed: {e}"),
-                    );
+                    queue_playlist_edit_error(qt_thread, format!("Update playlist failed: {e}"));
                     return;
                 }
             }
@@ -2890,15 +2874,14 @@ impl qobject::AuthBridge {
                 let store_bg = Arc::clone(&apple_store);
                 let gid = meta.global_id.clone();
                 let name = meta.playlist_name.clone();
-                let daap_res = tokio::task::spawn_blocking(move || {
-                    store_bg.daap_delete_playlist(&gid, &name)
-                })
-                .await
-                .unwrap_or_else(|e| {
-                    Err(amuseic_apple_auth::AppleStoreError::Store(format!(
-                        "DAAP delete playlist task panicked: {e}"
-                    )))
-                });
+                let daap_res =
+                    tokio::task::spawn_blocking(move || store_bg.daap_delete_playlist(&gid, &name))
+                        .await
+                        .unwrap_or_else(|e| {
+                            Err(amuseic_apple_auth::AppleStoreError::Store(format!(
+                                "DAAP delete playlist task panicked: {e}"
+                            )))
+                        });
                 match daap_res {
                     Ok(_) => {
                         let store = super::state::shared_library_store();

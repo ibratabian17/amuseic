@@ -679,13 +679,53 @@
     "description": "",
     "value": "Senarai Main Anda"
   },
+  "Amuseic.Library.FindIn": {
+    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
+    "value": "Cari dalam @@section@@"
+  },
   "Amuseic.Library.Genres": {
     "description": "Sidebar navigation item and page title for the Genres library section.",
     "value": "Genres"
   },
+  "Amuseic.Library.NoMatchingItems": {
+    "description": "Empty state label shown when a library search or filter yields no matches.",
+    "value": "Tiada item sepadan"
+  },
+  "Amuseic.Library.RecentlyAdded.Earlier": {
+    "description": "Time group heading in Recently Added for items without a recent timestamp.",
+    "value": "Terdahulu"
+  },
+  "Amuseic.Library.RecentlyAdded.Last3Months": {
+    "description": "Time group heading in Recently Added for items added in the last 3 months.",
+    "value": "3 Bulan Terakhir"
+  },
+  "Amuseic.Library.RecentlyAdded.Last6Months": {
+    "description": "Time group heading in Recently Added for items added in the last 6 months.",
+    "value": "6 Bulan Terakhir"
+  },
+  "Amuseic.Library.RecentlyAdded.LastMonth": {
+    "description": "Time group heading in Recently Added for items added last month.",
+    "value": "Bulan Lalu"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisWeek": {
+    "description": "Time group heading in Recently Added for items added this week.",
+    "value": "Minggu Ini"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisYear": {
+    "description": "Time group heading in Recently Added for items added earlier this year.",
+    "value": "Tahun Ini"
+  },
+  "Amuseic.Library.RecentlyAdded.Yesterday": {
+    "description": "Time group heading in Recently Added for items added yesterday.",
+    "value": "Semalam"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "Dialih keluar daripada Pustaka"
+  },
+  "Amuseic.Library.SortBy": {
+    "description": "Section header in the library sort and filter dropdown menu.",
+    "value": "Isih Mengikut"
   },
   "Amuseic.Library.TvAndMovies": {
     "description": "Sidebar navigation item and page title for the TV & Movies library section.",
@@ -2731,6 +2771,22 @@
     "description": "Tab label in the Up Next drawer for viewing recently played tracks.",
     "value": "Sejarah"
   },
+  "Amuseic.Video.Audio": {
+    "description": "Header label for the audio track switcher menu in the video player.",
+    "value": "Audio"
+  },
+  "Amuseic.Video.DefaultAudio": {
+    "description": "Fallback label for the default audio track in the video player.",
+    "value": "Lalai"
+  },
+  "Amuseic.Video.NoSubtitles": {
+    "description": "Empty state shown in the video player subtitles menu when no subtitle tracks are available.",
+    "value": "Tiada Sarikata"
+  },
+  "Amuseic.Video.Stereo": {
+    "description": "Channel badge label for stereo (2-channel) video audio tracks.",
+    "value": "Stereo"
+  },
   "Amuseic.Video.TrackNumber": {
     "description": "Track number label shown in the video player playlist; keep @@index@@ untranslated.",
     "value": "Trek @@index@@"
@@ -2882,45 +2938,5 @@
   "Reset": {
     "description": "Button label to reset Equalizer bands or a section back to default values.",
     "value": "Set Semula"
-  },
-  "Amuseic.Library.FindIn": {
-    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
-    "value": "Cari dalam @@section@@"
-  },
-  "Amuseic.Library.SortBy": {
-    "description": "Section header in the library sort and filter dropdown menu.",
-    "value": "Isih Mengikut"
-  },
-  "Amuseic.Library.NoMatchingItems": {
-    "description": "Empty state label shown when a library search or filter yields no matches.",
-    "value": "Tiada item sepadan"
-  },
-  "Amuseic.Library.RecentlyAdded.Yesterday": {
-    "description": "Time group heading in Recently Added for items added yesterday.",
-    "value": "Semalam"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisWeek": {
-    "description": "Time group heading in Recently Added for items added this week.",
-    "value": "Minggu Ini"
-  },
-  "Amuseic.Library.RecentlyAdded.LastMonth": {
-    "description": "Time group heading in Recently Added for items added last month.",
-    "value": "Bulan Lalu"
-  },
-  "Amuseic.Library.RecentlyAdded.Last3Months": {
-    "description": "Time group heading in Recently Added for items added in the last 3 months.",
-    "value": "3 Bulan Terakhir"
-  },
-  "Amuseic.Library.RecentlyAdded.Last6Months": {
-    "description": "Time group heading in Recently Added for items added in the last 6 months.",
-    "value": "6 Bulan Terakhir"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisYear": {
-    "description": "Time group heading in Recently Added for items added earlier this year.",
-    "value": "Tahun Ini"
-  },
-  "Amuseic.Library.RecentlyAdded.Earlier": {
-    "description": "Time group heading in Recently Added for items without a recent timestamp.",
-    "value": "Terdahulu"
   }
 }

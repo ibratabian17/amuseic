@@ -1004,6 +1004,15 @@ impl PlaybackBackend for NativeHlsBackend {
 
     fn play(&self) -> BoxFuture<'_, Result<(), PlaybackError>> {
         Box::pin(async move {
+            let has_source = self
+                .shared
+                .current_source
+                .lock()
+                .ok()
+                .is_some_and(|s| s.is_some());
+            if !has_source {
+                return Ok(());
+            }
             self.ensure_device_for_rate(0);
             self.shared.paused.store(false, Ordering::SeqCst);
             self.shared.ring_space.wake();
@@ -1031,6 +1040,8 @@ impl PlaybackBackend for NativeHlsBackend {
             self.shared.decoder_alive.store(false, Ordering::SeqCst);
             self.shared.paused.store(true, Ordering::SeqCst);
             self.shared.seeking.store(false, Ordering::SeqCst);
+            self.shared.decode_eof.store(false, Ordering::SeqCst);
+            self.shared.underrun_events.store(0, Ordering::Relaxed);
             self.shared.clear_next_sync();
             if let Ok(mut src) = self.shared.current_source.lock() {
                 *src = None;

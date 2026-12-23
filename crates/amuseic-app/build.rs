@@ -451,6 +451,7 @@ fn main() {
     if target_os == "macos" {
         println!("cargo::rustc-link-lib=framework=Cocoa");
         println!("cargo::rustc-link-lib=framework=IOKit");
+        println!("cargo::rustc-link-lib=framework=QuartzCore");
         if info_plist_path.exists() {
             println!(
                 "cargo::rustc-link-arg=-Wl,-sectcreate,__TEXT,__info_plist,{}",

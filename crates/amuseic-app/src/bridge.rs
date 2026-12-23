@@ -6,6 +6,7 @@ pub mod qobject {
 
         include!("macos_window.h");
         fn amuseic_configure_macos_windows();
+        fn amuseic_configure_video_window(aspect_ratio: f64, chrome_visible: bool);
         fn amuseic_set_keep_awake(enabled: bool);
         fn amuseic_preferred_language() -> QString;
         fn amuseic_update_macos_menu_state(
@@ -81,6 +82,9 @@ pub mod qobject {
 
         #[qinvokable]
         fn configure_window(self: &AppBridge);
+
+        #[qinvokable]
+        fn configure_video_window(self: &AppBridge, aspect_ratio: f64, chrome_visible: bool);
 
         #[qinvokable]
         fn set_keep_awake(self: &AppBridge, enabled: bool);
@@ -178,11 +182,7 @@ pub mod qobject {
         fn hash_restrictions_pin(self: &AppBridge, pin: &QString) -> QString;
 
         #[qinvokable]
-        fn verify_restrictions_pin(
-            self: &AppBridge,
-            pin: &QString,
-            stored_hash: &QString,
-        ) -> bool;
+        fn verify_restrictions_pin(self: &AppBridge, pin: &QString, stored_hash: &QString) -> bool;
 
         #[qinvokable]
         fn open_external_url(self: &AppBridge, url: &QString);
@@ -756,6 +756,7 @@ pub mod qobject {
         #[qproperty(bool, is_video)]
         #[qproperty(QString, video_url)]
         #[qproperty(QString, video_subtitles_json)]
+        #[qproperty(QString, video_audio_tracks_json)]
         #[qproperty(QString, discord_rpc_status)]
         #[qproperty(QString, lastfm_status)]
         #[qproperty(QString, listenbrainz_status)]

@@ -639,9 +639,7 @@ fn is_curated_playlist_container(c: &DaapContainer) -> bool {
         return true;
     }
     let gid = c.global_id.trim();
-    gid.starts_with("pl.")
-        && !gid.starts_with("pl.u-")
-        && c.universal_library_id.trim().is_empty()
+    gid.starts_with("pl.") && !gid.starts_with("pl.u-") && c.universal_library_id.trim().is_empty()
 }
 
 fn daap_container_to_lockup_item(c: &DaapContainer) -> LockupItem {
@@ -788,7 +786,10 @@ fn spawn_daap_artwork_hydration(
                 }
                 Ok(Ok(_)) => {}
                 Ok(Err(err)) => {
-                    log_error("library-sync", &format!("DAAP artwork hydration failed: {err}"));
+                    log_error(
+                        "library-sync",
+                        &format!("DAAP artwork hydration failed: {err}"),
+                    );
                 }
                 Err(err) => {
                     log_error("library-sync", &format!("DAAP artwork task failed: {err}"));
@@ -1182,7 +1183,13 @@ async fn try_run_daap_sync(
             let artists_meta: Vec<(String, String, bool)> = daap_res
                 .upserted_artists
                 .iter()
-                .map(|a| (a.cloud_artist_id.clone(), a.name.clone(), a.liked_state == 2))
+                .map(|a| {
+                    (
+                        a.cloud_artist_id.clone(),
+                        a.name.clone(),
+                        a.liked_state == 2,
+                    )
+                })
                 .collect();
             store.apply_daap_groups_metadata(&albums_meta, &artists_meta);
         }
@@ -1464,10 +1471,11 @@ pub(super) async fn load_daap_playlist_detail(
     let cid = store.find_daap_container_id(id).unwrap_or(0);
     let pid = id.to_owned();
     let apple_store = Arc::clone(shared_hls_backend().apple_store());
-    let daap_result = tokio::task::spawn_blocking(move || apple_store.daap_fetch_playlist_items(cid, &pid))
-        .await
-        .map_err(|e| format!("DAAP playlist task failed: {e}"))?
-        .map_err(|e| format!("DAAP playlist items failed: {e}"));
+    let daap_result =
+        tokio::task::spawn_blocking(move || apple_store.daap_fetch_playlist_items(cid, &pid))
+            .await
+            .map_err(|e| format!("DAAP playlist task failed: {e}"))?
+            .map_err(|e| format!("DAAP playlist items failed: {e}"));
 
     let is_curated_catalog = id.starts_with("pl.")
         && !id.starts_with("pl.u-")
@@ -1475,10 +1483,7 @@ pub(super) async fn load_daap_playlist_detail(
 
     match daap_result {
         Ok(daap_tracks) if !daap_tracks.is_empty() => {
-            let tracks: Vec<TrackItem> = daap_tracks
-                .iter()
-                .map(daap_track_to_track_item)
-                .collect();
+            let tracks: Vec<TrackItem> = daap_tracks.iter().map(daap_track_to_track_item).collect();
             let mut page = store.local_playlist_detail(id, tracks);
             hydrate_daap_playlist_tracks(client, sf, lang, &mut page.tracks).await;
             if page.has_collaboration {

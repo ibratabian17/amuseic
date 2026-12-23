@@ -411,6 +411,7 @@ pub trait PlaybackBackend: Send + Sync {
             Ok(crate::hls::ResolvedVideoPlayback {
                 play_url: source.url,
                 subtitles: Vec::new(),
+                audio_tracks: Vec::new(),
                 server: None,
             })
         })

@@ -187,6 +187,7 @@ QtObject {
     property string downloadAudioQuality: "aac"
     property bool downloadDolbyAtmos: false
     property string videoCcLanguage: ""
+    property string videoWindowStateJson: ""
     readonly property var defaultLibraryVisibleSections: ["recently_added", "artists", "albums", "songs", "downloaded", "music_videos", "made_for_you"]
     readonly property var defaultLibrarySectionOrder: ["recently_added", "artists", "albums", "songs", "downloaded", "music_videos", "made_for_you", "composers", "genres", "compilations", "tv_and_movies"]
     property var libraryVisibleSections: ["recently_added", "artists", "albums", "songs", "downloaded", "music_videos", "made_for_you"]
@@ -919,6 +920,7 @@ QtObject {
             if (typeof s.downloadAudioQuality === "string") downloadAudioQuality = s.downloadAudioQuality
             if (typeof s.downloadDolbyAtmos === "boolean") downloadDolbyAtmos = s.downloadDolbyAtmos
             if (typeof s.videoCcLanguage === "string") videoCcLanguage = s.videoCcLanguage
+            if (typeof s.videoWindowStateJson === "string") videoWindowStateJson = s.videoWindowStateJson
             if (Array.isArray(s.libraryVisibleSections)) libraryVisibleSections = s.libraryVisibleSections
             if (Array.isArray(s.librarySectionOrder) && s.librarySectionOrder.length > 0) librarySectionOrder = s.librarySectionOrder
             if (typeof s.restrictionsPinHash === "string") restrictionsPinHash = s.restrictionsPinHash
@@ -1083,6 +1085,7 @@ QtObject {
             downloadAudioQuality: downloadAudioQuality,
             downloadDolbyAtmos: downloadDolbyAtmos,
             videoCcLanguage: videoCcLanguage,
+            videoWindowStateJson: videoWindowStateJson,
             libraryVisibleSections: libraryVisibleSections,
             librarySectionOrder: librarySectionOrder,
             restrictionsPinHash: restrictionsPinHash,
@@ -1123,6 +1126,7 @@ QtObject {
         downloadAudioQuality = "aac"
         downloadDolbyAtmos = false
         videoCcLanguage = ""
+        videoWindowStateJson = ""
         libraryVisibleSections = defaultLibraryVisibleSections.slice()
         librarySectionOrder = defaultLibrarySectionOrder.slice()
         restrictionsPinHash = ""
@@ -1341,6 +1345,7 @@ QtObject {
     onDownloadAudioQualityChanged: saveSettings()
     onDownloadDolbyAtmosChanged: saveSettings()
     onVideoCcLanguageChanged: saveSettings()
+    onVideoWindowStateJsonChanged: saveSettings()
     onLibraryVisibleSectionsChanged: saveSettings()
     onLibrarySectionOrderChanged: saveSettings()
     onRestrictionsPinHashChanged: saveSettings()

@@ -3,7 +3,7 @@ use crate::fairplay::{FairPlayCdmManager, FairPlayDecryptionMaterial};
 use crate::traits::{AudioFormat, AudioQuality, LoadSource, PlaybackError};
 use crate::video_server::{
     HlsServeMedia, LazyHlsFetcher, LazyHlsSegment, LazyTrackCrypto, LocalHlsServerHandle,
-    SubtitleCue, SubtitleTrack, start_local_hls_server,
+    SubtitleCue, SubtitleTrack, VideoAudioTrack, start_local_hls_server,
 };
 use crate::widevine_cdm::WidevineCdmManager;
 use base64::Engine as _;
@@ -2059,8 +2059,11 @@ pub struct HlsMediaRendition {
     pub group_id: String,
     pub name: String,
     pub language: String,
+    pub channels: String,
+    pub instream_id: String,
     pub uri: String,
     pub is_default: bool,
+    pub autoselect: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2071,6 +2074,7 @@ pub struct HlsVideoVariant {
     pub height: u32,
     pub audio_group: String,
     pub subtitles_group: String,
+    pub closed_captions_group: String,
     pub uri: String,
 }
 
@@ -2078,6 +2082,7 @@ pub struct HlsVideoVariant {
 pub struct ResolvedVideoPlayback {
     pub play_url: String,
     pub subtitles: Vec<SubtitleTrack>,
+    pub audio_tracks: Vec<VideoAudioTrack>,
     pub server: Option<LocalHlsServerHandle>,
 }
 
@@ -2098,7 +2103,7 @@ pub fn parse_master_media_tracks(
 
     let mut renditions = Vec::new();
     let mut videos = Vec::new();
-    let mut pending: Option<(u64, String, u32, u32, String, String)> = None;
+    let mut pending: Option<(u64, String, u32, u32, String, String, String)> = None;
 
     for raw_line in text.lines() {
         let line = raw_line.trim();
@@ -2108,17 +2113,31 @@ pub fn parse_master_media_tracks(
         if let Some(rest) = line.strip_prefix("#EXT-X-MEDIA:") {
             let attrs = parse_attr_list(rest);
             let media_type = attrs.get("TYPE").cloned().unwrap_or_default();
-            let Some(uri) = attrs.get("URI").filter(|s| !s.is_empty()) else {
+            let instream_id = attrs.get("INSTREAM-ID").cloned().unwrap_or_default();
+            let uri = attrs
+                .get("URI")
+                .filter(|s| !s.is_empty())
+                .map(|u| resolve(u))
+                .unwrap_or_default();
+            // RFC 8216: CLOSED-CAPTIONS renditions carry INSTREAM-ID and MUST NOT have a URI.
+            if uri.is_empty()
+                && !(media_type.eq_ignore_ascii_case("CLOSED-CAPTIONS") && !instream_id.is_empty())
+            {
                 continue;
-            };
+            }
             renditions.push(HlsMediaRendition {
                 media_type,
                 group_id: attrs.get("GROUP-ID").cloned().unwrap_or_default(),
                 name: attrs.get("NAME").cloned().unwrap_or_default(),
                 language: attrs.get("LANGUAGE").cloned().unwrap_or_default(),
-                uri: resolve(uri),
+                channels: attrs.get("CHANNELS").cloned().unwrap_or_default(),
+                instream_id,
+                uri,
                 is_default: attrs
                     .get("DEFAULT")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("YES")),
+                autoselect: attrs
+                    .get("AUTOSELECT")
                     .is_some_and(|v| v.eq_ignore_ascii_case("YES")),
             });
         } else if let Some(rest) = line.strip_prefix("#EXT-X-STREAM-INF:") {
@@ -2140,10 +2159,18 @@ pub fn parse_master_media_tracks(
                 .unwrap_or((0, 0));
             let audio_group = attrs.get("AUDIO").cloned().unwrap_or_default();
             let sub_group = attrs.get("SUBTITLES").cloned().unwrap_or_default();
-            pending = Some((bw, codecs, w, h, audio_group, sub_group));
+            let cc_group = attrs.get("CLOSED-CAPTIONS").cloned().unwrap_or_default();
+            pending = Some((bw, codecs, w, h, audio_group, sub_group, cc_group));
         } else if !line.starts_with('#')
-            && let Some((bandwidth, codecs, width, height, audio_group, subtitles_group)) =
-                pending.take()
+            && let Some((
+                bandwidth,
+                codecs,
+                width,
+                height,
+                audio_group,
+                subtitles_group,
+                closed_captions_group,
+            )) = pending.take()
         {
             videos.push(HlsVideoVariant {
                 bandwidth,
@@ -2152,6 +2179,7 @@ pub fn parse_master_media_tracks(
                 height,
                 audio_group,
                 subtitles_group,
+                closed_captions_group,
                 uri: resolve(line),
             });
         }
@@ -2161,8 +2189,21 @@ pub fn parse_master_media_tracks(
 
 fn parse_vtt_timestamp_ms(ts: &str) -> Option<u64> {
     let clean = ts.split_whitespace().next()?;
-    let (hms, ms_str) = clean.rsplit_once('.').or_else(|| clean.rsplit_once(','))?;
-    let ms = ms_str.get(..ms_str.len().min(3))?.parse::<u64>().ok()?;
+    let (hms, ms) = match clean.rsplit_once('.').or_else(|| clean.rsplit_once(',')) {
+        Some((hms_part, frac)) => {
+            let digits: String = frac.chars().take_while(char::is_ascii_digit).collect();
+            if digits.is_empty() {
+                return None;
+            }
+            let parsed = match digits.len() {
+                1 => digits.parse::<u64>().ok()? * 100,
+                2 => digits.parse::<u64>().ok()? * 10,
+                _ => digits[..3].parse::<u64>().ok()?,
+            };
+            (hms_part, parsed)
+        }
+        None => (clean, 0),
+    };
     let parts: Vec<&str> = hms.split(':').collect();
     let secs = match parts.as_slice() {
         [m, s] => m.parse::<u64>().ok()? * 60 + s.parse::<u64>().ok()?,
@@ -2192,31 +2233,156 @@ fn strip_vtt_tags(raw: &str) -> String {
         .to_owned()
 }
 
+fn parse_ttml_timestamp_ms(raw: &str) -> Option<u64> {
+    let s = raw.trim();
+    if let Some(ms) = parse_vtt_timestamp_ms(s) {
+        return Some(ms);
+    }
+    if let Some(secs_str) = s.strip_suffix('s') {
+        if let Some(ms_str) = secs_str.strip_suffix('m') {
+            return ms_str.trim().parse::<f64>().ok().map(|v| v.max(0.0) as u64);
+        }
+        return secs_str
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .map(|v| (v.max(0.0) * 1000.0).round() as u64);
+    }
+    // Handle HH:MM:SS:FF (frame-based TTML timestamps, assuming ~30fps fallback)
+    let parts: Vec<&str> = s.split(':').collect();
+    if parts.len() == 4 {
+        let h = parts[0].parse::<u64>().ok()?;
+        let m = parts[1].parse::<u64>().ok()?;
+        let sec = parts[2].parse::<u64>().ok()?;
+        let frames = parts[3].parse::<u64>().ok()?;
+        return Some((h * 3600 + m * 60 + sec) * 1000 + (frames * 1000) / 30);
+    }
+    None
+}
+
+fn collect_ttml_text(node: roxmltree::Node<'_, '_>, out: &mut String) {
+    if node.is_text() {
+        if let Some(t) = node.text() {
+            out.push_str(t);
+        }
+        return;
+    }
+    if node.is_element() && node.tag_name().name().eq_ignore_ascii_case("br") {
+        out.push('\n');
+        return;
+    }
+    for child in node.children() {
+        collect_ttml_text(child, out);
+    }
+}
+
+pub fn parse_ttml_cues(xml: &str) -> Vec<SubtitleCue> {
+    let clean = xml.trim_start_matches('\u{feff}').trim();
+    let Ok(doc) = roxmltree::Document::parse(clean) else {
+        return Vec::new();
+    };
+    let mut cues = Vec::new();
+    for node in doc.descendants() {
+        if !node.is_element() || !node.tag_name().name().eq_ignore_ascii_case("p") {
+            continue;
+        }
+        let Some(begin_raw) = node.attribute("begin") else {
+            continue;
+        };
+        let Some(start_ms) = parse_ttml_timestamp_ms(begin_raw) else {
+            continue;
+        };
+        let end_ms = node
+            .attribute("end")
+            .and_then(parse_ttml_timestamp_ms)
+            .or_else(|| {
+                node.attribute("dur")
+                    .and_then(parse_ttml_timestamp_ms)
+                    .map(|d| start_ms.saturating_add(d))
+            });
+        let Some(end_ms) = end_ms else {
+            continue;
+        };
+        let mut text = String::new();
+        collect_ttml_text(node, &mut text);
+        let cleaned = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !cleaned.is_empty() {
+            cues.push(SubtitleCue {
+                start_ms,
+                end_ms,
+                text: cleaned,
+            });
+        }
+    }
+    cues
+}
+
 pub fn parse_webvtt(vtt: &str) -> Vec<SubtitleCue> {
     let mut cues = Vec::new();
-    let normalized = vtt.replace("\r\n", "\n");
-    for block in normalized.split("\n\n") {
-        let mut lines = block.lines().map(str::trim).filter(|l| !l.is_empty());
-        let Some(first) = lines.next() else { continue };
-        let timing_line = if first.contains("-->") {
-            first
-        } else {
-            let Some(second) = lines.next() else { continue };
-            if !second.contains("-->") {
-                continue;
+    let normalized = vtt
+        .trim_start_matches('\u{feff}')
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let lines: Vec<&str> = normalized.lines().collect();
+    let mut i = 0usize;
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with("WEBVTT")
+            || trimmed.starts_with("X-TIMESTAMP-MAP")
+        {
+            i += 1;
+            continue;
+        }
+        if trimmed.starts_with("NOTE")
+            || trimmed.starts_with("STYLE")
+            || trimmed.starts_with("REGION")
+        {
+            i += 1;
+            while i < lines.len() && !lines[i].trim().is_empty() {
+                i += 1;
             }
-            second
+            continue;
+        }
+
+        let timing_line = if trimmed.contains("-->") {
+            i += 1;
+            trimmed
+        } else if i + 1 < lines.len() && lines[i + 1].contains("-->") {
+            let t = lines[i + 1].trim();
+            i += 2;
+            t
+        } else {
+            i += 1;
+            continue;
         };
+
         let Some((start_raw, end_raw)) = timing_line.split_once("-->") else {
             continue;
         };
         let (Some(start_ms), Some(end_ms)) = (
-            parse_vtt_timestamp_ms(start_raw),
-            parse_vtt_timestamp_ms(end_raw),
+            parse_vtt_timestamp_ms(start_raw.trim()),
+            parse_vtt_timestamp_ms(end_raw.trim()),
         ) else {
             continue;
         };
-        let text = strip_vtt_tags(&lines.collect::<Vec<_>>().join("\n"));
+
+        let mut text_lines = Vec::new();
+        while i < lines.len() {
+            let cur = lines[i].trim();
+            if cur.is_empty() || cur.contains("-->") {
+                break;
+            }
+            text_lines.push(cur);
+            i += 1;
+        }
+
+        let text = strip_vtt_tags(&text_lines.join("\n"));
         if !text.is_empty() {
             cues.push(SubtitleCue {
                 start_ms,
@@ -2224,6 +2390,65 @@ pub fn parse_webvtt(vtt: &str) -> Vec<SubtitleCue> {
                 text,
             });
         }
+    }
+    cues
+}
+
+fn parse_subtitle_payload(bytes: &[u8]) -> Vec<SubtitleCue> {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        let trimmed = text.trim_start_matches('\u{feff}').trim_start();
+        if trimmed.starts_with("<?xml") || trimmed.starts_with("<tt") {
+            let cues = parse_ttml_cues(trimmed);
+            if !cues.is_empty() {
+                return cues;
+            }
+        }
+        let cues = parse_webvtt(text);
+        if !cues.is_empty() {
+            return cues;
+        }
+    }
+
+    // Fallback: inspect ISO BMFF `mdat` boxes for embedded TTML XML (`stpp`)
+    let mut cues = Vec::new();
+    let mut pos = 0usize;
+    while pos + 8 <= bytes.len() {
+        let size32 =
+            u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+                as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        let (hdr_len, box_size) = if size32 == 1 && pos + 16 <= bytes.len() {
+            let s64 = u64::from_be_bytes([
+                bytes[pos + 8],
+                bytes[pos + 9],
+                bytes[pos + 10],
+                bytes[pos + 11],
+                bytes[pos + 12],
+                bytes[pos + 13],
+                bytes[pos + 14],
+                bytes[pos + 15],
+            ]) as usize;
+            (16, s64)
+        } else if size32 == 0 {
+            (8, bytes.len() - pos)
+        } else {
+            (8, size32)
+        };
+        if box_size < hdr_len || pos + box_size > bytes.len() {
+            break;
+        }
+        if kind == b"mdat" {
+            let payload = &bytes[pos + hdr_len..pos + box_size];
+            if let Ok(s) = std::str::from_utf8(payload) {
+                let ttml = parse_ttml_cues(s);
+                if !ttml.is_empty() {
+                    cues.extend(ttml);
+                } else {
+                    cues.extend(parse_webvtt(s));
+                }
+            }
+        }
+        pos += box_size;
     }
     cues
 }
@@ -2433,8 +2658,16 @@ pub async fn fetch_playable_video_with_cdm(
     let source_url = source.url.as_str();
     let bearer_token = source.bearer_token.as_deref();
     let user_token = source.user_token.as_deref();
-    let get_raw = |url: String| async move {
+    let get_raw_range = |url: String, byterange: Option<(usize, usize)>| async move {
         let mut req = client.get(&url);
+        if let Some((len, offset)) = byterange
+            && len > 0
+        {
+            req = req.header(
+                "Range",
+                format!("bytes={offset}-{}", offset.saturating_add(len - 1)),
+            );
+        }
         if should_send_apple_auth(&url) {
             if let Some(dev) = bearer_token.filter(|s| !s.is_empty()) {
                 req = req.header("Authorization", format!("Bearer {dev}"));
@@ -2458,6 +2691,7 @@ pub async fn fetch_playable_video_with_cdm(
             .map(|b| b.to_vec())
             .map_err(|e| PlaybackError::Io(e.to_string()))
     };
+    let get_raw = |url: String| get_raw_range(url, None);
 
     if !source_url.contains(".m3u8") {
         let head = get_raw(source_url.to_owned()).await?;
@@ -2471,6 +2705,7 @@ pub async fn fetch_playable_video_with_cdm(
                 return Ok(ResolvedVideoPlayback {
                     play_url: source_url.to_owned(),
                     subtitles: Vec::new(),
+                    audio_tracks: Vec::new(),
                     server: None,
                 });
             }
@@ -2508,7 +2743,8 @@ pub async fn fetch_playable_video_with_cdm(
             let srv = start_local_hls_server(HlsServeMedia {
                 master_m3u8: String::new(),
                 video_m3u8: String::new(),
-                audio_m3u8: None,
+                audio_playlists: Vec::new(),
+                default_audio_prefix: None,
                 files,
                 lazy: None,
             })
@@ -2518,6 +2754,7 @@ pub async fn fetch_playable_video_with_cdm(
             return Ok(ResolvedVideoPlayback {
                 play_url,
                 subtitles: Vec::new(),
+                audio_tracks: Vec::new(),
                 server: Some(srv),
             });
         }
@@ -2539,63 +2776,154 @@ pub async fn fetch_playable_video_with_cdm(
         PlaybackError::HlsParse("no video variants in music video playlist".into())
     })?;
 
-    let chosen_audio = renditions
+    let mut audio_candidates: Vec<HlsMediaRendition> = Vec::new();
+    let mut seen_audio_uris = std::collections::HashSet::new();
+    for r in renditions
         .iter()
         .filter(|r| r.media_type.eq_ignore_ascii_case("AUDIO"))
-        .find(|r| {
-            (chosen_video.audio_group.is_empty() || r.group_id == chosen_video.audio_group)
-                && r.is_default
-        })
-        .or_else(|| {
-            renditions
-                .iter()
-                .find(|r| r.media_type.eq_ignore_ascii_case("AUDIO"))
-        })
-        .cloned();
+    {
+        if seen_audio_uris.insert(r.uri.clone()) {
+            audio_candidates.push(r.clone());
+        }
+    }
+    audio_candidates.sort_by_key(|r| {
+        let group_match =
+            !chosen_video.audio_group.is_empty() && r.group_id == chosen_video.audio_group;
+        (!group_match, !r.is_default, !r.autoselect)
+    });
+    audio_candidates.truncate(8);
 
-    let sub_renditions: Vec<HlsMediaRendition> = renditions
-        .into_iter()
-        .filter(|r| r.media_type.eq_ignore_ascii_case("SUBTITLES"))
-        .collect();
+    let mut sub_renditions: Vec<HlsMediaRendition> = Vec::new();
+    let mut seen_sub_uris = std::collections::HashSet::new();
+    let mut cc_renditions: Vec<HlsMediaRendition> = Vec::new();
+    let mut seen_cc_ids = std::collections::HashSet::new();
+    for r in renditions.into_iter() {
+        if r.media_type.eq_ignore_ascii_case("SUBTITLES")
+            || (r.media_type.eq_ignore_ascii_case("CLOSED-CAPTIONS") && !r.uri.is_empty())
+        {
+            if seen_sub_uris.insert(r.uri.clone()) {
+                sub_renditions.push(r);
+            }
+        } else if r.media_type.eq_ignore_ascii_case("CLOSED-CAPTIONS")
+            && !r.instream_id.is_empty()
+            && seen_cc_ids.insert(r.instream_id.clone())
+        {
+            cc_renditions.push(r);
+        }
+    }
+    tracing::info!(
+        sub_renditions = sub_renditions.len(),
+        cc_renditions = cc_renditions.len(),
+        audio_candidates = audio_candidates.len(),
+        "parsed HLS video media renditions"
+    );
 
     let video_fut = prepare_lazy_media_track(client, &chosen_video.uri, "video", source, cdm);
     let audio_fut = async {
-        match chosen_audio {
-            Some(ref a) => Ok::<_, PlaybackError>(Some(
-                prepare_lazy_media_track(client, &a.uri, "audio", source, cdm).await?,
-            )),
-            None => Ok(None),
+        let prepared: Vec<(
+            String,
+            HlsMediaRendition,
+            Result<PreparedLazyTrack, PlaybackError>,
+        )> = stream::iter(audio_candidates.into_iter().enumerate())
+            .map(|(idx, rendition)| async move {
+                let prefix = format!("audio_{idx}");
+                let res =
+                    prepare_lazy_media_track(client, &rendition.uri, &prefix, source, cdm).await;
+                (prefix, rendition, res)
+            })
+            .buffered(4)
+            .collect()
+            .await;
+
+        let mut ok_tracks = Vec::new();
+        let mut first_err: Option<PlaybackError> = None;
+        for (prefix, rendition, res) in prepared {
+            match res {
+                Ok(track) => ok_tracks.push((prefix, rendition, track)),
+                Err(err) => {
+                    if first_err.is_none() {
+                        first_err = Some(err);
+                    }
+                }
+            }
         }
+        if ok_tracks.is_empty()
+            && let Some(err) = first_err
+        {
+            return Err(err);
+        }
+        Ok::<_, PlaybackError>(ok_tracks)
     };
     let subs_fut = async {
         let work = async {
             let fetched_tracks: Vec<Option<SubtitleTrack>> =
-                stream::iter(sub_renditions.into_iter().take(6))
+                stream::iter(sub_renditions.into_iter().take(12))
                     .map(|sr| async move {
-                        let sub_pl_bytes = get_raw(sr.uri.clone()).await.ok()?;
-                        let sub_pl_text = String::from_utf8(sub_pl_bytes).ok()?;
-                        let HlsPlaylist::Media { segments, .. } =
-                            parse_m3u8(&sr.uri, &sub_pl_text).ok()?
-                        else {
-                            return None;
-                        };
-                        let seg_urls: Vec<String> = segments.into_iter().map(|s| s.uri).collect();
-                        let fetched: Vec<Result<Vec<u8>, PlaybackError>> = stream::iter(seg_urls)
-                            .map(&get_raw)
-                            .buffered(6)
-                            .collect()
-                            .await;
-                        let mut all_cues = Vec::new();
-                        for chunk in fetched.into_iter().flatten() {
-                            if let Ok(s) = String::from_utf8(chunk) {
-                                all_cues.extend(parse_webvtt(&s));
+                        let sub_pl_bytes = match get_raw(sr.uri.clone()).await {
+                            Ok(b) => b,
+                            Err(e) => {
+                                tracing::warn!(
+                                    lang = %sr.language,
+                                    name = %sr.name,
+                                    err = %e,
+                                    "failed to fetch subtitle playlist"
+                                );
+                                return None;
                             }
-                        }
+                        };
+                        let sub_pl_text = String::from_utf8_lossy(&sub_pl_bytes);
+                        let trimmed_pl = sub_pl_text.trim_start_matches('\u{feff}').trim_start();
+                        let mut all_cues = if trimmed_pl.starts_with("WEBVTT")
+                            || trimmed_pl.starts_with("<?xml")
+                            || trimmed_pl.starts_with("<tt")
+                        {
+                            parse_subtitle_payload(&sub_pl_bytes)
+                        } else if let Ok(HlsPlaylist::Media { segments, .. }) =
+                            parse_m3u8(&sr.uri, &sub_pl_text)
+                        {
+                            let mut next_offset = 0usize;
+                            let seg_reqs: Vec<(String, Option<(usize, usize)>)> = segments
+                                .into_iter()
+                                .map(|s| {
+                                    let resolved_br = s.byterange.map(|(len, opt_off)| {
+                                        let off = opt_off.unwrap_or(next_offset);
+                                        next_offset = off.saturating_add(len);
+                                        (len, off)
+                                    });
+                                    (s.uri, resolved_br)
+                                })
+                                .collect();
+                            let fetched: Vec<Result<Vec<u8>, PlaybackError>> =
+                                stream::iter(seg_reqs)
+                                    .map(|(u, br)| get_raw_range(u, br))
+                                    .buffered(6)
+                                    .collect()
+                                    .await;
+                            let mut cues = Vec::new();
+                            for chunk in fetched.into_iter().flatten() {
+                                cues.extend(parse_subtitle_payload(&chunk));
+                            }
+                            cues
+                        } else {
+                            parse_subtitle_payload(&sub_pl_bytes)
+                        };
                         all_cues.sort_by_key(|c| c.start_ms);
                         all_cues.dedup_by(|a, b| a.start_ms == b.start_ms && a.text == b.text);
                         if all_cues.is_empty() {
+                            tracing::warn!(
+                                lang = %sr.language,
+                                name = %sr.name,
+                                bytes = sub_pl_bytes.len(),
+                                "subtitle rendition yielded 0 cues"
+                            );
                             return None;
                         }
+                        tracing::info!(
+                            lang = %sr.language,
+                            name = %sr.name,
+                            cues = all_cues.len(),
+                            "loaded video subtitle track"
+                        );
                         Some(SubtitleTrack {
                             language: sr.language,
                             name: if sr.name.is_empty() {
@@ -2606,19 +2934,19 @@ pub async fn fetch_playable_video_with_cdm(
                             cues: all_cues,
                         })
                     })
-                    .buffer_unordered(6)
+                    .buffered(6)
                     .collect()
                     .await;
             fetched_tracks.into_iter().flatten().collect::<Vec<_>>()
         };
-        tokio::time::timeout(std::time::Duration::from_millis(1500), work)
+        tokio::time::timeout(std::time::Duration::from_millis(8000), work)
             .await
             .unwrap_or_default()
     };
 
     let (video_res, audio_res, subtitles) = tokio::join!(video_fut, audio_fut, subs_fut);
     let video_track = video_res?;
-    let audio_track = audio_res?;
+    let prepared_audios = audio_res?;
 
     let mut files: HashMap<String, (&'static str, Vec<u8>)> = HashMap::new();
     files.insert(
@@ -2628,29 +2956,90 @@ pub async fn fetch_playable_video_with_cdm(
     let mut lazy_segments = video_track.segments;
 
     let mut master_m3u8 = String::from("#EXTM3U\n#EXT-X-VERSION:6\n");
-    let audio_m3u8 = if let Some(at) = audio_track {
-        files.insert("/audio/init.mp4".into(), ("audio/mp4", at.init_bytes));
+    let mut audio_playlists: Vec<(String, String)> = Vec::new();
+    let mut audio_tracks: Vec<VideoAudioTrack> = Vec::new();
+    let mut default_audio_prefix: Option<String> = None;
+
+    for (idx, (prefix, rendition, at)) in prepared_audios.into_iter().enumerate() {
+        let is_default = idx == 0;
+        if is_default {
+            default_audio_prefix = Some(prefix.clone());
+        }
+        files.insert(format!("/{prefix}/init.mp4"), ("audio/mp4", at.init_bytes));
         lazy_segments.extend(at.segments);
-        master_m3u8.push_str(
-            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"Audio\",DEFAULT=YES,AUTOSELECT=YES,URI=\"/audio.m3u8\"\n",
-        );
-        master_m3u8.push_str(&format!(
-            "#EXT-X-STREAM-INF:BANDWIDTH={},AUDIO=\"aud\"\n/video.m3u8\n",
-            chosen_video.bandwidth.max(1_000_000)
+        let playlist_path = format!("/{prefix}.m3u8");
+        audio_playlists.push((playlist_path.clone(), at.m3u8));
+
+        let name = if rendition.name.is_empty() {
+            format!("Audio {}", idx + 1)
+        } else {
+            rendition.name.clone()
+        };
+        let safe_name = name.replace('"', "'");
+        let mut ext_media =
+            format!("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"{safe_name}\"");
+        if !rendition.language.is_empty() {
+            let safe_lang = rendition.language.replace('"', "'");
+            ext_media.push_str(&format!(",LANGUAGE=\"{safe_lang}\""));
+        }
+        if !rendition.channels.is_empty() {
+            let safe_ch = rendition.channels.replace('"', "'");
+            ext_media.push_str(&format!(",CHANNELS=\"{safe_ch}\""));
+        }
+        ext_media.push_str(&format!(
+            ",DEFAULT={},AUTOSELECT=YES,URI=\"{playlist_path}\"\n",
+            if is_default { "YES" } else { "NO" }
         ));
-        Some(at.m3u8)
-    } else {
-        master_m3u8.push_str(&format!(
-            "#EXT-X-STREAM-INF:BANDWIDTH={}\n/video.m3u8\n",
-            chosen_video.bandwidth.max(1_000_000)
+        master_m3u8.push_str(&ext_media);
+
+        audio_tracks.push(VideoAudioTrack {
+            index: idx,
+            name,
+            language: rendition.language,
+            channels: rendition.channels,
+            is_default,
+        });
+    }
+
+    for cc in &cc_renditions {
+        let safe_name = if cc.name.is_empty() {
+            cc.instream_id.replace('"', "'")
+        } else {
+            cc.name.replace('"', "'")
+        };
+        let mut ext_media =
+            format!("#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID=\"cc\",NAME=\"{safe_name}\"");
+        if !cc.language.is_empty() {
+            let safe_lang = cc.language.replace('"', "'");
+            ext_media.push_str(&format!(",LANGUAGE=\"{safe_lang}\""));
+        }
+        ext_media.push_str(&format!(
+            ",DEFAULT={},AUTOSELECT={},INSTREAM-ID=\"{}\"\n",
+            if cc.is_default { "YES" } else { "NO" },
+            if cc.autoselect { "YES" } else { "NO" },
+            cc.instream_id.replace('"', "'")
         ));
-        None
-    };
+        master_m3u8.push_str(&ext_media);
+    }
+
+    let mut stream_inf = format!(
+        "#EXT-X-STREAM-INF:BANDWIDTH={}",
+        chosen_video.bandwidth.max(1_000_000)
+    );
+    if !audio_tracks.is_empty() {
+        stream_inf.push_str(",AUDIO=\"aud\"");
+    }
+    if !cc_renditions.is_empty() {
+        stream_inf.push_str(",CLOSED-CAPTIONS=\"cc\"");
+    }
+    master_m3u8.push_str(&stream_inf);
+    master_m3u8.push_str("\n/video.m3u8\n");
 
     let srv = start_local_hls_server(HlsServeMedia {
         master_m3u8,
         video_m3u8: video_track.m3u8,
-        audio_m3u8,
+        audio_playlists,
+        default_audio_prefix,
         files,
         lazy: Some(LazyHlsFetcher {
             client: client.clone(),
@@ -2666,6 +3055,7 @@ pub async fn fetch_playable_video_with_cdm(
     Ok(ResolvedVideoPlayback {
         play_url,
         subtitles,
+        audio_tracks,
         server: Some(srv),
     })
 }
@@ -3027,5 +3417,73 @@ mod timed_metadata_tests {
             fairplay_key_uris(&matched, Some("skd://fallback")),
             vec!["skd://from-key".to_string()]
         );
+    }
+
+    #[test]
+    fn parse_vtt_timestamp_handles_short_and_long_fractions() {
+        assert_eq!(super::parse_vtt_timestamp_ms("00:01.5"), Some(1500));
+        assert_eq!(super::parse_vtt_timestamp_ms("00:01.05"), Some(1050));
+        assert_eq!(super::parse_vtt_timestamp_ms("00:01.250"), Some(1250));
+        assert_eq!(super::parse_vtt_timestamp_ms("00:01,75"), Some(1750));
+        assert_eq!(
+            super::parse_vtt_timestamp_ms("01:02:03.4567"),
+            Some(3_723_456)
+        );
+        assert_eq!(super::parse_vtt_timestamp_ms("00:02"), Some(2000));
+    }
+
+    #[test]
+    fn parse_master_media_tracks_preserves_channels_and_multiple_audio() {
+        let manifest = r#"#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud-stereo",NAME="English",LANGUAGE="en",CHANNELS="2",DEFAULT=YES,AUTOSELECT=YES,URI="audio_en.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud-atmos",NAME="English (Dolby Atmos)",LANGUAGE="en",CHANNELS="16/JOC",DEFAULT=NO,AUTOSELECT=YES,URI="audio_atmos.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=NO,AUTOSELECT=YES,URI="subs_en.vtt"
+#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,CODECS="avc1.640028",AUDIO="aud-stereo",SUBTITLES="subs"
+video_1080p.m3u8
+"#;
+        let (renditions, videos) =
+            super::parse_master_media_tracks("https://cdn.example.com/master.m3u8", manifest);
+        assert_eq!(videos.len(), 1);
+        assert_eq!(renditions.len(), 3);
+        assert_eq!(renditions[0].channels, "2");
+        assert!(renditions[0].is_default);
+        assert!(renditions[0].autoselect);
+        assert_eq!(renditions[1].channels, "16/JOC");
+        assert!(!renditions[1].is_default);
+        assert_eq!(renditions[2].media_type, "SUBTITLES");
+    }
+
+    #[test]
+    fn parse_webvtt_handles_bom_timestamp_map_and_single_newlines() {
+        let vtt = "\u{feff}WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n00:00:01.500 --> 00:00:03.250 align:center\nHello <i>world</i>\n \n2\n00:00:04.0 --> 00:00:06.5\nSecond line\n";
+        let cues = super::parse_webvtt(vtt);
+        assert_eq!(cues.len(), 2);
+        assert_eq!(cues[0].start_ms, 1500);
+        assert_eq!(cues[0].end_ms, 3250);
+        assert_eq!(cues[0].text, "Hello world");
+        assert_eq!(cues[1].start_ms, 4000);
+        assert_eq!(cues[1].end_ms, 6500);
+        assert_eq!(cues[1].text, "Second line");
+    }
+
+    #[test]
+    fn parse_ttml_cues_extracts_xml_and_fmp4_mdat() {
+        let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml"><body><div>
+<p begin="00:00:02.000" end="00:00:05.500">Line one<br/>Line two</p>
+</div></body></tt>"#;
+        let cues = super::parse_ttml_cues(xml);
+        assert_eq!(cues.len(), 1);
+        assert_eq!(cues[0].start_ms, 2000);
+        assert_eq!(cues[0].end_ms, 5500);
+        assert_eq!(cues[0].text, "Line one\nLine two");
+
+        let mut mdat = Vec::new();
+        let box_size = (8 + xml.len()) as u32;
+        mdat.extend_from_slice(&box_size.to_be_bytes());
+        mdat.extend_from_slice(b"mdat");
+        mdat.extend_from_slice(xml.as_bytes());
+        let wrapped = super::parse_subtitle_payload(&mdat);
+        assert_eq!(wrapped, cues);
     }
 }

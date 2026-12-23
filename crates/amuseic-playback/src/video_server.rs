@@ -26,6 +26,15 @@ pub struct SubtitleTrack {
     pub cues: Vec<SubtitleCue>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct VideoAudioTrack {
+    pub index: usize,
+    pub name: String,
+    pub language: String,
+    pub channels: String,
+    pub is_default: bool,
+}
+
 pub struct LazyTrackCrypto {
     pub defaults: TrackEncryptionDefaults,
     pub keys: HashMap<[u8; 16], [u8; 16]>,
@@ -50,7 +59,8 @@ pub struct LazyHlsFetcher {
 pub struct HlsServeMedia {
     pub master_m3u8: String,
     pub video_m3u8: String,
-    pub audio_m3u8: Option<String>,
+    pub audio_playlists: Vec<(String, String)>,
+    pub default_audio_prefix: Option<String>,
     pub files: HashMap<String, (&'static str, Vec<u8>)>,
     pub lazy: Option<LazyHlsFetcher>,
 }
@@ -259,12 +269,16 @@ pub async fn start_local_hls_server(media: HlsServeMedia) -> std::io::Result<Loc
             Arc::new(media.video_m3u8.into_bytes()),
         ),
     );
-    if let Some(am) = media.audio_m3u8 {
+    for (path, playlist) in media.audio_playlists {
         routes.insert(
-            "/audio.m3u8".into(),
-            ("application/vnd.apple.mpegurl", Arc::new(am.into_bytes())),
+            path,
+            (
+                "application/vnd.apple.mpegurl",
+                Arc::new(playlist.into_bytes()),
+            ),
         );
     }
+    let default_audio_prefix = media.default_audio_prefix;
     let routes = Arc::new(routes);
     let stop_notify = Arc::new(Notify::new());
     let lazy_state = media.lazy.map(|fetcher| {
@@ -286,25 +300,33 @@ pub async fn start_local_hls_server(media: HlsServeMedia) -> std::io::Result<Loc
             video_count += 1;
         }
         let mut audio_count = 0usize;
-        while st
-            .fetcher
-            .segments
-            .contains_key(&format!("/audio/seg_{audio_count}.m4s"))
-        {
-            audio_count += 1;
+        if let Some(ref audio_prefix) = default_audio_prefix {
+            while st
+                .fetcher
+                .segments
+                .contains_key(&format!("/{audio_prefix}/seg_{audio_count}.m4s"))
+            {
+                audio_count += 1;
+            }
         }
         let max_idx = video_count.max(audio_count);
         if max_idx > 0 {
             let st_bg = Arc::clone(st);
             let stop_bg = stop_flag.clone();
             let cursor_bg = Arc::clone(&prefetch_cursor);
+            let audio_prefix_bg = default_audio_prefix.clone();
             tokio::spawn(async move {
-                // Prioritize seg_0 (audio + video) exclusively first so first-frame startup
+                // Prioritize seg_0 (default audio + video) exclusively first so first-frame startup
                 // gets 100% of download bandwidth instead of competing with later segments.
-                let a0 = "/audio/seg_0.m4s";
+                let a0_path = audio_prefix_bg
+                    .as_deref()
+                    .map(|p| format!("/{p}/seg_0.m4s"));
                 let v0 = "/video/seg_0.m4s";
                 let a0_fut = async {
-                    if st_bg.fetcher.segments.contains_key(a0) && !stop_bg.load(Ordering::SeqCst) {
+                    if let Some(ref a0) = a0_path
+                        && st_bg.fetcher.segments.contains_key(a0)
+                        && !stop_bg.load(Ordering::SeqCst)
+                    {
                         let _ = fetch_and_cache_segment(&st_bg, a0).await;
                     }
                 };
@@ -318,6 +340,11 @@ pub async fn start_local_hls_server(media: HlsServeMedia) -> std::io::Result<Loc
                 let sem = Arc::new(Semaphore::new(4));
                 const PREFETCH_WINDOW: usize = 6;
                 let mut i = 1usize;
+                let mut prefixes: Vec<String> = Vec::with_capacity(2);
+                if let Some(ref p) = audio_prefix_bg {
+                    prefixes.push(p.clone());
+                }
+                prefixes.push("video".into());
                 while !stop_bg.load(Ordering::SeqCst) {
                     let target = cursor_bg.load(Ordering::Relaxed);
                     if target > i && target < max_idx {
@@ -330,7 +357,7 @@ pub async fn start_local_hls_server(media: HlsServeMedia) -> std::io::Result<Loc
                     }
                     let idx = i;
                     i += 1;
-                    for prefix in ["audio", "video"] {
+                    for prefix in &prefixes {
                         if stop_bg.load(Ordering::SeqCst) {
                             break;
                         }

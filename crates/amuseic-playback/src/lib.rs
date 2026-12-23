@@ -40,5 +40,5 @@ pub use traits::{
     OfflineSegmentSource, PlaybackBackend, PlaybackError, PlaybackEvent, RawAudioPackage,
     RawHlsSegment, SerializableHlsEncryption, TimedMetadata,
 };
-pub use video_server::{LocalHlsServerHandle, SubtitleCue, SubtitleTrack};
+pub use video_server::{LocalHlsServerHandle, SubtitleCue, SubtitleTrack, VideoAudioTrack};
 pub use widevine_cdm::{WidevineCdmManager, WvdDeviceInfo};

@@ -90,6 +90,7 @@ pub struct PlayerBridgeRust {
     pub(super) is_video: bool,
     pub(super) video_url: QString,
     pub(super) video_subtitles_json: QString,
+    pub(super) video_audio_tracks_json: QString,
     pub(super) discord_rpc_status: QString,
     pub(super) lastfm_status: QString,
     pub(super) listenbrainz_status: QString,
@@ -181,6 +182,7 @@ impl Default for PlayerBridgeRust {
             is_video: false,
             video_url: QString::default(),
             video_subtitles_json: QString::from("[]"),
+            video_audio_tracks_json: QString::from("[]"),
             discord_rpc_status: QString::from("Disabled"),
             lastfm_status: QString::from("Disabled"),
             listenbrainz_status: QString::from("Disabled"),
@@ -522,6 +524,8 @@ fn push_snapshot_to_qt(
         qobj.as_mut().set_video_url(QString::from(&snap.video_url));
         qobj.as_mut()
             .set_video_subtitles_json(QString::from(&snap.video_subtitles_json));
+        qobj.as_mut()
+            .set_video_audio_tracks_json(QString::from(&snap.video_audio_tracks_json));
         if snap.is_video && snap.video_seek_seq != qobj.rust().last_video_seek_seq {
             qobj.as_mut().rust_mut().last_video_seek_seq = snap.video_seek_seq;
             qobj.as_mut().video_seek_requested(snap.video_seek_ms as i64);
@@ -751,13 +755,17 @@ async fn resolve_tracks_from_payload_json(
                     if let Some(page) = shared_library_store().local_album_detail(&id) {
                         return Ok((page.tracks, Some(id), context_title.or(Some(page.title))));
                     }
-                    return Err(format!("Library album '{id}' not found in local DAAP cache"));
+                    return Err(format!(
+                        "Library album '{id}' not found in local DAAP cache"
+                    ));
                 }
                 "library-artists" => {
                     if let Some(page) = shared_library_store().local_artist_detail(&id) {
                         return Ok((page.tracks, Some(id), context_title.or(Some(page.title))));
                     }
-                    return Err(format!("Library artist '{id}' not found in local DAAP cache"));
+                    return Err(format!(
+                        "Library artist '{id}' not found in local DAAP cache"
+                    ));
                 }
                 "library-playlists" => {
                     let page = super::library_sync::load_daap_playlist_detail(
@@ -779,14 +787,15 @@ async fn resolve_tracks_from_payload_json(
                 }
                 "library-music-videos" => {
                     if let Some(mv_page) = shared_library_store().music_videos_page()
-                        && let Some(found) = mv_page
-                            .tracks
-                            .iter()
-                            .find(|t| t.id == id || (!t.catalog_id.is_empty() && t.catalog_id == id))
+                        && let Some(found) = mv_page.tracks.iter().find(|t| {
+                            t.id == id || (!t.catalog_id.is_empty() && t.catalog_id == id)
+                        })
                     {
                         return Ok((vec![found.clone()], Some(id), context_title));
                     }
-                    return Err(format!("Library music video '{id}' not found in local DAAP cache"));
+                    return Err(format!(
+                        "Library music video '{id}' not found in local DAAP cache"
+                    ));
                 }
                 _ => {}
             }
@@ -1260,7 +1269,8 @@ impl qobject::PlayerBridge {
                         tracks.retain(|t| !is_music_video_track(t));
                         if had_any && tracks.is_empty() {
                             ctrl.abort_switch(switch_seq).await;
-                            let msg = "Music videos are restricted in Content Restrictions.".to_owned();
+                            let msg =
+                                "Music videos are restricted in Content Restrictions.".to_owned();
                             let _ = qt_thread.queue(move |mut q| {
                                 q.as_mut().set_playback_error(QString::from(&msg));
                             });

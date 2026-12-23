@@ -644,6 +644,160 @@ private:
     qreal m_swipeOffset = 0.0;
 };
 
+#ifdef __APPLE__
+static void amuseic_set_traffic_lights_visible(QWindow *win, NSWindow *nsWin, bool visible, bool animated) {
+    if (!nsWin) {
+        return;
+    }
+    static constexpr NSWindowButton kButtons[3] = {
+        NSWindowCloseButton,
+        NSWindowMiniaturizeButton,
+        NSWindowZoomButton,
+    };
+    const CGFloat targetAlpha = visible ? 1.0 : 0.0;
+    if (visible) {
+        for (NSWindowButton kind : kButtons) {
+            NSButton *btn = [nsWin standardWindowButton:kind];
+            if (btn) {
+                btn.hidden = NO;
+            }
+        }
+    }
+    if (!animated) {
+        for (NSWindowButton kind : kButtons) {
+            NSButton *btn = [nsWin standardWindowButton:kind];
+            if (btn) {
+                btn.alphaValue = targetAlpha;
+                btn.hidden = !visible;
+            }
+        }
+        return;
+    }
+    QPointer<QWindow> safeWin(win);
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+        ctx.duration = 0.20;
+        ctx.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        for (NSWindowButton kind : kButtons) {
+            NSButton *btn = [nsWin standardWindowButton:kind];
+            if (btn) {
+                [[btn animator] setAlphaValue:targetAlpha];
+            }
+        }
+    } completionHandler:^{
+        if (!visible && safeWin) {
+            const bool stillHidden = !safeWin->property("hudVisible").toBool();
+            const BOOL isFs = (nsWin.styleMask & NSWindowStyleMaskFullScreen) != 0
+                || safeWin->visibility() == QWindow::FullScreen;
+            if (stillHidden && !isFs) {
+                for (NSWindowButton kind : kButtons) {
+                    NSButton *btn = [nsWin standardWindowButton:kind];
+                    if (btn) {
+                        btn.hidden = YES;
+                    }
+                }
+            }
+        }
+    }];
+}
+
+static void amuseic_snap_video_window_aspect_ratio(QWindow *win, NSWindow *nsWin, double aspect_ratio) {
+    if (!win || !nsWin || aspect_ratio <= 0.1 || !std::isfinite(aspect_ratio)) {
+        return;
+    }
+    const BOOL isFullScreen = (nsWin.styleMask & NSWindowStyleMaskFullScreen) != 0
+        || win->visibility() == QWindow::FullScreen;
+    if (isFullScreen || win->visibility() == QWindow::Maximized || [nsWin isZoomed]) {
+        return;
+    }
+    const double clamped = std::max(0.25, std::min(4.0, aspect_ratio));
+    const NSRect curFrame = nsWin.frame;
+    const NSRect curContent = [nsWin contentRectForFrameRect:curFrame];
+    if (curContent.size.width < 100.0 || curContent.size.height < 80.0) {
+        return;
+    }
+    const double curRatio = curContent.size.width / curContent.size.height;
+    if (std::abs(curRatio - clamped) <= 0.015) {
+        return;
+    }
+
+    NSScreen *screen = nsWin.screen ?: [NSScreen mainScreen];
+    const NSRect vis = screen ? screen.visibleFrame : NSMakeRect(0.0, 0.0, 1440.0, 900.0);
+    const bool isFrameless = (win->flags() & Qt::FramelessWindowHint) != 0;
+    const double maxW = std::max(300.0, isFrameless ? std::min(640.0, vis.size.width * 0.5) : (vis.size.width - 24.0));
+    const double maxH = std::max(160.0, isFrameless ? std::min(480.0, vis.size.height * 0.5) : (vis.size.height - 24.0));
+    const double minW = std::max(isFrameless ? 300.0 : 480.0, static_cast<double>(win->minimumWidth()));
+
+    double newW = curContent.size.width;
+    double newH = curContent.size.height;
+    if (curRatio > clamped) {
+        newH = std::min(curContent.size.height, maxH);
+        newW = std::round(newH * clamped);
+        if (newW > maxW) {
+            newW = maxW;
+            newH = std::round(newW / clamped);
+        }
+    } else {
+        newW = std::min(curContent.size.width, maxW);
+        newH = std::round(newW / clamped);
+        if (newH > maxH) {
+            newH = maxH;
+            newW = std::round(newH * clamped);
+        }
+    }
+    if (newW < minW) {
+        newW = minW;
+        newH = std::round(newW / clamped);
+    }
+
+    const CGFloat cx = NSMidX(curContent);
+    const CGFloat cy = NSMidY(curContent);
+    NSRect newContent = NSMakeRect(
+        std::round(cx - newW * 0.5),
+        std::round(cy - newH * 0.5),
+        newW,
+        newH
+    );
+    NSRect newFrame = [nsWin frameRectForContentRect:newContent];
+    if (newFrame.origin.x < vis.origin.x + 8.0) {
+        newFrame.origin.x = vis.origin.x + 8.0;
+    } else if (NSMaxX(newFrame) > NSMaxX(vis) - 8.0) {
+        newFrame.origin.x = std::max(vis.origin.x + 8.0, NSMaxX(vis) - newFrame.size.width - 8.0);
+    }
+    if (newFrame.origin.y < vis.origin.y + 8.0) {
+        newFrame.origin.y = vis.origin.y + 8.0;
+    } else if (NSMaxY(newFrame) > NSMaxY(vis) - 8.0) {
+        newFrame.origin.y = std::max(vis.origin.y + 8.0, NSMaxY(vis) - newFrame.size.height - 8.0);
+    }
+    [nsWin setFrame:newFrame display:YES animate:NO];
+}
+
+static void amuseic_apply_video_window_state(QWindow *win, NSWindow *nsWin, double aspect_ratio, bool chrome_visible, bool animated) {
+    if (!win || !nsWin) {
+        return;
+    }
+    const BOOL isFullScreen = (nsWin.styleMask & NSWindowStyleMaskFullScreen) != 0
+        || win->visibility() == QWindow::FullScreen;
+    const bool isFrameless = (win->flags() & Qt::FramelessWindowHint) != 0;
+
+    if (isFullScreen || aspect_ratio <= 0.05 || !std::isfinite(aspect_ratio)) {
+        [nsWin setResizeIncrements:NSMakeSize(1.0, 1.0)];
+    } else {
+        const double clamped = std::max(0.25, std::min(4.0, aspect_ratio));
+        [nsWin setContentAspectRatio:NSMakeSize(clamped * 1000.0, 1000.0)];
+        amuseic_snap_video_window_aspect_ratio(win, nsWin, clamped);
+    }
+
+    if (isFrameless) {
+        return;
+    }
+    if (isFullScreen) {
+        amuseic_set_traffic_lights_visible(win, nsWin, true, false);
+    } else {
+        amuseic_set_traffic_lights_visible(win, nsWin, chrome_visible, animated);
+    }
+}
+#endif
+
 void amuseic_configure_macos_windows() {
     amuseic_apply_app_metadata();
 
@@ -711,6 +865,7 @@ void amuseic_configure_macos_windows() {
             }
             continue;
         }
+        const bool isVideoPlayer = (win->objectName() == QStringLiteral("amuseicVideoPlayerWindow"));
         if (isFloatingFrameless) {
             nsWin.opaque = NO;
             nsWin.backgroundColor = [NSColor clearColor];
@@ -726,6 +881,10 @@ void amuseic_configure_macos_windows() {
                 view.layer.backgroundColor = [[NSColor clearColor] CGColor];
                 view.layer.cornerRadius = 16.0;
                 view.layer.masksToBounds = YES;
+            }
+            if (isVideoPlayer) {
+                const double ratio = win->property("videoAspectRatio").toDouble();
+                amuseic_apply_video_window_state(win, nsWin, ratio, true, false);
             }
             continue;
         }
@@ -769,6 +928,10 @@ void amuseic_configure_macos_windows() {
                                 NSWindow *w = note.object;
                                 if (w) {
                                     w.toolbar = nil;
+                                    if (safeWin && safeWin->objectName() == QStringLiteral("amuseicVideoPlayerWindow")) {
+                                        [w setResizeIncrements:NSMakeSize(1.0, 1.0)];
+                                        amuseic_set_traffic_lights_visible(safeWin.data(), w, true, false);
+                                    }
                                 }
                                 if (safeWin) {
                                     safeWin->setProperty("nativeMacFullScreen", true);
@@ -798,6 +961,18 @@ void amuseic_configure_macos_windows() {
                                 }
                                 if (safeWin) {
                                     safeWin->setProperty("nativeMacFullScreen", false);
+                                    if (w && safeWin->objectName() == QStringLiteral("amuseicVideoPlayerWindow")) {
+                                        const double ratio = safeWin->property("videoAspectRatio").toDouble();
+                                        const bool hudVis = safeWin->property("hudVisible").toBool();
+                                        amuseic_apply_video_window_state(safeWin.data(), w, ratio, hudVis, false);
+                                        dispatch_async(dispatch_get_main_queue(), ^{
+                                            if (safeWin && w) {
+                                                const double r2 = safeWin->property("videoAspectRatio").toDouble();
+                                                const bool h2 = safeWin->property("hudVisible").toBool();
+                                                amuseic_apply_video_window_state(safeWin.data(), w, r2, h2, false);
+                                            }
+                                        });
+                                    }
                                 }
                             }];
 #if !__has_feature(objc_arc)
@@ -830,8 +1005,41 @@ void amuseic_configure_macos_windows() {
                 });
             }
         }
+        if (isVideoPlayer) {
+            const double ratio = win->property("videoAspectRatio").toDouble();
+            const bool hudVis = win->property("hudVisible").toBool();
+            amuseic_apply_video_window_state(win, nsWin, ratio, hudVis, false);
+        }
     }
     }
+#endif
+}
+
+void amuseic_configure_video_window(double aspect_ratio, bool chrome_visible) {
+#ifdef __APPLE__
+    if (QGuiApplication::platformName() != QLatin1String("cocoa")) {
+        return;
+    }
+    @autoreleasepool {
+        for (QWindow *win : QGuiApplication::topLevelWindows()) {
+            if (!win || win->objectName() != QStringLiteral("amuseicVideoPlayerWindow")) {
+                continue;
+            }
+            WId wid = win->winId();
+            if (!wid) {
+                continue;
+            }
+            NSView *view = reinterpret_cast<NSView *>(wid);
+            NSWindow *nsWin = [view window];
+            if (!nsWin) {
+                continue;
+            }
+            amuseic_apply_video_window_state(win, nsWin, aspect_ratio, chrome_visible, true);
+        }
+    }
+#else
+    (void)aspect_ratio;
+    (void)chrome_visible;
 #endif
 }
 

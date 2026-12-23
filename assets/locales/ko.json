@@ -679,13 +679,53 @@
     "description": "",
     "value": "내 플레이리스트"
   },
+  "Amuseic.Library.FindIn": {
+    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
+    "value": "@@section@@에서 찾기"
+  },
   "Amuseic.Library.Genres": {
     "description": "Sidebar navigation item and page title for the Genres library section.",
     "value": "Genres"
   },
+  "Amuseic.Library.NoMatchingItems": {
+    "description": "Empty state label shown when a library search or filter yields no matches.",
+    "value": "일치하는 항목 없음"
+  },
+  "Amuseic.Library.RecentlyAdded.Earlier": {
+    "description": "Time group heading in Recently Added for items without a recent timestamp.",
+    "value": "이전"
+  },
+  "Amuseic.Library.RecentlyAdded.Last3Months": {
+    "description": "Time group heading in Recently Added for items added in the last 3 months.",
+    "value": "최근 3개월"
+  },
+  "Amuseic.Library.RecentlyAdded.Last6Months": {
+    "description": "Time group heading in Recently Added for items added in the last 6 months.",
+    "value": "최근 6개월"
+  },
+  "Amuseic.Library.RecentlyAdded.LastMonth": {
+    "description": "Time group heading in Recently Added for items added last month.",
+    "value": "지난달"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisWeek": {
+    "description": "Time group heading in Recently Added for items added this week.",
+    "value": "이번 주"
+  },
+  "Amuseic.Library.RecentlyAdded.ThisYear": {
+    "description": "Time group heading in Recently Added for items added earlier this year.",
+    "value": "올해"
+  },
+  "Amuseic.Library.RecentlyAdded.Yesterday": {
+    "description": "Time group heading in Recently Added for items added yesterday.",
+    "value": "어제"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "보관함에서 제거됨"
+  },
+  "Amuseic.Library.SortBy": {
+    "description": "Section header in the library sort and filter dropdown menu.",
+    "value": "정렬 기준"
   },
   "Amuseic.Library.TvAndMovies": {
     "description": "Sidebar navigation item and page title for the TV & Movies library section.",
@@ -2731,6 +2771,22 @@
     "description": "Tab label in the Up Next drawer for viewing recently played tracks.",
     "value": "기록"
   },
+  "Amuseic.Video.Audio": {
+    "description": "Header label for the audio track switcher menu in the video player.",
+    "value": "오디오"
+  },
+  "Amuseic.Video.DefaultAudio": {
+    "description": "Fallback label for the default audio track in the video player.",
+    "value": "기본값"
+  },
+  "Amuseic.Video.NoSubtitles": {
+    "description": "Empty state shown in the video player subtitles menu when no subtitle tracks are available.",
+    "value": "자막 없음"
+  },
+  "Amuseic.Video.Stereo": {
+    "description": "Channel badge label for stereo (2-channel) video audio tracks.",
+    "value": "스테레오"
+  },
   "Amuseic.Video.TrackNumber": {
     "description": "Track number label shown in the video player playlist; keep @@index@@ untranslated.",
     "value": "트랙 @@index@@"
@@ -2882,45 +2938,5 @@
   "Reset": {
     "description": "Button label to reset Equalizer bands or a section back to default values.",
     "value": "초기화"
-  },
-  "Amuseic.Library.FindIn": {
-    "description": "Placeholder text for the in-page library search box (@@section@@ is the current library section title).",
-    "value": "@@section@@에서 찾기"
-  },
-  "Amuseic.Library.SortBy": {
-    "description": "Section header in the library sort and filter dropdown menu.",
-    "value": "정렬 기준"
-  },
-  "Amuseic.Library.NoMatchingItems": {
-    "description": "Empty state label shown when a library search or filter yields no matches.",
-    "value": "일치하는 항목 없음"
-  },
-  "Amuseic.Library.RecentlyAdded.Yesterday": {
-    "description": "Time group heading in Recently Added for items added yesterday.",
-    "value": "어제"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisWeek": {
-    "description": "Time group heading in Recently Added for items added this week.",
-    "value": "이번 주"
-  },
-  "Amuseic.Library.RecentlyAdded.LastMonth": {
-    "description": "Time group heading in Recently Added for items added last month.",
-    "value": "지난달"
-  },
-  "Amuseic.Library.RecentlyAdded.Last3Months": {
-    "description": "Time group heading in Recently Added for items added in the last 3 months.",
-    "value": "최근 3개월"
-  },
-  "Amuseic.Library.RecentlyAdded.Last6Months": {
-    "description": "Time group heading in Recently Added for items added in the last 6 months.",
-    "value": "최근 6개월"
-  },
-  "Amuseic.Library.RecentlyAdded.ThisYear": {
-    "description": "Time group heading in Recently Added for items added earlier this year.",
-    "value": "올해"
-  },
-  "Amuseic.Library.RecentlyAdded.Earlier": {
-    "description": "Time group heading in Recently Added for items without a recent timestamp.",
-    "value": "이전"
   }
 }

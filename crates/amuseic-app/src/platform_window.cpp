@@ -851,6 +851,11 @@ void amuseic_configure_macos_windows() {
     amuseic_install_platform_swipe_filter();
 }
 
+void amuseic_configure_video_window(double aspect_ratio, bool chrome_visible) {
+    (void)aspect_ratio;
+    (void)chrome_visible;
+}
+
 void amuseic_set_keep_awake(bool enabled) {
 #ifdef _WIN32
     const EXECUTION_STATE state = enabled
