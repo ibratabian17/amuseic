@@ -292,9 +292,12 @@ fn normalize_locale_code(locale: &str) -> &'static str {
         "uk"
     } else if lower == "vi" || lower.starts_with("vi-") {
         "vi"
-    } else if lower == "zh-hant-hk" || lower == "zh-hk" {
+    } else if matches!(
+        lower.as_str(),
+        "zh-hant-hk" | "zh-hk" | "zh-hant-mo" | "zh-mo"
+    ) {
         "zh-Hant-HK"
-    } else if lower == "zh-hant-tw" || lower == "zh-tw" || lower == "zh-hant" {
+    } else if lower == "zh-tw" || lower.starts_with("zh-hant") {
         "zh-Hant-TW"
     } else if lower.starts_with("zh") {
         "zh-Hans-CN"
@@ -338,5 +341,82 @@ mod tests {
             cat.plural("ASE.Web.Music.Social.Friends.Listening", 3, &[]),
             "3 Friends Listening"
         );
+    }
+
+    fn resolved(locale: &str) -> String {
+        I18nCatalog::for_locale(locale).unwrap().locale().to_owned()
+    }
+
+    #[test]
+    fn every_available_locale_resolves_to_itself() {
+        let locales = I18nCatalog::available_locales();
+        assert!(locales.iter().any(|(code, _)| *code == "en-GB"));
+        for (code, _) in locales {
+            assert_eq!(resolved(code), *code);
+        }
+    }
+
+    #[test]
+    fn regional_and_legacy_codes_resolve_to_a_bundled_locale() {
+        for (requested, expected) in [
+            ("en-CA", "en-GB"),
+            ("ar-SA", "ar"),
+            ("ca-ES", "ca"),
+            ("cs-CZ", "cs"),
+            ("da-DK", "da"),
+            ("de-AT", "de"),
+            ("el-GR", "el"),
+            ("es-MX", "es"),
+            ("fi-FI", "fi"),
+            ("fr-FR", "fr"),
+            ("he-IL", "he"),
+            ("iw", "he"),
+            ("iw-IL", "he"),
+            ("hi-IN", "hi"),
+            ("hr-HR", "hr"),
+            ("hu-HU", "hu"),
+            ("id-ID", "id"),
+            ("in", "id"),
+            ("in-ID", "id"),
+            ("it-CH", "it"),
+            ("ja-JP", "ja"),
+            ("jp", "ja"),
+            ("ko-KR", "ko"),
+            ("ms-MY", "ms"),
+            ("nb-NO", "nb"),
+            ("no", "nb"),
+            ("nl-BE", "nl"),
+            ("pl_PL", "pl"),
+            ("pt", "pt-PT"),
+            ("pt-AO", "pt-PT"),
+            ("ro-RO", "ro"),
+            ("ru-RU", "ru"),
+            ("sk-SK", "sk"),
+            ("sl-SI", "sl"),
+            ("sv-SE", "sv"),
+            ("th-TH", "th"),
+            ("tr-TR", "tr"),
+            ("uk-UA", "uk"),
+            ("vi-VN", "vi"),
+            ("zh", "zh-Hans-CN"),
+            ("zh-SG", "zh-Hans-CN"),
+            ("xx", "en-GB"),
+        ] {
+            assert_eq!(resolved(requested), expected, "{requested}");
+        }
+    }
+
+    #[test]
+    fn traditional_chinese_never_resolves_to_simplified() {
+        for (requested, expected) in [
+            ("zh-HK", "zh-Hant-HK"),
+            ("zh-MO", "zh-Hant-HK"),
+            ("zh-Hant-MO", "zh-Hant-HK"),
+            ("zh-TW", "zh-Hant-TW"),
+            ("zh-Hant", "zh-Hant-TW"),
+            ("zh-Hant-US", "zh-Hant-TW"),
+        ] {
+            assert_eq!(resolved(requested), expected, "{requested}");
+        }
     }
 }
