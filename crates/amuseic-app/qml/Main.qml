@@ -2806,7 +2806,7 @@ ApplicationWindow {
                 root.handleContextAction("copy_link", root.detailPage.headerPayload(), null)
             }
             onMoreRequested: (gx, gy) => {
-                if (root.detailPage) contextMenu.openAt(root.detailPage.headerPayload(), gx, gy)
+                if (root.detailPage) contextMenu.build().openAt(root.detailPage.headerPayload(), gx, gy)
             }
         }
 
