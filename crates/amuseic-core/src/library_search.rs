@@ -158,3 +158,35 @@ fn is_typo_of(query: &str, word: &str) -> bool {
             && word_len <= len + max_edits
             && strsim::osa_distance(query, word) <= max_edits)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_albums_match_by_title_or_artist_up_to_the_limit() {
+        let album = |title: &str, artist: &str| LockupItem {
+            title: title.into(),
+            subtitle: artist.into(),
+            ..Default::default()
+        };
+        let items = LockupList::from(
+            [
+                album("Discovery", "Daft Punk"),
+                album("Blue", "Joni Mitchell"),
+                album("Homework", "Daft Punk"),
+            ]
+            .as_slice(),
+        );
+        let titles = |term: &str, limit: usize| -> Vec<String> {
+            LibraryQuery::new(term)
+                .rank_lockups(&items, limit)
+                .into_iter()
+                .map(|item| item.title)
+                .collect()
+        };
+        assert_eq!(titles("blue", 10), ["Blue"]);
+        assert_eq!(titles("daft punk", 10), ["Discovery", "Homework"]);
+        assert_eq!(titles("daft punk", 1).len(), 1);
+    }
+}

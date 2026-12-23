@@ -419,4 +419,20 @@ mod tests {
             assert_eq!(resolved(requested), expected, "{requested}");
         }
     }
+
+    #[test]
+    fn two_items_use_the_dual_form_when_a_locale_has_one() {
+        let cat = I18nCatalog::from_json(
+            r#"{
+                "Song.one": {"value": "@@count@@ skladba"},
+                "Song.two": {"value": "@@count@@ skladbi"},
+                "Song.other": {"value": "@@count@@ skladb"},
+                "Album.other": {"value": "@@count@@ albumov"}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(cat.plural("Song", 2, &[]), "2 skladbi");
+        assert_eq!(cat.plural("Song", 5, &[]), "5 skladb");
+        assert_eq!(cat.plural("Album", 2, &[]), "2 albumov");
+    }
 }
