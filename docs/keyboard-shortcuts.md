@@ -41,6 +41,7 @@ The native macOS menu adds these bindings:
 | Toggle shuffle | `⇧⌘S` |
 | Cycle repeat | `⇧⌘R` |
 | Open Settings | `⌘,` |
+| Close Settings if open, otherwise the window | `⌘W` |
 | Navigate back / forward | `⌘[` / `⌘]` |
 
 Some menu actions have no keyboard equivalent. The app's menus show the
