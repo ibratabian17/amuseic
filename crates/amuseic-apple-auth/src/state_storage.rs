@@ -28,7 +28,7 @@ fn use_os_keyring() -> bool {
             .ok()
             .and_then(|p| p.to_str().map(|s| s.contains(".app/Contents/MacOS/")))
             .unwrap_or(false);
-        if !is_bundled {
+        if cfg!(debug_assertions) && !is_bundled {
             return false;
         }
     }
@@ -339,7 +339,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn unbundled_build_never_uses_the_signed_apps_keychain_session() {
+    fn unbundled_debug_build_never_uses_the_signed_apps_keychain_session() {
         let dir = temp_state_dir("keychain_mode");
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("apple_store.json");
