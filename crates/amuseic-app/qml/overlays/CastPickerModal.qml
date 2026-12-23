@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../singletons"
 import "../components"
+import "settings"
 
 // @slot CastPickerModal playerBridge=root.playerBridge
 Item {
@@ -22,6 +23,7 @@ Item {
     property Item backdropSource: null
     property bool localCastActive: false
     signal toggleLocalCastRequested()
+    signal copyTextRequested(string text)
 
     readonly property bool isConnected: playerBridge ? playerBridge.cast_connected : false
     readonly property bool isConnecting: playerBridge ? playerBridge.cast_connecting : false
@@ -29,6 +31,11 @@ Item {
     readonly property string connectedId: playerBridge ? (playerBridge.cast_device_id || "") : ""
     readonly property string connectedName: playerBridge ? (playerBridge.cast_device_name || "") : ""
     readonly property string castError: playerBridge ? (playerBridge.cast_error || "") : ""
+    readonly property string handoffAddress: playerBridge ? (playerBridge.ios_handoff_address || "") : ""
+    readonly property bool handoffAdding: playerBridge ? playerBridge.ios_handoff_adding : false
+    // Only macOS can sign a shortcut with the address already inside.
+    readonly property bool canAddShortcut: Qt.platform.os === "osx"
+    readonly property string handoffError: playerBridge ? (playerBridge.ios_handoff_error || "") : ""
     readonly property real currentVolume: playerBridge ? Math.max(0.0, Math.min(1.0, playerBridge.volume)) : 0.8
     readonly property bool isMuted: playerBridge ? playerBridge.is_muted : false
 
@@ -543,6 +550,134 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             onClicked: if (root.playerBridge) root.playerBridge.disconnect_cast()
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    Layout.preferredHeight: 1
+                    color: Theme.isDark ? "#1affffff" : "#14000000"
+                }
+
+                SettingsSwitchRow {
+                    Layout.leftMargin: 0
+                    Layout.rightMargin: 0
+                    Layout.topMargin: 2
+                    Layout.bottomMargin: 2
+                    title: Strings.t("Amuseic.Handoff.Title")
+                    subtitle: Strings.t("Amuseic.Handoff.Subtitle")
+                    checked: root.handoffAddress.length > 0
+                    onToggled: (value) => {
+                        if (root.playerBridge) root.playerBridge.set_ios_handoff_enabled(value)
+                    }
+                }
+
+                Text {
+                    visible: root.handoffError.length > 0
+                    Layout.fillWidth: true
+                    text: Strings.t("Amuseic.Handoff.Failed", { error: root.handoffError })
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 11
+                    color: Theme.isDark ? "#ff6961" : "#d70015"
+                }
+
+                ColumnLayout {
+                    visible: root.handoffAddress.length > 0
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.canAddShortcut ? Strings.t("Amuseic.Handoff.AddShortcutHint") : Strings.t("Amuseic.Handoff.AddressHint")
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 11
+                        color: Theme.systemSecondary
+                    }
+
+                    Rectangle {
+                        visible: root.canAddShortcut
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 36
+                        radius: Theme.radiusMd
+                        opacity: root.handoffAdding ? 0.5 : 1.0
+                        color: addMouse.containsMouse
+                            ? (Theme.isDark ? "#24ffffff" : "#18000000")
+                            : (Theme.isDark ? "#18ffffff" : "#0e000000")
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: addText.text
+
+                        Text {
+                            id: addText
+                            anchors.centerIn: parent
+                            text: Strings.t("Amuseic.Handoff.AddShortcut")
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            color: Theme.systemPrimary
+                        }
+
+                        MouseArea {
+                            id: addMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: !root.handoffAdding
+                            onClicked: if (root.playerBridge) root.playerBridge.add_ios_handoff_shortcut()
+                        }
+                    }
+
+                    Rectangle {
+                        visible: !root.canAddShortcut
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: addressText.implicitHeight + 18
+                        radius: Theme.radiusMd
+                        color: copyMouse.containsMouse
+                            ? (Theme.isDark ? "#18ffffff" : "#0f000000")
+                            : (Theme.isDark ? "#0cffffff" : "#07000000")
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: Strings.t("ASE.Web.Music.Shared.ContextualSharing.CopyLink.Label")
+
+                        Text {
+                            id: addressText
+                            anchors.left: parent.left
+                            anchors.right: copyIcon.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 10
+                            text: root.handoffAddress
+                            wrapMode: Text.WrapAnywhere
+                            font.pixelSize: 12
+                            color: Theme.systemPrimary
+                        }
+
+                        SvgIcon {
+                            id: copyIcon
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 15
+                            height: 15
+                            iconWidth: 15
+                            iconHeight: 15
+                            source: copiedTimer.running ? "qrc:/icons/status/checkmark.svg" : "qrc:/icons/actions/copy-link.svg"
+                            iconColor: copiedTimer.running ? Theme.accentColor : Theme.systemSecondary
+                        }
+
+                        Timer {
+                            id: copiedTimer
+                            interval: 1500
+                        }
+
+                        MouseArea {
+                            id: copyMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                root.copyTextRequested(root.handoffAddress)
+                                copiedTimer.restart()
+                            }
                         }
                     }
                 }

@@ -599,6 +599,30 @@
     "description": "Copyright notice displayed at the bottom of catalog pages.",
     "value": "Copyright © 2026 Apple Inc. Todos os direitos reservados."
   },
+  "Amuseic.Handoff.AddShortcut": {
+    "description": "Button in the cast picker on macOS that adds the Continue on iPhone shortcut to the Shortcuts app.",
+    "value": "Adicionar atalho"
+  },
+  "Amuseic.Handoff.AddShortcutHint": {
+    "description": "Text above the Add Shortcut button in the cast picker on macOS.",
+    "value": "É adicionado neste Mac e o iCloud sincroniza-o com o iPhone."
+  },
+  "Amuseic.Handoff.AddressHint": {
+    "description": "Text above the computer address in the cast picker, shown while Continue on iPhone is on.",
+    "value": "O atalho pede este endereço quando o adiciona. Clique para copiar."
+  },
+  "Amuseic.Handoff.Failed": {
+    "description": "Error shown when Continue on iPhone cannot be turned on.",
+    "value": "Não foi possível ativar: @@error@@"
+  },
+  "Amuseic.Handoff.Subtitle": {
+    "description": "Explains the Continue on iPhone switch in the cast picker.",
+    "value": "Execute o atalho do AMuseic no iPhone para passar a fila para lá. Ambos os dispositivos têm de estar na mesma rede Wi-Fi."
+  },
+  "Amuseic.Handoff.Title": {
+    "description": "Switch label in the cast picker for moving playback to an iPhone.",
+    "value": "Continuar no iPhone"
+  },
   "Amuseic.Home.FallbackHeadline": {
     "description": "Hero headline shown on the Home page when the user is signed out.",
     "value": "Descubra música adaptada ao seu gosto."

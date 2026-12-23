@@ -599,6 +599,30 @@
     "description": "Copyright notice displayed at the bottom of catalog pages.",
     "value": "Copyright © 2026 Apple Inc. Tüm hakları saklıdır."
   },
+  "Amuseic.Handoff.AddShortcut": {
+    "description": "Button in the cast picker on macOS that adds the Continue on iPhone shortcut to the Shortcuts app.",
+    "value": "Kestirmeyi Ekle"
+  },
+  "Amuseic.Handoff.AddShortcutHint": {
+    "description": "Text above the Add Shortcut button in the cast picker on macOS.",
+    "value": "Kestirme bu Mac’e eklenir, iCloud da iPhone’unuzla eşzamanlar."
+  },
+  "Amuseic.Handoff.AddressHint": {
+    "description": "Text above the computer address in the cast picker, shown while Continue on iPhone is on.",
+    "value": "Kestirme, eklerken bu adresi sorar. Kopyalamak için tıklayın."
+  },
+  "Amuseic.Handoff.Failed": {
+    "description": "Error shown when Continue on iPhone cannot be turned on.",
+    "value": "Açılamadı: @@error@@"
+  },
+  "Amuseic.Handoff.Subtitle": {
+    "description": "Explains the Continue on iPhone switch in the cast picker.",
+    "value": "Sırayı iPhone’a taşımak için iPhone’unuzda AMuseic kestirmesini çalıştırın. İki aygıt da aynı Wi-Fi ağında olmalıdır."
+  },
+  "Amuseic.Handoff.Title": {
+    "description": "Switch label in the cast picker for moving playback to an iPhone.",
+    "value": "iPhone’da Devam Et"
+  },
   "Amuseic.Home.FallbackHeadline": {
     "description": "Hero headline shown on the Home page when the user is signed out.",
     "value": "Zevkinize özel müzikleri keşfedin."

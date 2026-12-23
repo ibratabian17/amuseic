@@ -121,6 +121,9 @@ pub struct PlayerBridgeRust {
     pub(super) cast_tv_visuals_active: bool,
     pub(super) cast_ffmpeg_available: bool,
     pub(super) cast_local_screen_enabled: bool,
+    pub(super) ios_handoff_address: QString,
+    pub(super) ios_handoff_error: QString,
+    pub(super) ios_handoff_adding: bool,
     pub(super) last_video_seek_seq: u64,
 }
 
@@ -209,6 +212,9 @@ impl Default for PlayerBridgeRust {
             cast_tv_visuals_active: false,
             cast_ffmpeg_available: amuseic_playback::cast::is_ffmpeg_available(),
             cast_local_screen_enabled: is_local_cast_flag_enabled(),
+            ios_handoff_address: QString::default(),
+            ios_handoff_error: QString::default(),
+            ios_handoff_adding: false,
             last_video_seek_seq: 0,
         }
     }
@@ -911,6 +917,8 @@ impl qobject::PlayerBridge {
         {
             return;
         }
+        self.as_mut()
+            .show_ios_handoff(super::ios_handoff::restore());
         let ctrl = Arc::clone(shared_controller());
         let saved_settings = settings_file_path()
             .as_deref()
@@ -2712,6 +2720,42 @@ impl qobject::PlayerBridge {
         if let Ok(cfg) = serde_json::from_str::<amuseic_playback::MuseicEqConfig>(&raw) {
             shared_controller().set_eq_config(cfg);
         }
+    }
+
+    pub fn set_ios_handoff_enabled(self: Pin<&mut Self>, enabled: bool) {
+        self.show_ios_handoff(super::ios_handoff::set_enabled(enabled));
+    }
+
+    pub fn add_ios_handoff_shortcut(mut self: Pin<&mut Self>) {
+        self.as_mut().set_ios_handoff_adding(true);
+        self.as_mut().set_ios_handoff_error(QString::default());
+        let address = self.ios_handoff_address().to_string();
+        let qt_thread = self.qt_thread();
+        shared_runtime().spawn_blocking(move || {
+            let error = super::ios_handoff::add_to_shortcuts(&address)
+                .err()
+                .unwrap_or_default();
+            if !error.is_empty() {
+                log_error("ios-handoff", &error);
+            }
+            let _ = qt_thread.queue(move |mut qobj| {
+                qobj.as_mut().set_ios_handoff_adding(false);
+                qobj.as_mut().set_ios_handoff_error(QString::from(&error));
+            });
+        });
+    }
+
+    fn show_ios_handoff(mut self: Pin<&mut Self>, result: Result<String, String>) {
+        let (address, error) = match result {
+            Ok(address) => (address, String::new()),
+            Err(error) => {
+                log_error("ios-handoff", &error);
+                (String::new(), error)
+            }
+        };
+        self.as_mut()
+            .set_ios_handoff_address(QString::from(&address));
+        self.as_mut().set_ios_handoff_error(QString::from(&error));
     }
 
     pub fn scan_cast_devices(mut self: Pin<&mut Self>) {

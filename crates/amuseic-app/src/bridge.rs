@@ -779,6 +779,9 @@ pub mod qobject {
         #[qproperty(bool, cast_tv_visuals_active)]
         #[qproperty(bool, cast_ffmpeg_available)]
         #[qproperty(bool, cast_local_screen_enabled)]
+        #[qproperty(QString, ios_handoff_address)]
+        #[qproperty(QString, ios_handoff_error)]
+        #[qproperty(bool, ios_handoff_adding)]
         type PlayerBridge = super::PlayerBridgeRust;
 
         #[qinvokable]
@@ -1029,6 +1032,12 @@ pub mod qobject {
         fn remove_tracks_offline_json(self: Pin<&mut PlayerBridge>, track_ids_json: &QString);
 
         #[qinvokable]
+        fn set_ios_handoff_enabled(self: Pin<&mut PlayerBridge>, enabled: bool);
+
+        #[qinvokable]
+        fn add_ios_handoff_shortcut(self: Pin<&mut PlayerBridge>);
+
+        #[qinvokable]
         fn scan_cast_devices(self: Pin<&mut PlayerBridge>);
 
         #[qinvokable]
@@ -1157,6 +1166,7 @@ pub mod qobject {
 mod app;
 mod auth;
 pub(crate) mod debug_server;
+mod ios_handoff;
 pub(crate) mod library_sync;
 mod lyrics;
 mod page;
