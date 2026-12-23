@@ -1296,12 +1296,19 @@ pub async fn send_playlist_track_reaction(
     } else {
         format!("/v1/catalog/{sf}/playlists/{playlist_id}/tracks/{track_id}/reactions")
     };
-    let res = match client.post_json(&primary_path, &q, Some(payload.clone())).await {
+    let res = match client
+        .post_json(&primary_path, &q, Some(payload.clone()))
+        .await
+    {
         Ok(v) => Ok(v),
-        Err(ApiError::BadStatus { status: 404 | 400, .. }) if playlist_id.starts_with("p.") => {
+        Err(ApiError::BadStatus {
+            status: 404 | 400, ..
+        }) if playlist_id.starts_with("p.") => {
             client
                 .post_json(
-                    &format!("/v1/catalog/{sf}/playlists/{playlist_id}/tracks/{track_id}/reactions"),
+                    &format!(
+                        "/v1/catalog/{sf}/playlists/{playlist_id}/tracks/{track_id}/reactions"
+                    ),
                     &q,
                     Some(payload),
                 )

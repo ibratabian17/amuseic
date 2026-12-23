@@ -132,7 +132,6 @@ impl Default for LibrarySyncProgress {
     }
 }
 
-
 pub struct LibraryStore {
     root_dir: Option<PathBuf>,
     db: RwLock<Option<LibraryDb>>,
@@ -243,7 +242,8 @@ impl LibraryStore {
             return;
         }
         let _ = self.with_db(|db| {
-            let _ = db.save_container_membership(i64::from(container_daap_id), tracks, collaborators);
+            let _ =
+                db.save_container_membership(i64::from(container_daap_id), tracks, collaborators);
         });
     }
 
@@ -377,8 +377,7 @@ impl LibraryStore {
         if probe.artists_total.is_some() && probe.artists_total != meta.artists_total {
             mark(LibraryCollection::Artists);
         }
-        if probe.music_videos_total.is_some()
-            && probe.music_videos_total != meta.music_videos_total
+        if probe.music_videos_total.is_some() && probe.music_videos_total != meta.music_videos_total
         {
             mark(LibraryCollection::MusicVideos);
         }
@@ -1019,8 +1018,7 @@ impl LibraryStore {
                     item.is_favorite_songs = true;
                     item.can_edit = false;
                 }
-                let is_curated_id =
-                    item.id.starts_with("pl.") && !item.id.starts_with("pl.u-");
+                let is_curated_id = item.id.starts_with("pl.") && !item.id.starts_with("pl.u-");
                 if item.is_folder || item.is_favorite_songs || is_curated_id {
                     item.can_edit = false;
                 }
@@ -1637,8 +1635,7 @@ impl LibraryStore {
         if let Some(mut albums) = self.read_albums() {
             let mut changed = false;
             for a in albums.iter_mut() {
-                if (a.id == trimmed_id
-                    || (!a.catalog_id.is_empty() && a.catalog_id == trimmed_id))
+                if (a.id == trimmed_id || (!a.catalog_id.is_empty() && a.catalog_id == trimmed_id))
                     && a.bg_color != trimmed_bg
                 {
                     a.bg_color = trimmed_bg.to_owned();
@@ -1693,7 +1690,12 @@ impl LibraryStore {
         self.set_playlist_bg_color_inner(trimmed_id, "", true);
     }
 
-    fn set_playlist_bg_color_inner(&self, target_id: &str, bg_color: &str, invalidate_detail: bool) {
+    fn set_playlist_bg_color_inner(
+        &self,
+        target_id: &str,
+        bg_color: &str,
+        invalidate_detail: bool,
+    ) {
         fn update_tree(items: &mut [LockupItem], target_id: &str, bg_color: &str) -> bool {
             let mut changed = false;
             for item in items.iter_mut() {
@@ -1704,7 +1706,8 @@ impl LibraryStore {
                     item.bg_color = bg_color.to_owned();
                     changed = true;
                 }
-                if !item.children.is_empty() && update_tree(&mut item.children, target_id, bg_color) {
+                if !item.children.is_empty() && update_tree(&mut item.children, target_id, bg_color)
+                {
                     changed = true;
                 }
             }
@@ -1780,7 +1783,9 @@ impl LibraryStore {
             HashMap::with_capacity(meta.daap_item_id_map.len());
         for (&daap_id, track_id) in &meta.daap_item_id_map {
             if daap_id > 0 && !track_id.is_empty() {
-                daap_id_by_track_id.entry(track_id.as_str()).or_insert(daap_id);
+                daap_id_by_track_id
+                    .entry(track_id.as_str())
+                    .or_insert(daap_id);
             }
         }
         let mut out = Vec::with_capacity(missing_ids.len());
@@ -1809,17 +1814,20 @@ impl LibraryStore {
                 let daap_id = daap_id_by_track_id
                     .get(t.id())
                     .copied()
-                    .or_else(|| t.id().strip_prefix("daap.").and_then(|s| s.parse::<u32>().ok()))
+                    .or_else(|| {
+                        t.id()
+                            .strip_prefix("daap.")
+                            .and_then(|s| s.parse::<u32>().ok())
+                    })
                     .unwrap_or(0);
-                let cloud_album_id = if !t.album_id().is_empty()
-                    && !t.album_id().starts_with("daap-alb.")
-                {
-                    t.album_id().to_owned()
-                } else if !alb_id.starts_with("daap-alb.") {
-                    alb_id.clone()
-                } else {
-                    String::new()
-                };
+                let cloud_album_id =
+                    if !t.album_id().is_empty() && !t.album_id().starts_with("daap-alb.") {
+                        t.album_id().to_owned()
+                    } else if !alb_id.starts_with("daap-alb.") {
+                        alb_id.clone()
+                    } else {
+                        String::new()
+                    };
                 if daap_id > 0 || !cloud_album_id.is_empty() {
                     missing_ids.remove(alb_id.as_str());
                     out.push((alb_id, daap_id, cloud_album_id));
@@ -1846,7 +1854,9 @@ impl LibraryStore {
                 HashMap::with_capacity(id_map.len());
             for (&daap_id, track_id) in &id_map {
                 if daap_id > 0 && !track_id.is_empty() {
-                    daap_id_by_track_id.entry(track_id.clone()).or_insert(daap_id);
+                    daap_id_by_track_id
+                        .entry(track_id.clone())
+                        .or_insert(daap_id);
                 }
             }
 
@@ -1861,7 +1871,11 @@ impl LibraryStore {
                 let daap_id = daap_id_by_track_id
                     .get(t.id())
                     .copied()
-                    .or_else(|| t.id().strip_prefix("daap.").and_then(|s| s.parse::<u32>().ok()))
+                    .or_else(|| {
+                        t.id()
+                            .strip_prefix("daap.")
+                            .and_then(|s| s.parse::<u32>().ok())
+                    })
                     .unwrap_or(0);
                 if daap_id > 0
                     && let Some(hit) = updates.get(&daap_id.to_string())
@@ -2136,7 +2150,9 @@ impl LibraryStore {
                         .entry(key.clone())
                         .or_insert_with(|| (art.clone(), bg.clone()));
                     if !colors.is_empty() {
-                        album_colors_map.entry(key).or_insert_with(|| colors.clone());
+                        album_colors_map
+                            .entry(key)
+                            .or_insert_with(|| colors.clone());
                     }
                     if !t.album_id().is_empty() {
                         album_art_map
@@ -2165,7 +2181,11 @@ impl LibraryStore {
                     let art = direct
                         .map(|(a, _)| a.as_str())
                         .filter(|s| !s.is_empty())
-                        .or_else(|| fallback_art.map(|(a, _)| a.as_str()).filter(|s| !s.is_empty()))
+                        .or_else(|| {
+                            fallback_art
+                                .map(|(a, _)| a.as_str())
+                                .filter(|s| !s.is_empty())
+                        })
                         .unwrap_or("");
                     let has_colors = direct.is_some_and(|(_, c)| !c.is_empty())
                         || fallback_colors.is_some_and(|c| !c.is_empty());
@@ -2230,7 +2250,6 @@ impl LibraryStore {
                         }
                     }
                     if changed {
-
                         albums_to_write = Some(albums);
                     }
                 }
@@ -2380,7 +2399,9 @@ impl LibraryStore {
                         .entry(key.clone())
                         .or_insert_with(|| (art.clone(), bg.clone()));
                     if !colors.is_empty() {
-                        album_colors_map.entry(key).or_insert_with(|| colors.clone());
+                        album_colors_map
+                            .entry(key)
+                            .or_insert_with(|| colors.clone());
                     }
                     if !t.album_id().is_empty() {
                         album_art_map
@@ -2986,15 +3007,11 @@ impl LibraryStore {
         let editorial_notes = cached_pl.map(|p| p.description.clone()).unwrap_or_default();
         let is_favorited = cached_pl.map(|p| p.is_favorited).unwrap_or(false);
         let has_collaboration = cached_pl.map(|p| p.has_collaboration).unwrap_or(false);
-        let is_collaborative_host = cached_pl
-            .map(|p| p.is_collaborative_host)
-            .unwrap_or(false);
+        let is_collaborative_host = cached_pl.map(|p| p.is_collaborative_host).unwrap_or(false);
         let collaboration_invite_url = cached_pl
             .map(|p| p.collaboration_invite_url.clone())
             .unwrap_or_default();
-        let collaboration_invite_type = cached_pl
-            .map(|p| p.collaboration_invite_type)
-            .unwrap_or(0);
+        let collaboration_invite_type = cached_pl.map(|p| p.collaboration_invite_type).unwrap_or(0);
         let collaboration_invite_expiration = cached_pl
             .map(|p| p.collaboration_invite_expiration)
             .unwrap_or(0);
@@ -3172,9 +3189,7 @@ impl LibraryStore {
     }
 
     pub fn playlists_items(&self) -> Option<Vec<LockupItem>> {
-        self.read_playlists()
-            .as_deref()
-            .map(filter_named_playlists)
+        self.read_playlists().as_deref().map(filter_named_playlists)
     }
 
     pub fn recently_added_page(&self) -> Option<PageData> {
@@ -3565,11 +3580,8 @@ impl LibraryStore {
         &self,
         new_fingerprints: &[(String, String)],
     ) -> Vec<String> {
-        let old_map: HashMap<String, String> = self
-            .read_meta()
-            .playlist_fingerprints
-            .into_iter()
-            .collect();
+        let old_map: HashMap<String, String> =
+            self.read_meta().playlist_fingerprints.into_iter().collect();
         let new_map: HashMap<&str, &str> = new_fingerprints
             .iter()
             .map(|(id, ts)| (id.as_str(), ts.as_str()))
@@ -3856,7 +3868,8 @@ impl LibraryStore {
         }
         if let Some((_, mvs)) = self.read_music_videos() {
             for t in &mvs {
-                if wanted_ids.contains(t.id.as_str()) || wanted_ids.contains(t.catalog_id.as_str()) {
+                if wanted_ids.contains(t.id.as_str()) || wanted_ids.contains(t.catalog_id.as_str())
+                {
                     record(&t.id, &t.catalog_id, &t.artwork_url, &t.artwork_colors);
                 }
             }
@@ -5011,7 +5024,12 @@ mod tests {
         fav.is_favorite_songs = true;
 
         let (merged, cmap) = store.apply_daap_containers_sync(
-            vec![(10, 0, folder), (11, 10, child), (99, 0, unnamed), (12, 0, fav)],
+            vec![
+                (10, 0, folder),
+                (11, 10, child),
+                (99, 0, unnamed),
+                (12, 0, fav),
+            ],
             &[],
             true,
         );
@@ -5030,7 +5048,8 @@ mod tests {
         // Delta update with empty title preserves existing title and stays nested.
         let mut delta_child = sample_lockup("p.child", "library-playlists");
         delta_child.title.clear();
-        let (after_delta, _) = store.apply_daap_containers_sync(vec![(11, 10, delta_child)], &[], false);
+        let (after_delta, _) =
+            store.apply_daap_containers_sync(vec![(11, 10, delta_child)], &[], false);
         assert_eq!(after_delta.len(), 2);
         assert_eq!(after_delta[0].children[0].title, "Inside Folder");
 
@@ -5120,7 +5139,8 @@ mod tests {
         child.is_collaborative_host = false;
         child.can_edit = true;
 
-        let (_, cmap) = store.apply_daap_containers_sync(vec![(10, 0, folder), (11, 10, child)], &[], true);
+        let (_, cmap) =
+            store.apply_daap_containers_sync(vec![(10, 0, folder), (11, 10, child)], &[], true);
         store.record_daap_commit(1, None, Some(cmap), "id-ID", 1, true);
 
         store.update_playlist_collaboration_meta("p.aduh", true, true, "pl.u-ADUH999");
@@ -5186,7 +5206,11 @@ mod tests {
         assert_eq!(items[0].children[0].bg_color, "#4884e0");
 
         store.clear_playlist_bg_color("p.nested1");
-        assert!(store.get_detail(LibraryDetailKind::Playlist, "p.nested1", "en-US").is_none());
+        assert!(
+            store
+                .get_detail(LibraryDetailKind::Playlist, "p.nested1", "en-US")
+                .is_none()
+        );
         let items_after = store.playlists_items().expect("playlists");
         assert!(items_after[0].children[0].bg_color.is_empty());
     }
@@ -5202,7 +5226,8 @@ mod tests {
         let mut same_art = sample_lockup("p.artchange", "library-playlists");
         same_art.artwork_url = "/custom/v1.jpg".into();
         same_art.bg_color.clear();
-        let (merged_same, _) = store.apply_daap_containers_sync(vec![(42, 0, same_art)], &[], false);
+        let (merged_same, _) =
+            store.apply_daap_containers_sync(vec![(42, 0, same_art)], &[], false);
         assert_eq!(merged_same[0].bg_color, "#4884e0");
 
         let mut new_art = sample_lockup("p.artchange", "library-playlists");
@@ -5301,7 +5326,10 @@ mod tests {
             assert_eq!(song.artwork_url(), "https://example.test/daap/nasyid.jpg");
         }
         let albums = reloaded.albums_page().unwrap().shelves.remove(0).items;
-        assert_eq!(albums[0].artwork_url, "https://example.test/daap/nasyid.jpg");
+        assert_eq!(
+            albums[0].artwork_url,
+            "https://example.test/daap/nasyid.jpg"
+        );
         assert_eq!(albums[0].bg_color, "#112233");
         let artists = reloaded.artists_page().unwrap().shelves.remove(0).items;
         assert_eq!(
@@ -5352,11 +5380,8 @@ mod tests {
             id: "daap.4201".into(),
             ..Default::default()
         };
-        let detail = store.local_playlist_detail_with_extra(
-            "p.ROMANTIS",
-            vec![raw_track],
-            &HashMap::new(),
-        );
+        let detail =
+            store.local_playlist_detail_with_extra("p.ROMANTIS", vec![raw_track], &HashMap::new());
         assert_eq!(detail.tracks.len(), 1);
         assert_eq!(detail.tracks[0].id, "i.ROMANTIS1");
         assert_eq!(detail.tracks[0].title, "Lagu Romantis");
@@ -5415,14 +5440,20 @@ mod tests {
 
         let updates = HashMap::from([(
             "7001".to_owned(),
-            ("https://example.test/sayang.jpg".to_owned(), "#aa1122".to_owned()),
+            (
+                "https://example.test/sayang.jpg".to_owned(),
+                "#aa1122".to_owned(),
+            ),
         )]);
         assert!(store.apply_daap_hydrated_artworks(&updates));
 
         let detail = store
             .get_detail(LibraryDetailKind::Playlist, "p.NAHJONG", "id")
             .expect("cached playlist");
-        assert_eq!(detail.tracks[0].artwork_url, "https://example.test/sayang.jpg");
+        assert_eq!(
+            detail.tracks[0].artwork_url,
+            "https://example.test/sayang.jpg"
+        );
         assert_eq!(detail.tracks[0].artwork_colors, vec!["#aa1122"]);
 
         let _ = std::fs::remove_dir_all(&base);

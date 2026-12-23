@@ -43,7 +43,9 @@ pub enum CollaborativeEditCommand {
         item_uuid: String,
         position_uuid: String,
     },
-    Remove { item_uuid: String },
+    Remove {
+        item_uuid: String,
+    },
     Move {
         item_uuid: String,
         position: CollaborativePosition,
@@ -654,11 +656,7 @@ fn find_container_id(data: &[u8], playlist_global_id: &str, playlist_name: &str)
     walk(data, target_gid, target_name, &mut name_fallback).or(name_fallback)
 }
 
-fn find_playlist_global_id(
-    data: &[u8],
-    playlist_ref: &str,
-    playlist_name: &str,
-) -> Option<String> {
+fn find_playlist_global_id(data: &[u8], playlist_ref: &str, playlist_name: &str) -> Option<String> {
     let mut name_fallback: Option<String> = None;
     let target_ref = playlist_ref.trim();
     let target_name = playlist_name.trim();
@@ -677,10 +675,30 @@ fn find_playlist_global_id(
                 let mut minm: Option<&str> = None;
                 for (t, v) in dmap::iter_atoms(payload) {
                     match &t {
-                        b"aePG" => aepg = std::str::from_utf8(v).ok().map(str::trim).filter(|s| !s.is_empty()),
-                        b"ajPG" => ajpg = std::str::from_utf8(v).ok().map(str::trim).filter(|s| !s.is_empty()),
-                        b"ulid" => ulid = std::str::from_utf8(v).ok().map(str::trim).filter(|s| !s.is_empty()),
-                        b"minm" => minm = std::str::from_utf8(v).ok().map(str::trim).filter(|s| !s.is_empty()),
+                        b"aePG" => {
+                            aepg = std::str::from_utf8(v)
+                                .ok()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                        }
+                        b"ajPG" => {
+                            ajpg = std::str::from_utf8(v)
+                                .ok()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                        }
+                        b"ulid" => {
+                            ulid = std::str::from_utf8(v)
+                                .ok()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                        }
+                        b"minm" => {
+                            minm = std::str::from_utf8(v)
+                                .ok()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                        }
                         _ => {}
                     }
                 }
@@ -1378,9 +1396,7 @@ pub(crate) fn react_to_collaborative_track(
                 .filter(|t| !t.item_uuid.is_empty())
         })
         .ok_or_else(|| {
-            AppleStoreError::Store(
-                "Could not locate collaborative track UUID for reaction".into(),
-            )
+            AppleStoreError::Store("Could not locate collaborative track UUID for reaction".into())
         })?;
     let now = unix_timestamp_u32();
     let body = build_playlist_item_reaction_dmap(
@@ -1403,11 +1419,8 @@ pub(crate) fn refresh_collaboration_invite_link(
 ) -> Result<CollaborationResponse, AppleStoreError> {
     let (daap, db_id, revision) = open_session_with_db(client, session)?;
     let resolved_gid = resolve_playlist_global_id(&daap, db_id, revision, playlist_global_id, "")?;
-    let body = build_refresh_invite_link_dmap(
-        unix_timestamp_u32(),
-        daap.session_id(),
-        &resolved_gid,
-    );
+    let body =
+        build_refresh_invite_link_dmap(unix_timestamp_u32(), daap.session_id(), &resolved_gid);
     post_collaboration(&daap, db_id, &body, "DAAP refresh invite link")
 }
 
