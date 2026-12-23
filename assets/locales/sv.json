@@ -615,6 +615,26 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "Det gick inte att slå på: @@error@@"
   },
+  "Amuseic.Handoff.IntroLater": {
+    "description": "Last line of the Continue on iPhone introduction. @@menu@@ is the Cast to Device menu item.",
+    "value": "Du hittar detta senare i spelarens •••-meny under ”@@menu@@”."
+  },
+  "Amuseic.Handoff.IntroStepAdd": {
+    "description": "Step 2 of the Continue on iPhone introduction.",
+    "value": "Lägg till genvägen på din iPhone."
+  },
+  "Amuseic.Handoff.IntroStepRun": {
+    "description": "Step 3 of the Continue on iPhone introduction. \"It\" is the shortcut.",
+    "value": "Kör den på din iPhone medan musik spelas här. AMuseic pausas och din iPhone fortsätter från samma ställe."
+  },
+  "Amuseic.Handoff.IntroStepTurnOn": {
+    "description": "Step 1 of the Continue on iPhone introduction.",
+    "value": "Slå på reglaget nedan."
+  },
+  "Amuseic.Handoff.IntroTitle": {
+    "description": "Title of the window that introduces Continue on iPhone once.",
+    "value": "Fortsätt lyssna på din iPhone"
+  },
   "Amuseic.Handoff.ShortcutLinkHint": {
     "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
     "value": "Öppna den här länken på din iPhone för att lägga till genvägen. Klicka för att kopiera."

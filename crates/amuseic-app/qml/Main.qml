@@ -872,6 +872,7 @@ ApplicationWindow {
             Theme.downloadedIds = root.parsedOfflineStats.downloaded_ids || []
             Theme.downloadingIds = root.parsedOfflineStats.downloading_ids || []
         }
+        onIos_handoff_addressChanged: if (ios_handoff_address.length > 0) Theme.handoffIntroSeen = true
         onOffline_stats_jsonChanged: {
             const st = root.parsedOfflineStats
             Theme.downloadedIds = st.downloaded_ids || []
@@ -1354,6 +1355,7 @@ ApplicationWindow {
             else if (settingsModal.isOpen) settingsModal.close()
             else if (authModal.isOpen && !authBridge.auth_busy) authModal.close()
             else if (castPickerModal.isOpen) castPickerModal.close()
+            else if (handoffIntroModal.isOpen) handoffIntroModal.close()
             else if (localeModal.isOpen) localeModal.close()
             else if (fullscreenPlayer.isOpen) fullscreenPlayer.close()
             else if (playerBridge.lyrics_open) playerBridge.lyrics_open = false
@@ -3230,7 +3232,7 @@ ApplicationWindow {
             id: fullscreenPlayer
             sourceComponent: FullscreenPlayer {
                 hasLeftTrafficLights: root.showMacTrafficLights
-                backdropCaptureActive: root.fullscreenCoversMain && (contextMenu.shown || castPickerModal.shown || settingsModal.shown || authModal.shown || localeModal.shown || socialEditorModal.shown || findFriendsModal.shown || artistBioModal.shown || maxPinsModal.shown || explicitContentModal.shown || newPlaylistModal.shown || editPlaylistModal.shown || collaborationModal.shown || newFolderModal.shown || playerBar.sleepTimerMenuOpen)
+                backdropCaptureActive: root.fullscreenCoversMain && (contextMenu.shown || castPickerModal.shown || handoffIntroModal.shown || settingsModal.shown || authModal.shown || localeModal.shown || socialEditorModal.shown || findFriendsModal.shown || artistBioModal.shown || maxPinsModal.shown || explicitContentModal.shown || newPlaylistModal.shown || editPlaylistModal.shown || collaborationModal.shown || newFolderModal.shown || playerBar.sleepTimerMenuOpen)
                 playerBridge: root.playerBridgeRef
                 lyricsBridge: root.lyricsBridgeRef
                 onRightPaneModeChanged: {
@@ -3529,6 +3531,25 @@ ApplicationWindow {
                 localCastActive: root.localCastActive
                 onToggleLocalCastRequested: root.localCastActive = !root.localCastActive
                 onCopyTextRequested: (text) => clipboardHelper.copyText(text)
+            }
+        }
+
+        LazyOverlay {
+            id: handoffIntroModal
+            sourceComponent: HandoffIntroModal {
+                playerBridge: root.playerBridgeRef
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                onCopyTextRequested: (text) => clipboardHelper.copyText(text)
+            }
+        }
+
+        Timer {
+            interval: 2000
+            running: Theme.settingsLoaded && !Theme.handoffIntroSeen && authBridge.is_authenticated
+                && !authModal.isOpen && !settingsModal.isOpen && !localeModal.isOpen && !castPickerModal.isOpen
+            onTriggered: {
+                Theme.handoffIntroSeen = true
+                handoffIntroModal.open()
             }
         }
 
@@ -3896,6 +3917,9 @@ ApplicationWindow {
                 }
                 if (localeModal.isOpen && containsPt(localeModal.item, mx, my)) {
                     return pickFromContainer(localeModal.item, "Modal", "LocaleModal", mx, my)
+                }
+                if (handoffIntroModal.isOpen && containsPt(handoffIntroModal.item, mx, my)) {
+                    return pickFromContainer(handoffIntroModal.item, "Modal", "HandoffIntroModal", mx, my)
                 }
                 if (castPickerModal.isOpen && containsPt(castPickerModal.item, mx, my)) {
                     return pickFromContainer(castPickerModal.item, "Modal", "CastPickerModal", mx, my)

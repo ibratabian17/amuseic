@@ -22,6 +22,7 @@ return playback to your computer.
 ## Continue on iPhone
 
 Move the current song, position and queue to Apple Music on your iPhone.
+AMuseic introduces this once after you sign in.
 
 1. Open **Speakers & TVs** and turn on **Continue on iPhone**.
 2. On a Mac, click **Add Shortcut** and confirm in the Shortcuts app. iCloud
