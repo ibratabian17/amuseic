@@ -153,6 +153,12 @@ fn main() {
             std::env::set_var("QML_XHR_ALLOW_FILE_READ", "1");
         }
     }
+    // Qt activates unbundled apps while launching, before any window code can stop it.
+    if bridge::state::hidden_window_mode() {
+        unsafe {
+            std::env::set_var("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
+        }
+    }
     unsafe {
         amuseic_ensure_quick_controls_style();
         amuseic_begin_startup_qt_log_capture();

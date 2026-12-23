@@ -49,14 +49,13 @@ ApplicationWindow {
     readonly property bool isLinuxCsdChrome: windowChromeMode === "linux-csd"
     readonly property int topRightWindowInset: isWindowsExpandedChrome ? 142 : (isLinuxCsdChrome ? 116 : 0)
     readonly property int topWindowControlsHeight: (isWindowsExpandedChrome || isLinuxCsdChrome) ? 38 : 0
-    // A hidden debug run must not take focus from the user's apps when it is shown.
-    flags: (bridge.hidden_window_mode() ? Qt.WindowDoesNotAcceptFocus : 0) | (isWindowsExpandedChrome
+    flags: isWindowsExpandedChrome
         ? (Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
            | Qt.CustomizeWindowHint | Qt.WindowMinimizeButtonHint
            | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint)
         : (isMacChrome
             ? (Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint)
-            : (isLinuxCsdChrome ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window)))
+            : (isLinuxCsdChrome ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window))
     topPadding: 0
     bottomPadding: 0
     leftPadding: 0
