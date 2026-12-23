@@ -1099,6 +1099,7 @@ ApplicationWindow {
             }
         }
         onLibrary_toast: (message_key) => libraryToast.show(Strings.t(message_key))
+        onLibrary_share_url_resolved: (action_id, kind, url) => copyShareUrl(action_id, kind, url)
         onLibrary_revisionChanged: {
             if (root._pendingPlaylistAddTitle.length > 0) {
                 const title = root._pendingPlaylistAddTitle
@@ -2789,8 +2790,7 @@ ApplicationWindow {
             }
             onShareRequested: {
                 if (!root.detailPage) return
-                root.handleContextAction("share", root.detailPage.headerPayload(), null)
-                libraryToast.show(Strings.t("ASE.Web.Music.CopyLink"))
+                root.handleContextAction("copy_link", root.detailPage.headerPayload(), null)
             }
             onMoreRequested: (gx, gy) => {
                 if (root.detailPage) contextMenu.openAt(root.detailPage.headerPayload(), gx, gy)
@@ -4165,6 +4165,21 @@ ApplicationWindow {
         }
     }
 
+    function copyShareUrl(actionId, kind, url) {
+        if (!url) {
+            libraryToast.show(Strings.t("Amuseic.Share.NoLink"))
+            return
+        }
+        let text = url
+        if (actionId === "copy_embed") {
+            const embedUrl = url.replace("https://music.apple.com/", "https://embed.music.apple.com/")
+            const embedHeight = (kind === "songs" || kind === "library-songs") ? "175" : "450"
+            text = '<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" frameborder="0" height="' + embedHeight + '" style="width:100%;max-width:660px;overflow:hidden;border-radius:10px;" sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" src="' + embedUrl + '"></iframe>'
+        }
+        clipboardHelper.copyText(text)
+        libraryToast.show(Strings.t("Amuseic.Share.Copied"))
+    }
+
     function handleContextAction(actionId, item, extra) {
         const it = item || ({})
         const id = it.id || ""
@@ -4278,23 +4293,15 @@ ApplicationWindow {
             authBridge.block_social_profile(id, true)
             return
         }
-        if (actionId === "copy_link" || actionId === "share") {
-            const url = (it.share_url && it.share_url.length > 0)
-                ? it.share_url
-                : ("https://music.apple.com/" + authBridge.storefront + (it.route_path || ""))
-            clipboardHelper.copyText(url)
-            console.log("[amuseic][share] Copied link:", url)
-            return
-        }
-        if (actionId === "copy_embed") {
-            const rawUrl = (it.share_url && it.share_url.length > 0)
-                ? it.share_url
-                : ("https://music.apple.com/" + authBridge.storefront + (it.route_path || ""))
-            const embedUrl = rawUrl.replace("https://music.apple.com/", "https://embed.music.apple.com/")
-            const embedHeight = (kind === "songs" || kind === "library-songs") ? "175" : "450"
-            const iframe = '<iframe allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" frameborder="0" height="' + embedHeight + '" style="width:100%;max-width:660px;overflow:hidden;border-radius:10px;" sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation" src="' + embedUrl + '"></iframe>'
-            clipboardHelper.copyText(iframe)
-            console.log("[amuseic][share] Copied embed code:", embedUrl)
+        if (actionId === "copy_link" || actionId === "copy_embed") {
+            const route = it.route_path || ""
+            if (it.share_url) {
+                copyShareUrl(actionId, kind, it.share_url)
+            } else if (route && !route.startsWith("/library/") && !/^[ilrp]\./.test(id)) {
+                copyShareUrl(actionId, kind, "https://music.apple.com/" + authBridge.storefront + route)
+            } else {
+                authBridge.resolve_library_share_url(actionId, kind, id, it.catalog_id || (it.play_params && it.play_params.catalog_id) || "")
+            }
             return
         }
         if (actionId === "go_album" && it.album_id) {

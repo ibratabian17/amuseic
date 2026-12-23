@@ -3238,6 +3238,53 @@ impl qobject::AuthBridge {
         });
     }
 
+    /// Emits `library_share_url_resolved`, with an empty url when the item has no public link.
+    pub fn resolve_library_share_url(
+        self: Pin<&mut Self>,
+        action_id: &QString,
+        kind: &QString,
+        id: &QString,
+        catalog_id: &QString,
+    ) {
+        let (action_id, kind) = (action_id.clone(), kind.clone());
+        let (kind_name, id, catalog_id) =
+            (kind.to_string(), id.to_string(), catalog_id.to_string());
+        let qt_thread = self.qt_thread();
+        let client = Arc::clone(shared_client());
+        shared_runtime().spawn(async move {
+            let (sf, lang) = current_locale();
+            let mut result = endpoints::fetch_library_share_url(
+                &client,
+                &sf,
+                &lang,
+                &kind_name,
+                &id,
+                &catalog_id,
+            )
+            .await;
+            if matches!(result, Ok(None))
+                && kind_name.ends_with("albums")
+                && let Some(album) = super::state::shared_library_store().local_album_detail(&id)
+            {
+                result =
+                    endpoints::fetch_album_share_url_from_songs(&client, &sf, &lang, &album.tracks)
+                        .await;
+            }
+            let url = match result {
+                Ok(url) => url.unwrap_or_default(),
+                Err(e) => {
+                    log_error("share", &format!("share link for {id} failed: {e}"));
+                    queue_library_toast(&qt_thread, "Amuseic.Share.Failed");
+                    return;
+                }
+            };
+            let _ = qt_thread.queue(move |mut qobj| {
+                qobj.as_mut()
+                    .library_share_url_resolved(action_id, kind, QString::from(&url));
+            });
+        });
+    }
+
     pub fn cancel_follow_request(mut self: Pin<&mut Self>, profile_id: &QString) {
         let pid = profile_id.to_string();
         if pid.is_empty() {

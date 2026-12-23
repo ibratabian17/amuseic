@@ -13,12 +13,100 @@ use amuseic_core::models::{LockupItem, PageData, ShelfSection, TrackItem};
 use amuseic_core::resource_map::{ResourceMapper, extract_data_identifiers};
 use amuseic_core::song_list::{SongList, SongListBuilder};
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const LIBRARY_ALBUM_FIELDS: &str =
     "artistName,artistUrl,artwork,contentRating,editorialArtwork,name,playParams,releaseDate,url";
+
+/// Public Apple Music URL of a library or downloaded item, or `None` when the catalog lacks it.
+pub async fn fetch_library_share_url(
+    client: &AmpClient,
+    sf: &str,
+    lang: &str,
+    kind: &str,
+    id: &str,
+    catalog_id: &str,
+) -> Result<Option<String>, ApiError> {
+    let resource = kind
+        .trim_start_matches("library-")
+        .trim_start_matches("downloaded-");
+    let is_catalog_id = !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+    let path = if !catalog_id.is_empty() {
+        format!("/v1/catalog/{sf}/{resource}/{catalog_id}")
+    } else if is_catalog_id {
+        format!("/v1/catalog/{sf}/{resource}/{id}")
+    } else if ["i.", "l.", "r.", "p."].iter().any(|p| id.starts_with(p)) {
+        format!("/v1/me/library/{resource}/{id}/catalog")
+    } else {
+        return Ok(None);
+    };
+    let q = AmpQuery::new(lang).without_format_map();
+    let urls = fetch_catalog_urls(client, &path, &q).await?;
+    Ok(urls.into_iter().next())
+}
+
+/// Public URL of the release that most of an album's linked songs belong to, for library albums
+/// without a catalog counterpart. `None` when the songs come from mixed releases.
+pub async fn fetch_album_share_url_from_songs(
+    client: &AmpClient,
+    sf: &str,
+    lang: &str,
+    tracks: &[TrackItem],
+) -> Result<Option<String>, ApiError> {
+    let mut urls: Vec<String> = tracks
+        .iter()
+        .filter(|t| !t.share_url.is_empty())
+        .map(|t| t.share_url.clone())
+        .collect();
+    if urls.is_empty() {
+        let ids: Vec<&str> = tracks
+            .iter()
+            .map(|t| t.catalog_id.as_str())
+            .filter(|id| !id.is_empty())
+            .take(100)
+            .collect();
+        if ids.is_empty() {
+            return Ok(None);
+        }
+        let q = AmpQuery::new(lang)
+            .without_format_map()
+            .param("ids", ids.join(","));
+        urls = fetch_catalog_urls(client, &format!("/v1/catalog/{sf}/songs"), &q).await?;
+    }
+    // Song links put the song's name before the album id, so only the id identifies the release.
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for url in &urls {
+        let album_id = url.split('?').next().and_then(|u| u.rsplit('/').next());
+        *counts.entry(album_id.unwrap_or_default()).or_default() += 1;
+    }
+    match counts.iter().find(|(_, count)| **count * 2 > urls.len()) {
+        Some((album_id, _)) => {
+            fetch_library_share_url(client, sf, lang, "albums", album_id, "").await
+        }
+        None => Ok(None),
+    }
+}
+
+/// `attributes.url` of every returned resource; empty when the catalog answers 404.
+async fn fetch_catalog_urls(
+    client: &AmpClient,
+    path: &str,
+    q: &AmpQuery,
+) -> Result<Vec<String>, ApiError> {
+    match client.get_json(path, q).await {
+        Ok(v) => Ok(v["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item["attributes"]["url"].as_str())
+            .map(str::to_owned)
+            .collect()),
+        Err(ApiError::BadStatus { status: 404, .. }) => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
 
 pub async fn fetch_library_recently_added(
     client: &AmpClient,

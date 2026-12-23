@@ -309,6 +309,23 @@ pub mod qobject {
         #[qsignal]
         fn library_toast(self: Pin<&mut AuthBridge>, message_key: QString);
 
+        #[qsignal]
+        fn library_share_url_resolved(
+            self: Pin<&mut AuthBridge>,
+            action_id: QString,
+            kind: QString,
+            url: QString,
+        );
+
+        #[qinvokable]
+        fn resolve_library_share_url(
+            self: Pin<&mut AuthBridge>,
+            action_id: &QString,
+            kind: &QString,
+            id: &QString,
+            catalog_id: &QString,
+        );
+
         #[qinvokable]
         fn toggle_favorite(
             self: Pin<&mut AuthBridge>,

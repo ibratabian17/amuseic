@@ -3307,3 +3307,171 @@ async fn fetch_album_resolves_multi_artist_credits_for_album_and_tracks() {
     assert_eq!(page.tracks.len(), 1);
     assert_eq!(page.tracks[0].artists, expected);
 }
+
+#[tokio::test]
+async fn library_share_url_comes_from_the_catalog_counterpart() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            let mut buf = [0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let slug = match req.split([' ', '?']).nth(1).unwrap_or("") {
+                "/v1/me/library/songs/i.abc/catalog" => Some("album/1?i=2"),
+                "/v1/me/library/music-videos/i.vid/catalog" => Some("music-video/3"),
+                "/v1/me/library/albums/l.abc/catalog" => Some("album/1"),
+                "/v1/me/library/artists/r.abc/catalog" => Some("artist/4"),
+                "/v1/me/library/playlists/p.abc/catalog" => Some("playlist/pl.5"),
+                "/v1/catalog/pl/songs/6" => Some("album/1?i=6"),
+                "/v1/catalog/pl/albums/7" => Some("album/7"),
+                _ => None,
+            };
+            let (status, body) = match slug {
+                Some(slug) => (
+                    "200 OK",
+                    format!(
+                        r#"{{"data":[{{"id":"1","attributes":{{"url":"https://music.apple.com/pl/{slug}"}}}}]}}"#
+                    ),
+                ),
+                None => ("404 Not Found", r#"{"errors":[{"status":"404"}]}"#.into()),
+            };
+            let resp = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = sock.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let client = crate::client::AmpClient::with_base_url(format!("http://{addr}")).unwrap();
+    client.set_developer_token(Some("dev-tok".into())).await;
+
+    for (kind, id, catalog_id, expected) in [
+        (
+            "library-songs",
+            "i.abc",
+            "",
+            Some("https://music.apple.com/pl/album/1?i=2"),
+        ),
+        (
+            "library-music-videos",
+            "i.vid",
+            "",
+            Some("https://music.apple.com/pl/music-video/3"),
+        ),
+        (
+            "library-albums",
+            "l.abc",
+            "",
+            Some("https://music.apple.com/pl/album/1"),
+        ),
+        (
+            "downloaded-albums",
+            "l.abc",
+            "",
+            Some("https://music.apple.com/pl/album/1"),
+        ),
+        (
+            "library-artists",
+            "r.abc",
+            "",
+            Some("https://music.apple.com/pl/artist/4"),
+        ),
+        (
+            "library-playlists",
+            "p.abc",
+            "",
+            Some("https://music.apple.com/pl/playlist/pl.5"),
+        ),
+        (
+            "library-songs",
+            "i.unrelated",
+            "6",
+            Some("https://music.apple.com/pl/album/1?i=6"),
+        ),
+        (
+            "downloaded-albums",
+            "7",
+            "",
+            Some("https://music.apple.com/pl/album/7"),
+        ),
+        ("library-songs", "i.uploaded", "", None),
+        ("library-playlists", "daap.pl.256001285", "", None),
+    ] {
+        let url = fetch_library_share_url(&client, "pl", "en-GB", kind, id, catalog_id)
+            .await
+            .unwrap();
+        assert_eq!(url.as_deref(), expected, "{kind} {id}");
+    }
+}
+
+#[tokio::test]
+async fn album_share_url_is_the_release_most_songs_share() {
+    use amuseic_core::models::TrackItem;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            let mut buf = [0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let target = req.split(' ').nth(1).unwrap_or("");
+            let body = if target.starts_with("/v1/catalog/pl/songs?")
+                && target.contains("ids=1%2C2")
+            {
+                r#"{"data":[{"attributes":{"url":"https://music.apple.com/pl/album/song-1/9?i=1"}},{"attributes":{"url":"https://music.apple.com/pl/album/song-2/9?i=2"}}]}"#
+            } else if target.starts_with("/v1/catalog/pl/albums/9?") {
+                r#"{"data":[{"attributes":{"url":"https://music.apple.com/pl/album/real-name/9"}}]}"#
+            } else {
+                r#"{"data":[]}"#
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = sock.write_all(resp.as_bytes()).await;
+        }
+    });
+    let client = crate::client::AmpClient::with_base_url(format!("http://{addr}")).unwrap();
+    client.set_developer_token(Some("dev-tok".into())).await;
+
+    let linked = |album: &str| TrackItem {
+        share_url: format!("https://music.apple.com/pl/album/{album}?i=5"),
+        ..Default::default()
+    };
+    let catalog = |id: &str| TrackItem {
+        catalog_id: id.into(),
+        ..Default::default()
+    };
+    let upload = TrackItem::default;
+    for (name, tracks, expected) in [
+        (
+            "majority",
+            vec![
+                linked("song-1/9"),
+                linked("other/2"),
+                linked("song-2/9"),
+                upload(),
+            ],
+            Some("real-name/9"),
+        ),
+        ("mixed", vec![linked("song-1/9"), linked("other/2")], None),
+        (
+            "catalog ids",
+            vec![catalog("1"), catalog("2"), upload()],
+            Some("real-name/9"),
+        ),
+        ("uploads", vec![upload()], None),
+    ] {
+        let url = fetch_album_share_url_from_songs(&client, "pl", "en-GB", &tracks)
+            .await
+            .unwrap();
+        let expected = expected.map(|album| format!("https://music.apple.com/pl/album/{album}"));
+        assert_eq!(url, expected, "{name}");
+    }
+}

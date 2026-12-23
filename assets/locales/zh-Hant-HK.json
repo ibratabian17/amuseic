@@ -271,10 +271,6 @@
     "description": "Context menu action to insert the selected item immediately after the currently playing track.",
     "value": "插播"
   },
-  "ASE.Web.Music.Shared.ContextualMenu.Share": {
-    "description": "Context menu submenu label for sharing or copying links to an item.",
-    "value": "分享"
-  },
   "ASE.Web.Music.Shared.ContextualMenu.SuggestLess": {
     "description": "Context menu action telling Apple Music to recommend similar music less often.",
     "value": "減少建議"
@@ -2582,6 +2578,18 @@
   "Amuseic.Settings.Restrictions.Unlock": {
     "description": "Button label to unlock Content Restrictions with the passcode.",
     "value": "Unlock"
+  },
+  "Amuseic.Share.Copied": {
+    "description": "Toast confirming a link or embed code was copied to the clipboard.",
+    "value": "已複製到剪貼板"
+  },
+  "Amuseic.Share.Failed": {
+    "description": "Toast shown when looking up an item's Apple Music link fails, for example while offline.",
+    "value": "無法取得連結"
+  },
+  "Amuseic.Share.NoLink": {
+    "description": "Toast shown when Copy Link or Copy Embed Code finds no public Apple Music link for the item.",
+    "value": "此項目沒有可用連結"
   },
   "Amuseic.Social.ApproveAll": {
     "description": "Button label to approve all pending follow requests at once.",

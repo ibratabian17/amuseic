@@ -125,7 +125,6 @@ Item {
                 }
             }
             list.push({ id: "sep_social", separator: true })
-            list.push({ id: "share", label: Strings.t("ASE.Web.Music.Shared.ContextualMenu.Share"), icon: "qrc:/icons/actions/share.svg" })
             list.push({ id: "copy_link", label: Strings.t("ASE.Web.Music.Shared.ContextualSharing.CopyLink.Label"), icon: "qrc:/icons/actions/copy-link.svg" })
             return list
         }
@@ -281,7 +280,6 @@ Item {
             list.push({ id: "go_artist", label: Strings.t("Amuseic.ContextMenu.GoToArtist"), icon: "qrc:/icons/actions/show-artist.svg" })
         }
 
-        list.push({ id: "share", label: Strings.t("ASE.Web.Music.Shared.ContextualMenu.Share"), icon: "qrc:/icons/actions/share.svg" })
         list.push({ id: "copy_link", label: Strings.t("ASE.Web.Music.Shared.ContextualSharing.CopyLink.Label"), icon: "qrc:/icons/actions/copy-link.svg" })
         list.push({ id: "copy_embed", label: Strings.t("ASE.Web.Music.Shared.ContextualSharing.CopyEmbedCode.Label"), icon: "qrc:/icons/actions/copy-link.svg" })
         return list

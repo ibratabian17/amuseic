@@ -1,8 +1,8 @@
 # Sharing and social profiles
 
-Context menus for supported catalog items include **Share**, **Copy Link** and
-**Copy Embed Code** actions. The link or embed code depends on the selected
-item and the service-provided share information.
+Context menus for supported items include **Copy Link** and **Copy Embed Code**
+actions. For library items, AMuseic looks up the public Apple Music link when
+you copy. Items without one, such as uploaded songs, show a message instead.
 
 Supported tracks and artists can also offer **Create Station**. Catalog and
 artist pages may expose social-profile links and follow/unfollow actions. These
