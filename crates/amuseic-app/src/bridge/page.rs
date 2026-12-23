@@ -1314,23 +1314,22 @@ impl qobject::PageModel {
                 mirror_page(qobj.as_ref());
             });
 
-            if let Some((lib_playlist_id, artwork_url)) = extract_bg_job {
-                if let Some(hex) =
+            if let Some((lib_playlist_id, artwork_url)) = extract_bg_job
+                && let Some(hex) =
                     crate::artwork_color::extract_dominant_hex_from_url(&artwork_url).await
-                {
-                    let is_dark = amuseic_musickit::library_store::is_hex_color_dark(&hex);
-                    if let Some(pid) = lib_playlist_id {
-                        shared_library_store().update_playlist_bg_color(&pid, &hex);
-                    }
-                    let _ = qt_for_bg.queue(move |mut qobj| {
-                        if qobj.as_ref().active_request_id != next_id {
-                            return;
-                        }
-                        qobj.as_mut().set_bg_color(QString::from(&hex));
-                        qobj.as_mut().set_is_dark_ambient(is_dark);
-                        mirror_page(qobj.as_ref());
-                    });
+            {
+                let is_dark = amuseic_musickit::library_store::is_hex_color_dark(&hex);
+                if let Some(pid) = lib_playlist_id {
+                    shared_library_store().update_playlist_bg_color(&pid, &hex);
                 }
+                let _ = qt_for_bg.queue(move |mut qobj| {
+                    if qobj.as_ref().active_request_id != next_id {
+                        return;
+                    }
+                    qobj.as_mut().set_bg_color(QString::from(&hex));
+                    qobj.as_mut().set_is_dark_ambient(is_dark);
+                    mirror_page(qobj.as_ref());
+                });
             }
         });
     }

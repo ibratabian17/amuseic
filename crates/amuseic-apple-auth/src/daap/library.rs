@@ -1274,10 +1274,10 @@ fn parse_first_social_profile(buf: &[u8]) -> Option<DaapCollaborator> {
         return Some(direct);
     }
     for (tag, val) in dmap::iter_atoms(buf) {
-        if matches!(&tag, b"mlcl" | b"mlit" | b"spro" | b"spli") {
-            if let Some(found) = parse_first_social_profile(val) {
-                return Some(found);
-            }
+        if matches!(&tag, b"mlcl" | b"mlit" | b"spro" | b"spli")
+            && let Some(found) = parse_first_social_profile(val)
+        {
+            return Some(found);
         }
     }
     None
@@ -1684,15 +1684,11 @@ fn is_static_image_url(url: &str) -> bool {
     }
     let lower = trimmed.to_ascii_lowercase();
     let path_part = lower.split('?').next().unwrap_or(&lower);
-    if path_part.ends_with(".m3u8")
+    !(path_part.ends_with(".m3u8")
         || path_part.ends_with(".mp4")
         || path_part.ends_with(".mov")
         || path_part.ends_with(".m4v")
-        || lower.contains("/hlsmusic")
-    {
-        return false;
-    }
-    true
+        || lower.contains("/hlsmusic"))
 }
 
 fn is_preferred_image_url(url: &str) -> bool {
@@ -2543,27 +2539,37 @@ mod tests {
 
     #[test]
     fn detects_music_videos_via_aemk_bits_and_aehv() {
-        let mut mv_bit32 = DaapTrack::default();
-        mv_bit32.extended_media_kind = 32;
+        let mv_bit32 = DaapTrack {
+            extended_media_kind: 32,
+            ..Default::default()
+        };
         assert!(mv_bit32.is_music_video());
 
-        let mut mv_bit2048 = DaapTrack::default();
-        mv_bit2048.extended_media_kind = 2048;
+        let mv_bit2048 = DaapTrack {
+            extended_media_kind: 2048,
+            ..Default::default()
+        };
         assert!(mv_bit2048.is_music_video());
 
-        let mut mv_aehv = DaapTrack::default();
-        mv_aehv.has_video = true;
-        mv_aehv.extended_media_kind = 1;
+        let mv_aehv = DaapTrack {
+            has_video: true,
+            extended_media_kind: 1,
+            ..Default::default()
+        };
         assert!(mv_aehv.is_music_video());
 
-        let mut movie = DaapTrack::default();
-        movie.has_video = true;
-        movie.extended_media_kind = 2;
+        let movie = DaapTrack {
+            has_video: true,
+            extended_media_kind: 2,
+            ..Default::default()
+        };
         assert!(!movie.is_music_video());
 
-        let mut tv_show = DaapTrack::default();
-        tv_show.has_video = true;
-        tv_show.extended_media_kind = 64;
+        let tv_show = DaapTrack {
+            has_video: true,
+            extended_media_kind: 64,
+            ..Default::default()
+        };
         assert!(!tv_show.is_music_video());
     }
 

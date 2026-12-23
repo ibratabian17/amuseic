@@ -84,7 +84,7 @@ pub fn dominant_hex_from_rgba(rgba: &[u8]) -> Option<String> {
     let mut buckets = vec![Bucket::default(); TOTAL_BUCKETS];
     let mut opaque_pixels = 0u32;
 
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0 {
         if px[3] < 128 {
             continue;
         }

@@ -2164,7 +2164,7 @@ impl qobject::AuthBridge {
                         .into_iter()
                         .next()
                         .unwrap_or((None, tid.parse::<i64>().ok()));
-                let store_bg = Arc::clone(&apple_store);
+                let store_bg = Arc::clone(apple_store);
                 let gid = meta.global_id.clone();
                 let name = meta.playlist_name.clone();
                 let emo_bg = emo.clone();
