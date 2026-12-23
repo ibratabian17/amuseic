@@ -1283,6 +1283,7 @@ pub(super) async fn load_daap_playlist_detail(
     if let Some(mut cached) = store.get_detail(LibraryDetailKind::Playlist, id, lang) {
         let mut dirty = false;
         if cached.tracks.iter().any(needs_catalog_details) {
+            let had_artwork = !cached.artwork_url.is_empty();
             hydrate_daap_playlist_tracks(client, sf, lang, &mut cached.tracks).await;
             if cached.artwork_url.is_empty() {
                 if let Some(art) = cached
@@ -1294,12 +1295,14 @@ pub(super) async fn load_daap_playlist_detail(
                     cached.artwork_url = art;
                 }
             }
-            if cached.bg_color.is_empty() {
+            if cached.bg_color.is_empty() && !had_artwork {
                 if let Some(bg) = cached
                     .tracks
                     .iter()
                     .find_map(|t| t.artwork_colors.first().cloned())
                 {
+                    cached.is_dark_ambient =
+                        amuseic_musickit::library_store::is_hex_color_dark(&bg);
                     cached.bg_color = bg;
                 }
             }

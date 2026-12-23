@@ -1667,8 +1667,7 @@ impl qobject::AuthBridge {
 
             match upload_res {
                 Ok(token) => {
-                    super::state::shared_library_store()
-                        .invalidate_detail(LibraryDetailKind::Playlist, &pid);
+                    super::state::shared_library_store().clear_playlist_bg_color(&pid);
                     client
                         .invalidate_cache_containing("/me/library/playlist-folders")
                         .await;
@@ -1730,8 +1729,7 @@ impl qobject::AuthBridge {
 
             match res {
                 Ok(()) => {
-                    super::state::shared_library_store()
-                        .invalidate_detail(LibraryDetailKind::Playlist, &pid);
+                    super::state::shared_library_store().clear_playlist_bg_color(&pid);
                     client
                         .invalidate_cache_containing("/me/library/playlist-folders")
                         .await;
@@ -2549,8 +2547,12 @@ impl qobject::AuthBridge {
                 }
             }
 
-            super::state::shared_library_store()
-                .invalidate_detail(LibraryDetailKind::Playlist, &pid);
+            if mode == "custom" || mode == "preset" {
+                super::state::shared_library_store().clear_playlist_bg_color(&pid);
+            } else {
+                super::state::shared_library_store()
+                    .invalidate_detail(LibraryDetailKind::Playlist, &pid);
+            }
             client
                 .invalidate_cache_containing("/me/library/playlist-folders")
                 .await;

@@ -414,6 +414,11 @@ impl qobject::PageModel {
             let is_daap_session = shared_hls_backend().apple_store().is_signed_in();
 
             let is_library_songs = matches!(route, Route::LibrarySongs);
+            let playlist_bg_target: Option<Option<String>> = match &route {
+                Route::LibraryPlaylist { id } => Some(Some(id.clone())),
+                Route::Playlist { .. } => Some(None),
+                _ => None,
+            };
             let mut library_songs_raw_count: Option<usize> = None;
             let res: Result<PageData, String> = match route {
                 Route::Home => {
@@ -1244,12 +1249,20 @@ impl qobject::PageModel {
                 }
             };
 
+            let extract_bg_job = playlist_bg_target.and_then(|lib_playlist_id| {
+                res.as_ref().ok().and_then(|data| {
+                    (data.bg_color.is_empty() && !data.artwork_url.is_empty())
+                        .then(|| (lib_playlist_id, data.artwork_url.clone()))
+                })
+            });
+
             let prepared = res.map(|data| {
                 let shelves = serde_json::to_string(&data.shelves).unwrap_or_else(|_| "[]".into());
                 let tracks = serde_json::to_string(&data.tracks).unwrap_or_else(|_| "[]".into());
                 (data, shelves, tracks)
             });
 
+            let qt_for_bg = qt_thread.clone();
             let _ = qt_thread.queue(move |mut qobj| {
                 if qobj.as_ref().active_request_id != next_id {
                     return;
@@ -1275,6 +1288,25 @@ impl qobject::PageModel {
                 qobj.as_mut().set_loading(false);
                 mirror_page(qobj.as_ref());
             });
+
+            if let Some((lib_playlist_id, artwork_url)) = extract_bg_job {
+                if let Some(hex) =
+                    crate::artwork_color::extract_dominant_hex_from_url(&artwork_url).await
+                {
+                    let is_dark = amuseic_musickit::library_store::is_hex_color_dark(&hex);
+                    if let Some(pid) = lib_playlist_id {
+                        shared_library_store().update_playlist_bg_color(&pid, &hex);
+                    }
+                    let _ = qt_for_bg.queue(move |mut qobj| {
+                        if qobj.as_ref().active_request_id != next_id {
+                            return;
+                        }
+                        qobj.as_mut().set_bg_color(QString::from(&hex));
+                        qobj.as_mut().set_is_dark_ambient(is_dark);
+                        mirror_page(qobj.as_ref());
+                    });
+                }
+            }
         });
     }
 

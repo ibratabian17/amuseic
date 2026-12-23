@@ -4,6 +4,7 @@
 )]
 
 mod animated_artwork_cache;
+mod artwork_color;
 mod bridge;
 mod external_lyrics;
 mod integrations;

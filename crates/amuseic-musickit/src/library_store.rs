@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const LIBRARY_STORE_VERSION: u32 = 2;
 pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 12;
-pub const DETAIL_STORE_VERSION: u32 = 8;
+pub const DETAIL_STORE_VERSION: u32 = 9;
 pub const FULL_RECONCILE_TTL_SECS: u64 = 24 * 3600;
 pub const RECENTLY_ADDED_PROBE_LIMIT: usize = 15;
 /// Longer than the periodic sync interval, so covers are renewed before they expire.
@@ -1024,10 +1024,12 @@ impl LibraryStore {
                 if item.description.is_empty() && !p.description.is_empty() {
                     item.description = p.description.clone();
                 }
+                let same_or_missing_art =
+                    item.artwork_url.is_empty() || item.artwork_url == p.artwork_url;
                 if item.artwork_url.is_empty() && !p.artwork_url.is_empty() {
                     item.artwork_url = p.artwork_url.clone();
                 }
-                if item.bg_color.is_empty() && !p.bg_color.is_empty() {
+                if item.bg_color.is_empty() && !p.bg_color.is_empty() && same_or_missing_art {
                     item.bg_color = p.bg_color.clone();
                 }
                 if item.has_collaboration {
@@ -1788,6 +1790,123 @@ impl LibraryStore {
         }
     }
 
+    pub fn update_playlist_bg_color(&self, id: &str, bg_color: &str) {
+        let trimmed_id = id.trim();
+        let trimmed_bg = bg_color.trim();
+        if trimmed_id.is_empty() || trimmed_bg.is_empty() {
+            return;
+        }
+        self.set_playlist_bg_color_inner(trimmed_id, trimmed_bg, false);
+    }
+
+    pub fn clear_playlist_bg_color(&self, id: &str) {
+        let trimmed_id = id.trim();
+        if trimmed_id.is_empty() {
+            return;
+        }
+        self.set_playlist_bg_color_inner(trimmed_id, "", true);
+    }
+
+    fn set_playlist_bg_color_inner(&self, target_id: &str, bg_color: &str, invalidate_detail: bool) {
+        fn update_tree(items: &mut [LockupItem], target_id: &str, bg_color: &str) -> bool {
+            let mut changed = false;
+            for item in items.iter_mut() {
+                if (item.id == target_id
+                    || (!item.catalog_id.is_empty() && item.catalog_id == target_id))
+                    && item.bg_color != bg_color
+                {
+                    item.bg_color = bg_color.to_owned();
+                    changed = true;
+                }
+                if !item.children.is_empty() && update_tree(&mut item.children, target_id, bg_color) {
+                    changed = true;
+                }
+            }
+            changed
+        }
+
+        let mut playlists_to_write = None;
+        let mut recent_to_write = None;
+        let mut details_to_write: Vec<(String, String, PageData)> = Vec::new();
+        {
+            let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(playlists) = guard.playlists.as_mut()
+                && update_tree(playlists, target_id, bg_color)
+            {
+                playlists_to_write = Some(playlists.clone());
+            }
+            if let Some(recent) = guard.recently_added.as_mut() {
+                let mut changed = false;
+                for item in recent.iter_mut() {
+                    if item.kind == "library-playlists"
+                        && (item.id == target_id
+                            || (!item.catalog_id.is_empty() && item.catalog_id == target_id))
+                        && item.bg_color != bg_color
+                    {
+                        item.bg_color = bg_color.to_owned();
+                        changed = true;
+                    }
+                }
+                if changed {
+                    recent_to_write = Some(recent.clone());
+                }
+            }
+            if !invalidate_detail {
+                let is_dark = is_hex_color_dark(bg_color);
+                for ((kind, key_id), (lang, page)) in guard.details.iter_mut() {
+                    if *kind == LibraryDetailKind::Playlist
+                        && (key_id == target_id
+                            || (!page.catalog_id.is_empty() && page.catalog_id == target_id))
+                        && (page.bg_color != bg_color || page.is_dark_ambient != is_dark)
+                    {
+                        page.bg_color = bg_color.to_owned();
+                        page.is_dark_ambient = is_dark;
+                        details_to_write.push((key_id.clone(), lang.clone(), page.clone()));
+                    }
+                }
+            }
+        }
+        if let Some(dir) = self.root_dir.as_deref() {
+            let now = now_unix_secs();
+            if let Some(items) = playlists_to_write {
+                let _ = write_json_atomic(
+                    &dir.join("playlists.json"),
+                    &LockupsFile {
+                        version: LIBRARY_STORE_VERSION,
+                        saved_at_unix: now,
+                        items,
+                    },
+                );
+            }
+            if let Some(items) = recent_to_write {
+                let _ = write_json_atomic(
+                    &dir.join("recently_added.json"),
+                    &LockupsFile {
+                        version: LIBRARY_STORE_VERSION,
+                        saved_at_unix: now,
+                        items,
+                    },
+                );
+            }
+            for (detail_id, lang, page) in details_to_write {
+                if let Some(path) = self.detail_file_path(LibraryDetailKind::Playlist, &detail_id) {
+                    let _ = write_json_atomic(
+                        &path,
+                        &DetailPageFile {
+                            version: DETAIL_STORE_VERSION,
+                            saved_at_unix: now,
+                            lang,
+                            page,
+                        },
+                    );
+                }
+            }
+        }
+        if invalidate_detail {
+            self.invalidate_detail(LibraryDetailKind::Playlist, target_id);
+        }
+    }
+
     /// Returns `(album_id, numeric_catalog_song_id)` pairs for cached albums
     /// that are missing either `artwork_url` or `bg_color` (e.g. after DAAP sync).
     pub fn albums_missing_artwork_or_bg(&self) -> Vec<(String, String)> {
@@ -2415,6 +2534,7 @@ impl LibraryStore {
         let subtitle = cached_pl
             .map(|p| p.subtitle.clone())
             .unwrap_or_else(|| "Playlist".into());
+        let has_custom_artwork = cached_pl.is_some_and(|p| !p.artwork_url.is_empty());
         let artwork_url = cached_pl
             .map(|p| p.artwork_url.clone())
             .filter(|s| !s.is_empty())
@@ -2429,9 +2549,13 @@ impl LibraryStore {
             .map(|p| p.bg_color.clone())
             .filter(|s| !s.is_empty())
             .or_else(|| {
-                tracks
-                    .iter()
-                    .find_map(|t| t.artwork_colors.first().cloned())
+                if has_custom_artwork {
+                    None
+                } else {
+                    tracks
+                        .iter()
+                        .find_map(|t| t.artwork_colors.first().cloned())
+                }
             })
             .unwrap_or_default();
         let is_dark_ambient = is_hex_color_dark(&bg_color);
@@ -3483,7 +3607,7 @@ fn srgb_to_linear(channel: u8) -> f64 {
     }
 }
 
-fn is_hex_color_dark(hex: &str) -> bool {
+pub fn is_hex_color_dark(hex: &str) -> bool {
     let h = hex.trim().trim_start_matches('#');
     if h.len() != 6 {
         return false;
@@ -4652,5 +4776,84 @@ mod tests {
         assert!(detail.has_collaboration);
         assert!(detail.is_collaborative_host);
         assert_eq!(detail.catalog_id, "pl.u-ADUH999");
+    }
+
+    #[test]
+    fn custom_playlist_artwork_does_not_fallback_to_first_track_bg_color() {
+        let store = LibraryStore::new(None);
+        let mut pl = sample_lockup("p.custom1", "library-playlists");
+        pl.title = "Kesurupan".into();
+        pl.artwork_url = "/custom/cover-1.jpg".into();
+        pl.bg_color.clear();
+        store.save_playlists(vec![pl]);
+
+        let mut track = TrackItem::default();
+        track.id = "i.t1".into();
+        track.title = "Rock N Roll".into();
+        track.artwork_url = "/track/cover.jpg".into();
+        track.artwork_colors = vec!["#090909".into()];
+
+        let detail = store.local_playlist_detail("p.custom1", vec![track.clone()]);
+        assert_eq!(detail.artwork_url, "/custom/cover-1.jpg");
+        assert!(detail.bg_color.is_empty());
+
+        let mut pl_no_art = sample_lockup("p.noart", "library-playlists");
+        pl_no_art.title = "No Art".into();
+        pl_no_art.artwork_url.clear();
+        pl_no_art.bg_color.clear();
+        store.save_playlists(vec![pl_no_art]);
+
+        let detail_no_art = store.local_playlist_detail("p.noart", vec![track]);
+        assert_eq!(detail_no_art.bg_color, "#090909");
+    }
+
+    #[test]
+    fn update_and_clear_playlist_bg_color_updates_nested_and_detail() {
+        let store = LibraryStore::new(None);
+        let mut folder = sample_lockup("daap.pl.10", "library-playlist-folders");
+        folder.is_folder = true;
+        let mut child = sample_lockup("p.nested1", "library-playlists");
+        child.artwork_url = "/custom/art1.jpg".into();
+        folder.children = vec![child];
+        store.save_playlists(vec![folder]);
+
+        let detail = store.local_playlist_detail("p.nested1", Vec::new());
+        store.save_detail(LibraryDetailKind::Playlist, "p.nested1", "en-US", detail);
+
+        store.update_playlist_bg_color("p.nested1", "#4884e0");
+        let updated = store
+            .get_detail(LibraryDetailKind::Playlist, "p.nested1", "en-US")
+            .expect("detail");
+        assert_eq!(updated.bg_color, "#4884e0");
+        assert!(updated.is_dark_ambient);
+
+        let items = store.playlists_items().expect("playlists");
+        assert_eq!(items[0].children[0].bg_color, "#4884e0");
+
+        store.clear_playlist_bg_color("p.nested1");
+        assert!(store.get_detail(LibraryDetailKind::Playlist, "p.nested1", "en-US").is_none());
+        let items_after = store.playlists_items().expect("playlists");
+        assert!(items_after[0].children[0].bg_color.is_empty());
+    }
+
+    #[test]
+    fn daap_containers_sync_drops_stale_bg_color_when_artwork_url_changes() {
+        let store = LibraryStore::new(None);
+        let mut initial = sample_lockup("p.artchange", "library-playlists");
+        initial.artwork_url = "/custom/v1.jpg".into();
+        initial.bg_color = "#4884e0".into();
+        store.apply_daap_containers_sync(vec![(42, 0, initial)], &[], true);
+
+        let mut same_art = sample_lockup("p.artchange", "library-playlists");
+        same_art.artwork_url = "/custom/v1.jpg".into();
+        same_art.bg_color.clear();
+        let (merged_same, _) = store.apply_daap_containers_sync(vec![(42, 0, same_art)], &[], false);
+        assert_eq!(merged_same[0].bg_color, "#4884e0");
+
+        let mut new_art = sample_lockup("p.artchange", "library-playlists");
+        new_art.artwork_url = "/custom/v2.jpg".into();
+        new_art.bg_color.clear();
+        let (merged_new, _) = store.apply_daap_containers_sync(vec![(42, 0, new_art)], &[], false);
+        assert!(merged_new[0].bg_color.is_empty());
     }
 }
