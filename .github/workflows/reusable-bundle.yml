@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       platform:
-        description: Target platform (macos-arm64, macos-x86_64, linux-x86_64, linux-aarch64, windows-x64, windows-arm64)
+        description: Target platform (macos for both architectures, linux-x86_64, linux-aarch64, windows-x64, windows-arm64)
         required: true
         type: string
       artifact-name:
@@ -28,8 +28,8 @@ env:
 jobs:
   bundle:
     name: ${{ inputs.platform }}
-    runs-on: ${{ fromJSON('{"macos-arm64":"xcode-27","macos-x86_64":"xcode-27","linux-x86_64":"ubuntu-24.04","linux-aarch64":"ubuntu-24.04-arm","windows-x64":"windows-latest","windows-arm64":"windows-11-arm"}')[inputs.platform] }}
-    timeout-minutes: 45
+    runs-on: ${{ fromJSON('{"macos":"xcode-27","linux-x86_64":"ubuntu-24.04","linux-aarch64":"ubuntu-24.04-arm","windows-x64":"windows-latest","windows-arm64":"windows-11-arm"}')[inputs.platform] }}
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,14 +41,25 @@ jobs:
           qt-version: ${{ env.QT_VERSION }}
           cache-prefix: ${{ inputs.cache-prefix }}
           cache-read-only: "false"
-          target: ${{ inputs.platform == 'macos-x86_64' && 'x86_64-apple-darwin' || '' }}
+          extra-target: ${{ inputs.platform == 'macos' && 'x86_64-apple-darwin' || '' }}
 
-      - name: Bundle macOS app
-        if: startsWith(inputs.platform, 'macos-')
+      - name: Bundle macOS app (arm64)
+        if: inputs.platform == 'macos'
         run: |
           bash scripts/bundle-macos.sh release
-          rm -f "target/AMuseic-${{ inputs.platform }}.zip"
-          (cd target && zip -9 -y -r "AMuseic-${{ inputs.platform }}.zip" AMuseic.app >/dev/null)
+          (cd target && zip -9 -y -r AMuseic-macos-arm64.zip AMuseic.app >/dev/null)
+
+      - name: Bundle macOS app (x86_64)
+        if: inputs.platform == 'macos'
+        env:
+          CARGO_BUILD_TARGET: x86_64-apple-darwin
+          ORT_LIB_LOCATION: ${{ runner.temp }}/ort-x86_64
+          ORT_PREFER_DYNAMIC_LINK: "1"
+        run: |
+          # The arm64 bundle's Qt frameworks are already thinned, so x86_64 needs a fresh one.
+          rm -rf target/AMuseic.app
+          bash scripts/bundle-macos.sh release
+          (cd target && zip -9 -y -r AMuseic-macos-x86_64.zip AMuseic.app >/dev/null)
 
       - name: Install Linux packaging tools
         if: startsWith(inputs.platform, 'linux-')
@@ -101,11 +112,13 @@ jobs:
           Move-Item -Force target\AMuseic-windows.zip "target\AMuseic-${{ inputs.platform }}.zip"
 
       - name: Upload macOS artifact
-        if: startsWith(inputs.platform, 'macos-')
+        if: inputs.platform == 'macos'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-name }}
-          path: target/AMuseic-${{ inputs.platform }}.zip
+          path: |
+            target/AMuseic-macos-arm64.zip
+            target/AMuseic-macos-x86_64.zip
           if-no-files-found: error
 
       - name: Upload Linux artifact

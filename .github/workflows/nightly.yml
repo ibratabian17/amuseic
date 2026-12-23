@@ -55,21 +55,12 @@ jobs:
               out.write(f"value={value}\n")
 
   macos:
-    name: macOS arm64
+    name: macOS
     needs: version
     uses: ./.github/workflows/reusable-bundle.yml
     with:
-      platform: macos-arm64
-      artifact-name: nightly-macos-arm64
-      cache-prefix: nightly
-
-  macos-intel:
-    name: macOS x86_64
-    needs: version
-    uses: ./.github/workflows/reusable-bundle.yml
-    with:
-      platform: macos-x86_64
-      artifact-name: nightly-macos-x86_64
+      platform: macos
+      artifact-name: nightly-macos
       cache-prefix: nightly
 
   linux:
@@ -164,7 +155,7 @@ jobs:
 
   publish:
     name: Publish nightly prerelease
-    needs: [version, notes, macos, macos-intel, linux, linux-arm, windows, windows-arm]
+    needs: [version, notes, macos, linux, linux-arm, windows, windows-arm]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:

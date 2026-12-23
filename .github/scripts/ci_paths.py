@@ -8,8 +8,7 @@ CHECKS = ("test", "macos", "linux", "windows")
 ALL_CHECKS = set(CHECKS)
 
 BUILD_MATRIX = (
-    ("macos", {"name": "macOS arm64", "os": "xcode-27"}),
-    ("macos", {"name": "macOS x86_64", "os": "xcode-27", "target": "x86_64-apple-darwin"}),
+    ("macos", {"name": "macOS", "os": "xcode-27", "extra_target": "x86_64-apple-darwin"}),
     ("linux", {"name": "Linux x86_64", "os": "ubuntu-26.04"}),
     ("linux", {"name": "Linux aarch64", "os": "ubuntu-26.04-arm"}),
     ("windows", {"name": "Windows x64", "os": "windows-latest"}),
@@ -59,6 +58,15 @@ def classify(paths: list[str]) -> dict[str, bool]:
     return {name: name in selected for name in CHECKS}
 
 
+def select(event_name: str, paths: list[str] | None) -> dict[str, bool]:
+    """Pass None for paths when the diff is unknown, which selects every check."""
+    result = {name: True for name in CHECKS} if paths is None else classify(paths)
+    # Nightly bundles both macOS architectures on the same push, and macOS runners are scarce.
+    if event_name == "push":
+        result["macos"] = False
+    return result
+
+
 def changed_paths(base: str, head: str) -> list[str]:
     data = subprocess.check_output(
         ["git", "diff", "--no-renames", "--name-only", "-z", base, head]
@@ -77,14 +85,13 @@ def main() -> None:
     head = os.environ.get("DIFF_HEAD", "HEAD")
 
     zero_sha = "0" * 40
-    if event_name == "workflow_dispatch" or not base or base == zero_sha:
-        result = {name: True for name in CHECKS}
-    else:
+    paths = None
+    if event_name != "workflow_dispatch" and base and base != zero_sha:
         try:
             paths = changed_paths(base, head)
-            result = classify(paths)
         except subprocess.CalledProcessError:
-            result = {name: True for name in CHECKS}
+            pass
+    result = select(event_name, paths)
 
     any_build = any(result[p] for p in ("macos", "linux", "windows"))
     matrix_json = build_matrix_json(result)

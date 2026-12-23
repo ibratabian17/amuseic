@@ -1,0 +1,66 @@
+name: Retry lost runners
+
+# GitHub gives up on a job when no hosted runner picks it up in about 15 minutes, which
+# mostly hits macOS. Rerun those jobs, at most twice per run.
+
+on:
+  workflow_run:
+    workflows: [CI, Nightly, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    name: Rerun jobs that never got a runner
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+      && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Rerun lost jobs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          set -euo pipefail
+          jobs="$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs" \
+            --jq '.jobs[] | [.id, .conclusion, .runner_id // 0] | @tsv')"
+
+          if grep -qE $'\t(failure|timed_out)\t' <<< "$jobs"; then
+            echo "A job really failed, so a rerun would not turn this run green."
+            exit 0
+          fi
+
+          # Jobs cancelled by a person or a newer push also have no runner; only the annotation differs.
+          lost=0
+          while IFS=$'\t' read -r id conclusion runner; do
+            [[ "$conclusion" == "cancelled" && "$runner" == "0" ]] || continue
+            messages="$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message')"
+            if grep -qF 'not acquired by Runner' <<< "$messages"; then
+              lost=$((lost + 1))
+            fi
+          done <<< "$jobs"
+          if [[ "$lost" -eq 0 ]]; then
+            echo "No job was lost to a missing runner."
+            exit 0
+          fi
+
+          # Rerunning an older run would cancel the newer one in the same concurrency group.
+          latest="$(gh run list --repo "$REPO" --workflow "$WORKFLOW_ID" --branch "$HEAD_BRANCH" \
+            --event "$EVENT" --limit 1 --json databaseId --jq '.[0].databaseId')"
+          if [[ "$latest" != "$RUN_ID" ]]; then
+            echo "Run $latest is newer, so this one stays as it is."
+            exit 0
+          fi
+
+          echo "Rerunning $lost job(s) that never got a runner."
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed

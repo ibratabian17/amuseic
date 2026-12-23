@@ -66,23 +66,13 @@ jobs:
               out.write(f"tag={tag}\n")
 
   macos:
-    name: Bundle (macOS arm64)
+    name: Bundle (macOS)
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     uses: ./.github/workflows/reusable-bundle.yml
     with:
-      platform: macos-arm64
-      artifact-name: AMuseic-macos-arm64
-      cache-prefix: release
-
-  macos-intel:
-    name: Bundle (macOS x86_64)
-    needs: check-version
-    if: needs.check-version.outputs.should_release == 'true'
-    uses: ./.github/workflows/reusable-bundle.yml
-    with:
-      platform: macos-x86_64
-      artifact-name: AMuseic-macos-x86_64
+      platform: macos
+      artifact-name: AMuseic-macos
       cache-prefix: release
 
   linux:
@@ -127,7 +117,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release (${{ needs.check-version.outputs.tag }})
-    needs: [check-version, macos, macos-intel, linux, linux-arm, windows, windows-arm]
+    needs: [check-version, macos, linux, linux-arm, windows, windows-arm]
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 10

@@ -30,7 +30,20 @@ class TestCiPaths(unittest.TestCase):
     def test_crates_change_selects_all(self):
         result = ci_paths.classify(["crates/amuseic-app/src/main.rs"])
         self.assertEqual(result, {"test": True, "macos": True, "linux": True, "windows": True})
-        self.assertEqual(len(json.loads(ci_paths.build_matrix_json(result))), 6)
+        self.assertEqual(len(json.loads(ci_paths.build_matrix_json(result))), 5)
+
+    def test_push_leaves_macos_to_nightly(self):
+        everything_else = {"test": True, "macos": False, "linux": True, "windows": True}
+        self.assertEqual(ci_paths.select("push", ["Cargo.toml"]), everything_else)
+        self.assertEqual(ci_paths.select("push", None), everything_else)
+
+    def test_other_events_build_macos(self):
+        self.assertTrue(ci_paths.select("pull_request", ["Cargo.toml"])["macos"])
+        self.assertTrue(ci_paths.select("workflow_dispatch", None)["macos"])
+
+    def test_macos_uses_one_runner_for_both_architectures(self):
+        matrix = json.loads(ci_paths.build_matrix_json(ci_paths.classify(["scripts/bundle-macos.sh"])))
+        self.assertEqual(matrix, [{"name": "macOS", "os": "xcode-27", "extra_target": "x86_64-apple-darwin"}])
 
     def test_release_workflow_change_skips_ci_builds(self):
         result = ci_paths.classify([".github/workflows/nightly.yml", ".github/workflows/release.yml"])

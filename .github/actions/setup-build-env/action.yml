@@ -18,8 +18,8 @@ inputs:
     description: Avoid saving new Cargo or Qt caches (for pull requests)
     required: false
     default: 'false'
-  target:
-    description: Optional Cargo target triple for cross-compilation (e.g. x86_64-apple-darwin)
+  extra-target:
+    description: Optional Rust target to install next to the host one (e.g. x86_64-apple-darwin)
     required: false
     default: ''
 
@@ -69,17 +69,14 @@ runs:
     - name: Install Rust toolchain
       uses: dtolnay/rust-toolchain@stable
       with:
-        targets: ${{ inputs.target }}
-
-    - name: Configure Cargo target
-      if: inputs.target != ''
-      shell: bash
-      run: echo "CARGO_BUILD_TARGET=${{ inputs.target }}" >> "${GITHUB_ENV}"
+        targets: ${{ inputs.extra-target }}
 
     - name: Cache Cargo artifacts
       uses: Swatinem/rust-cache@v2
       with:
-        key: ${{ inputs.cache-prefix }}-${{ runner.os }}-${{ inputs.target || runner.arch }}-qt-${{ inputs.qt == 'true' && inputs.qt-version || 'none' }}
+        key: ${{ inputs.cache-prefix }}-${{ runner.os }}-${{ runner.arch }}-qt-${{ inputs.qt == 'true' && inputs.qt-version || 'none' }}
+        # CI skips macOS on main, so its pull requests can only restore the cache Nightly saves.
+        shared-key: ${{ runner.os == 'macOS' && format('macos-qt-{0}', inputs.qt-version) || '' }}
         save-if: ${{ inputs.cache-read-only != 'true' }}
 
     - name: Resolve aqtinstall target
@@ -242,7 +239,7 @@ runs:
         key: qt-${{ runner.os }}-${{ steps.qt-target.outputs.arch }}-${{ inputs.qt-version }}-qtmultimedia-qtshadertools
 
     - name: Restore ONNX Runtime cache (macOS x86_64)
-      if: runner.os == 'macOS' && inputs.target == 'x86_64-apple-darwin'
+      if: runner.os == 'macOS' && inputs.extra-target == 'x86_64-apple-darwin'
       id: cache-ort-macos-x86_64
       uses: actions/cache/restore@v4
       with:
@@ -250,7 +247,7 @@ runs:
         key: ort-macos-x86_64-1.23.2
 
     - name: Install ONNX Runtime 1.23.2 (macOS x86_64)
-      if: runner.os == 'macOS' && inputs.target == 'x86_64-apple-darwin' && steps.cache-ort-macos-x86_64.outputs.cache-hit != 'true'
+      if: runner.os == 'macOS' && inputs.extra-target == 'x86_64-apple-darwin' && steps.cache-ort-macos-x86_64.outputs.cache-hit != 'true'
       shell: bash
       run: |
         ORT_DIR="${RUNNER_TEMP}/ort-x86_64"
@@ -263,16 +260,8 @@ runs:
         ln -sf libonnxruntime.1.23.2.dylib "${ORT_DIR}/libonnxruntime.dylib"
         rm -rf "${TMP_WHL}"
 
-    - name: Configure ONNX Runtime environment (macOS x86_64)
-      if: runner.os == 'macOS' && inputs.target == 'x86_64-apple-darwin'
-      shell: bash
-      run: |
-        ORT_DIR="${RUNNER_TEMP}/ort-x86_64"
-        echo "ORT_LIB_LOCATION=${ORT_DIR}" >> "${GITHUB_ENV}"
-        echo "ORT_PREFER_DYNAMIC_LINK=1" >> "${GITHUB_ENV}"
-
     - name: Save ONNX Runtime cache (macOS x86_64)
-      if: runner.os == 'macOS' && inputs.target == 'x86_64-apple-darwin' && inputs.cache-read-only != 'true' && steps.cache-ort-macos-x86_64.outputs.cache-hit != 'true'
+      if: runner.os == 'macOS' && inputs.extra-target == 'x86_64-apple-darwin' && inputs.cache-read-only != 'true' && steps.cache-ort-macos-x86_64.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ runner.temp }}/ort-x86_64
