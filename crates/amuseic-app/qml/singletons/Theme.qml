@@ -180,6 +180,7 @@ QtObject {
     property string fullscreenRightPaneMode: "lyrics"
     property bool lyricsDrawerOpen: false
     property bool queueDrawerOpen: false
+    property var collapsedPlaylistFolders: []
     property bool lyricsShowTranslation: false
     property bool lyricsShowTransliteration: false
     property string downloadAudioQuality: "aac"
@@ -910,6 +911,7 @@ QtObject {
             if (s.fullscreenRightPaneMode === "lyrics" || s.fullscreenRightPaneMode === "queue" || s.fullscreenRightPaneMode === "clean") fullscreenRightPaneMode = s.fullscreenRightPaneMode
             if (typeof s.lyricsDrawerOpen === "boolean") lyricsDrawerOpen = s.lyricsDrawerOpen
             if (typeof s.queueDrawerOpen === "boolean") queueDrawerOpen = s.queueDrawerOpen
+            if (Array.isArray(s.collapsedPlaylistFolders)) collapsedPlaylistFolders = s.collapsedPlaylistFolders
             if (typeof s.lyricsShowTranslation === "boolean") lyricsShowTranslation = s.lyricsShowTranslation
             if (typeof s.lyricsShowTransliteration === "boolean") lyricsShowTransliteration = s.lyricsShowTransliteration
             if (typeof s.downloadAudioQuality === "string") downloadAudioQuality = s.downloadAudioQuality
@@ -1072,6 +1074,7 @@ QtObject {
             fullscreenRightPaneMode: fullscreenRightPaneMode,
             lyricsDrawerOpen: lyricsDrawerOpen,
             queueDrawerOpen: queueDrawerOpen,
+            collapsedPlaylistFolders: collapsedPlaylistFolders,
             lyricsShowTranslation: lyricsShowTranslation,
             lyricsShowTransliteration: lyricsShowTransliteration,
             downloadAudioQuality: downloadAudioQuality,
@@ -1328,6 +1331,7 @@ QtObject {
     onFullscreenRightPaneModeChanged: saveSettings()
     onLyricsDrawerOpenChanged: saveSettings()
     onQueueDrawerOpenChanged: saveSettings()
+    onCollapsedPlaylistFoldersChanged: saveSettings()
     onLyricsShowTranslationChanged: saveSettings()
     onLyricsShowTransliterationChanged: saveSettings()
     onDownloadAudioQualityChanged: saveSettings()
