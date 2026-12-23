@@ -615,6 +615,26 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "Não foi possível ativar: @@error@@"
   },
+  "Amuseic.Handoff.IntroLater": {
+    "description": "Last line of the Continue on iPhone introduction. @@menu@@ is the Cast to Device menu item.",
+    "value": "Para encontrar isso depois, abra o menu ••• do player e escolha “@@menu@@”."
+  },
+  "Amuseic.Handoff.IntroStepAdd": {
+    "description": "Step 2 of the Continue on iPhone introduction.",
+    "value": "Adicione o atalho ao iPhone."
+  },
+  "Amuseic.Handoff.IntroStepRun": {
+    "description": "Step 3 of the Continue on iPhone introduction. \"It\" is the shortcut.",
+    "value": "Execute-o no iPhone enquanto a música toca aqui. O AMuseic pausa e o iPhone continua do mesmo ponto."
+  },
+  "Amuseic.Handoff.IntroStepTurnOn": {
+    "description": "Step 1 of the Continue on iPhone introduction.",
+    "value": "Ative o botão abaixo."
+  },
+  "Amuseic.Handoff.IntroTitle": {
+    "description": "Title of the window that introduces Continue on iPhone once.",
+    "value": "Continue ouvindo no iPhone"
+  },
   "Amuseic.Handoff.ShortcutLinkHint": {
     "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
     "value": "Abra este link no iPhone para adicionar o atalho. Clique para copiar."

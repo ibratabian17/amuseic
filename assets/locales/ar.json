@@ -615,6 +615,26 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "تعذّر التفعيل: @@error@@"
   },
+  "Amuseic.Handoff.IntroLater": {
+    "description": "Last line of the Continue on iPhone introduction. @@menu@@ is the Cast to Device menu item.",
+    "value": "للعثور على هذا لاحقًا، افتح قائمة ••• في المشغّل واختر “@@menu@@”."
+  },
+  "Amuseic.Handoff.IntroStepAdd": {
+    "description": "Step 2 of the Continue on iPhone introduction.",
+    "value": "أضف الاختصار إلى iPhone."
+  },
+  "Amuseic.Handoff.IntroStepRun": {
+    "description": "Step 3 of the Continue on iPhone introduction. \"It\" is the shortcut.",
+    "value": "شغّله على iPhone أثناء تشغيل الموسيقى هنا. يتوقف AMuseic مؤقتًا ويتابع iPhone من الموضع نفسه."
+  },
+  "Amuseic.Handoff.IntroStepTurnOn": {
+    "description": "Step 1 of the Continue on iPhone introduction.",
+    "value": "شغّل المفتاح أدناه."
+  },
+  "Amuseic.Handoff.IntroTitle": {
+    "description": "Title of the window that introduces Continue on iPhone once.",
+    "value": "تابع الاستماع على iPhone"
+  },
   "Amuseic.Handoff.ShortcutLinkHint": {
     "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
     "value": "افتح هذا الرابط على iPhone لإضافة الاختصار. انقر للنسخ."

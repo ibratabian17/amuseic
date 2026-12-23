@@ -615,6 +615,26 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "เปิดใช้ไม่ได้: @@error@@"
   },
+  "Amuseic.Handoff.IntroLater": {
+    "description": "Last line of the Continue on iPhone introduction. @@menu@@ is the Cast to Device menu item.",
+    "value": "หากต้องการค้นหาในภายหลัง ให้เปิดเมนู ••• ของเครื่องเล่นแล้วเลือก “@@menu@@”"
+  },
+  "Amuseic.Handoff.IntroStepAdd": {
+    "description": "Step 2 of the Continue on iPhone introduction.",
+    "value": "เพิ่มคำสั่งลัดไปยัง iPhone ของคุณ"
+  },
+  "Amuseic.Handoff.IntroStepRun": {
+    "description": "Step 3 of the Continue on iPhone introduction. \"It\" is the shortcut.",
+    "value": "เรียกใช้บน iPhone ขณะที่เพลงกำลังเล่นอยู่ที่นี่ AMuseic จะหยุดชั่วคราวและ iPhone จะเล่นต่อจากจุดเดิม"
+  },
+  "Amuseic.Handoff.IntroStepTurnOn": {
+    "description": "Step 1 of the Continue on iPhone introduction.",
+    "value": "เปิดสวิตช์ด้านล่าง"
+  },
+  "Amuseic.Handoff.IntroTitle": {
+    "description": "Title of the window that introduces Continue on iPhone once.",
+    "value": "ฟังต่อบน iPhone ของคุณ"
+  },
   "Amuseic.Handoff.ShortcutLinkHint": {
     "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
     "value": "เปิดลิงก์นี้บน iPhone ของคุณเพื่อเพิ่มคำสั่งลัด คลิกเพื่อคัดลอก"

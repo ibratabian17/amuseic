@@ -615,6 +615,26 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "Δεν ήταν δυνατή η ενεργοποίηση: @@error@@"
   },
+  "Amuseic.Handoff.IntroLater": {
+    "description": "Last line of the Continue on iPhone introduction. @@menu@@ is the Cast to Device menu item.",
+    "value": "Για να το βρείτε αργότερα, ανοίξτε το μενού ••• του προγράμματος αναπαραγωγής και επιλέξτε «@@menu@@»."
+  },
+  "Amuseic.Handoff.IntroStepAdd": {
+    "description": "Step 2 of the Continue on iPhone introduction.",
+    "value": "Προσθέστε τη συντόμευση στο iPhone."
+  },
+  "Amuseic.Handoff.IntroStepRun": {
+    "description": "Step 3 of the Continue on iPhone introduction. \"It\" is the shortcut.",
+    "value": "Εκτελέστε τη στο iPhone ενώ παίζει μουσική εδώ. Το AMuseic σταματά προσωρινά και το iPhone συνεχίζει από το ίδιο σημείο."
+  },
+  "Amuseic.Handoff.IntroStepTurnOn": {
+    "description": "Step 1 of the Continue on iPhone introduction.",
+    "value": "Ενεργοποιήστε τον διακόπτη παρακάτω."
+  },
+  "Amuseic.Handoff.IntroTitle": {
+    "description": "Title of the window that introduces Continue on iPhone once.",
+    "value": "Συνεχίστε την ακρόαση στο iPhone"
+  },
   "Amuseic.Handoff.ShortcutLinkHint": {
     "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
     "value": "Ανοίξτε αυτόν τον σύνδεσμο στο iPhone για να προσθέσετε τη συντόμευση. Κάντε κλικ για αντιγραφή."

@@ -345,6 +345,8 @@ fn main() {
         "qml/overlays/MiniPlayerWindow.qml",
         "qml/overlays/VideoPlayer.qml",
         "qml/overlays/CastPickerModal.qml",
+        "qml/overlays/HandoffIntroModal.qml",
+        "qml/overlays/HandoffSetup.qml",
         "qml/overlays/CastTvView.qml",
         "qml/overlays/CastLocalWindow.qml",
         "qml/overlays/SocialProfileEditorModal.qml",

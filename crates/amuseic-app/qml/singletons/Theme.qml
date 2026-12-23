@@ -113,6 +113,7 @@ QtObject {
     property string audioQuality: "aac"
     property bool songCacheEnabled: true
     property bool captureMediaKeys: false
+    property bool handoffIntroSeen: false
     property int songCacheMaxMb: 512
     property var downloadedIds: []
     property var downloadingIds: []
@@ -863,6 +864,7 @@ QtObject {
             if (typeof s.audioQuality === "string") audioQuality = s.audioQuality
             if (typeof s.songCacheEnabled === "boolean") songCacheEnabled = s.songCacheEnabled
             if (typeof s.captureMediaKeys === "boolean") captureMediaKeys = s.captureMediaKeys
+            if (typeof s.handoffIntroSeen === "boolean") handoffIntroSeen = s.handoffIntroSeen
             if (typeof s.songCacheMaxMb === "number") songCacheMaxMb = Math.max(64, Math.min(8192, Math.round(s.songCacheMaxMb)))
             if (typeof s.singFeatureEnabled === "boolean") singFeatureEnabled = s.singFeatureEnabled
             if (typeof s.singBackend === "string") singBackend = s.singBackend
@@ -1030,6 +1032,7 @@ QtObject {
             audioQuality: audioQuality,
             songCacheEnabled: songCacheEnabled,
             captureMediaKeys: captureMediaKeys,
+            handoffIntroSeen: handoffIntroSeen,
             songCacheMaxMb: songCacheMaxMb,
             singFeatureEnabled: singFeatureEnabled,
             singBackend: singBackend,
@@ -1240,6 +1243,7 @@ QtObject {
     onGaplessPlaybackChanged: saveSettings()
     onSoundCheckChanged: saveSettings()
     onCaptureMediaKeysChanged: saveSettings()
+    onHandoffIntroSeenChanged: saveSettings()
     onCrossfadeModeChanged: saveSettings()
     onCrossfadeDurationSecChanged: saveSettings()
     onEqEnabledChanged: saveSettings()
