@@ -88,7 +88,8 @@ trap cleanup EXIT INT TERM
 if (( show_all )); then
     tail -n +1 -F "$log" &
 else
-    tail -n +1 -F "$log" | grep --line-buffered -E '^\[amuseic' &
+    # In a pipeline $! would be grep's PID, and tail would outlive the script.
+    tail -n +1 -F "$log" > >(grep --line-buffered -E '^\[amuseic') &
 fi
 tail_pid=$!
 
