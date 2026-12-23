@@ -16,18 +16,18 @@ Rectangle {
     property string storefront: "us"
     property var pinsList: []
     property var playlistsList: []
-    property var expandedFolders: ({})
 
     function isFolderExpanded(folderId) {
         if (!folderId) return true
-        return expandedFolders[folderId] !== false
+        return !Theme.collapsedPlaylistFolders.includes(folderId)
     }
 
     function toggleFolderExpanded(folderId) {
         if (!folderId) return
-        const next = Object.assign({}, expandedFolders)
-        next[folderId] = !isFolderExpanded(folderId)
-        expandedFolders = next
+        const collapsed = Theme.collapsedPlaylistFolders
+        Theme.collapsedPlaylistFolders = isFolderExpanded(folderId)
+            ? collapsed.concat(folderId)
+            : collapsed.filter(id => id !== folderId)
     }
 
     readonly property var sidebarPlaylistRows: {
