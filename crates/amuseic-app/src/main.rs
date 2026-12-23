@@ -5,6 +5,8 @@
 
 mod animated_artwork_cache;
 mod artwork_color;
+#[cfg(all(test, target_os = "macos"))]
+mod blur_sync_tests;
 mod bridge;
 mod external_lyrics;
 mod integrations;

@@ -25,6 +25,7 @@
 #include <QNetworkRequest>
 #include <QQuickWindow>
 #include <QRandomGenerator>
+#include <QSGDynamicTexture>
 #include <QSGGeometry>
 #include <QSGGeometryNode>
 #include <QSGRenderNode>
@@ -2575,10 +2576,8 @@ public:
         }
     }
 
-    // Runs AFTER QSGRenderer::preprocess() has updated all QSGLayers (scrollViewportContainer
-    // and any nested Artist-page ShaderEffectSources) and BEFORE cb->beginPass(mainRt).
-    // No dynTex->updateTexture() call is needed, giving exact 0-frame-lag sync with zero
-    // re-entrancy and full SharedKawasePyramid reuse across all GlassBackdrop panels.
+    // Runs before the pass that draws this node begins. Inside another item's layer or
+    // capture that can be earlier than Qt refreshes the source layer.
     void prepare() override {
         m_canRender = false;
         m_finalSrb = nullptr;
@@ -2606,6 +2605,10 @@ public:
         QSize srcTexSize;
         if (m_connectedProvider) {
             if (QSGTexture *sgTex = m_connectedProvider->texture()) {
+                // No-op when already fresh. Skipping it caches last frame's blur for every panel.
+                if (auto *layer = qobject_cast<QSGDynamicTexture *>(sgTex)) {
+                    layer->updateTexture();
+                }
                 if (sgTex->isAtlasTexture()) {
                     QRhiResourceUpdateBatch *atlasBatch = m_rhi->nextResourceUpdateBatch();
                     if (QSGTexture *standalone = sgTex->removedFromAtlas(atlasBatch)) {
