@@ -769,9 +769,47 @@ fn spawn_daap_artwork_hydration(
             }
         }
         if is_current_epoch(epoch) {
+            hydrate_uploaded_artwork(epoch, &client, &store, &lang).await;
+        }
+        if is_current_epoch(epoch) {
             DAAP_ARTWORK_HYDRATION_IN_FLIGHT.store(false, Ordering::Release);
         }
     });
+}
+
+/// Uploads have no catalog song to take a cover from, and their signed covers expire
+/// after a day, so both come from the library API.
+async fn hydrate_uploaded_artwork(
+    epoch: u64,
+    client: &AmpClient,
+    store: &LibraryStore,
+    lang: &str,
+) {
+    let album_ids = store.uploaded_albums_needing_artwork(now_unix_secs());
+    let mut fetched = std::collections::HashMap::new();
+    for batch in album_ids.chunks(endpoints::LIBRARY_ALBUM_ARTWORK_BATCH) {
+        match endpoints::fetch_library_album_artworks(client, lang, batch).await {
+            Ok(covers) => fetched.extend(covers),
+            Err(err) => {
+                log_error("library-sync", &format!("upload covers failed: {err}"));
+                break;
+            }
+        }
+        if !is_current_epoch(epoch) {
+            return;
+        }
+    }
+    if store.apply_hydrated_album_artworks(&fetched) {
+        log_info(
+            "library-sync",
+            &format!(
+                "refreshed upload covers: {} of {} albums",
+                fetched.len(),
+                album_ids.len()
+            ),
+        );
+        publish_refresh(None);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

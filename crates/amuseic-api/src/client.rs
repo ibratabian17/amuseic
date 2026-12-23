@@ -1,4 +1,5 @@
 use crate::query::AmpQuery;
+use amuseic_core::civil_time::unix_secs_from_utc;
 use amuseic_core::song_list::SongList;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::Value;
@@ -938,18 +939,8 @@ fn parse_http_date_ms(s: &str) -> Option<u64> {
     let hour: i64 = hms.next()?.parse().ok()?;
     let min: i64 = hms.next()?.parse().ok()?;
     let sec: i64 = hms.next()?.parse().ok()?;
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = if month > 2 { month - 3 } else { month + 9 };
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146097 + doe - 719468;
-    let total_secs = days * 86400 + hour * 3600 + min * 60 + sec;
-    if total_secs < 0 {
-        return None;
-    }
-    Some((total_secs as u64).saturating_mul(1000))
+    let secs = unix_secs_from_utc(year, month, day, hour, min, sec)?;
+    Some(secs.saturating_mul(1000))
 }
 
 fn parse_retry_after_secs(s: &str, now_ms: u64) -> Option<u64> {
