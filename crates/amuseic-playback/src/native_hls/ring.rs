@@ -1,5 +1,5 @@
 use crate::sing::{DEMUCS_SAMPLE_RATE, DEMUCS_SEGMENT_SAMPLES};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -21,8 +21,14 @@ pub(super) struct StereoFrame {
 #[repr(align(64))]
 struct CachePadded<T>(T);
 
+type StereoCells = Box<[std::cell::UnsafeCell<[f32; 2]>]>;
+
 pub(super) struct SpscFrameRing {
-    buf: Box<[std::cell::UnsafeCell<StereoFrame>]>,
+    inst: StereoCells,
+    // All zero, and so without memory behind it, until Sing Mode first separates a song.
+    vocals: StereoCells,
+    // Never goes back to false. Set before the `write_pos` release that publishes the first vocals.
+    has_vocals: AtomicBool,
     mask: usize,
     read_pos: CachePadded<AtomicUsize>,
     write_pos: CachePadded<AtomicUsize>,
@@ -37,11 +43,13 @@ unsafe impl Sync for SpscFrameRing {}
 impl SpscFrameRing {
     pub(super) fn with_capacity(min_frames: usize) -> Self {
         let cap = min_frames.max(4096).next_power_of_two();
-        // SAFETY: a frame is four `f32`s, for which all-zero bytes are valid silence.
+        // SAFETY: a cell is two `f32`s, for which all-zero bytes are valid silence.
         // Zeroed pages take no memory until audio is first written to them.
-        let buf = unsafe { Box::new_zeroed_slice(cap).assume_init() };
+        let silence = || unsafe { Box::new_zeroed_slice(cap).assume_init() };
         Self {
-            buf,
+            inst: silence(),
+            vocals: silence(),
+            has_vocals: AtomicBool::new(false),
             mask: cap - 1,
             read_pos: CachePadded(AtomicUsize::new(0)),
             write_pos: CachePadded(AtomicUsize::new(0)),
@@ -102,27 +110,17 @@ impl SpscFrameRing {
         }
         let start = w & self.mask;
         let first = (cap - start).min(take);
-        let base_ptr = self.buf.as_ptr() as *mut StereoFrame;
+        let rem = take - first;
+        let inst = self.inst.as_ptr() as *mut [f32; 2];
         // SAFETY: `[w, w + take)` is disjoint from consumer `[r, w)` and split at `cap`.
         unsafe {
-            for i in 0..first {
-                let idx = i * 2;
-                *base_ptr.add(start + i) = StereoFrame {
-                    inst_l: *stereo.get_unchecked(idx),
-                    inst_r: *stereo.get_unchecked(idx + 1),
-                    voc_l: 0.0,
-                    voc_r: 0.0,
-                };
-            }
-            let rem = take - first;
-            for i in 0..rem {
-                let idx = (first + i) * 2;
-                *base_ptr.add(i) = StereoFrame {
-                    inst_l: *stereo.get_unchecked(idx),
-                    inst_r: *stereo.get_unchecked(idx + 1),
-                    voc_l: 0.0,
-                    voc_r: 0.0,
-                };
+            let src = stereo.as_ptr().cast::<[f32; 2]>();
+            std::ptr::copy_nonoverlapping(src, inst.add(start), first);
+            std::ptr::copy_nonoverlapping(src.add(first), inst, rem);
+            if self.has_vocals.load(Ordering::Relaxed) {
+                let vocals = self.vocals.as_ptr() as *mut [f32; 2];
+                std::ptr::write_bytes(vocals.add(start), 0, first);
+                std::ptr::write_bytes(vocals, 0, rem);
             }
         }
         self.write_pos
@@ -145,15 +143,15 @@ impl SpscFrameRing {
         if take == 0 {
             return 0;
         }
-        let start = w & self.mask;
-        let first = (cap - start).min(take);
-        let rem = take - first;
-        let base_ptr = self.buf.as_ptr() as *mut StereoFrame;
-        // SAFETY: Contiguous slices in `[w, w + take)` are disjoint from consumer `[r, w)`.
-        unsafe {
-            std::ptr::copy_nonoverlapping(frames.as_ptr(), base_ptr.add(start), first);
-            if rem > 0 {
-                std::ptr::copy_nonoverlapping(frames.as_ptr().add(first), base_ptr, rem);
+        self.has_vocals.store(true, Ordering::Relaxed);
+        let inst = self.inst.as_ptr() as *mut [f32; 2];
+        let vocals = self.vocals.as_ptr() as *mut [f32; 2];
+        for (i, f) in frames[..take].iter().enumerate() {
+            let slot = w.wrapping_add(i) & self.mask;
+            // SAFETY: slots in `[w, w + take)` are disjoint from consumer `[r, w)`.
+            unsafe {
+                *inst.add(slot) = [f.inst_l, f.inst_r];
+                *vocals.add(slot) = [f.voc_l, f.voc_r];
             }
         }
         self.write_pos
@@ -182,6 +180,27 @@ impl SpscFrameRing {
         }
     }
 
+    /// # Safety
+    /// The producer must not be writing the slot at `pos`.
+    #[inline]
+    unsafe fn frame(&self, pos: usize, has_vocals: bool) -> StereoFrame {
+        let slot = pos & self.mask;
+        // SAFETY: upheld by the caller.
+        let [inst_l, inst_r] = unsafe { *self.inst[slot].get() };
+        let [voc_l, voc_r] = if has_vocals {
+            // SAFETY: upheld by the caller.
+            unsafe { *self.vocals[slot].get() }
+        } else {
+            [0.0; 2]
+        };
+        StereoFrame {
+            inst_l,
+            inst_r,
+            voc_l,
+            voc_r,
+        }
+    }
+
     #[inline]
     pub(super) fn pop_into(&self, dst: &mut [StereoFrame], local_flush_epoch: &mut u64) -> usize {
         self.apply_flush(local_flush_epoch);
@@ -192,17 +211,10 @@ impl SpscFrameRing {
         if take == 0 {
             return 0;
         }
-        let cap = self.capacity();
-        let start = r & self.mask;
-        let first = (cap - start).min(take);
-        let rem = take - first;
-        let base_ptr = self.buf.as_ptr() as *const StereoFrame;
-        // SAFETY: Contiguous slices in `[r, r + take)` were published with Release by producer.
-        unsafe {
-            std::ptr::copy_nonoverlapping(base_ptr.add(start), dst.as_mut_ptr(), first);
-            if rem > 0 {
-                std::ptr::copy_nonoverlapping(base_ptr, dst.as_mut_ptr().add(first), rem);
-            }
+        let has_vocals = self.has_vocals.load(Ordering::Relaxed);
+        for (i, frame) in dst[..take].iter_mut().enumerate() {
+            // SAFETY: slots in `[r, r + take)` were published with Release by producer.
+            *frame = unsafe { self.frame(r.wrapping_add(i), has_vocals) };
         }
         self.read_pos
             .0
@@ -227,11 +239,11 @@ impl SpscFrameRing {
         let _guard = self.producer_lock.lock();
         let (start, avail) = self.staged_bounds();
         let limit = avail.min(max_frames);
+        let has_vocals = self.has_vocals.load(Ordering::Relaxed);
         let mut trimmed = 0usize;
         while trimmed < limit {
-            let slot = start.wrapping_add(trimmed) & self.mask;
             // SAFETY: Ring is inactive (`next_ready == false`) and `producer_lock` is held.
-            let f = unsafe { *self.buf[slot].get() };
+            let f = unsafe { self.frame(start.wrapping_add(trimmed), has_vocals) };
             if (f.inst_l + f.voc_l).abs() > threshold || (f.inst_r + f.voc_r).abs() > threshold {
                 break;
             }
@@ -252,11 +264,11 @@ impl SpscFrameRing {
         if n == 0 {
             return 0.0;
         }
+        let has_vocals = self.has_vocals.load(Ordering::Relaxed);
         let mut sum = 0.0f64;
         for i in 0..n {
-            let slot = start.wrapping_add(i) & self.mask;
             // SAFETY: Ring is inactive (`next_ready == false`) and `producer_lock` is held.
-            let f = unsafe { *self.buf[slot].get() };
+            let f = unsafe { self.frame(start.wrapping_add(i), has_vocals) };
             let l = f64::from(f.inst_l + f.voc_l);
             let r = f64::from(f.inst_r + f.voc_r);
             sum += l * l + r * r;
@@ -305,7 +317,6 @@ impl RingSpaceGate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -360,6 +371,40 @@ mod tests {
         let mut buf = vec![StereoFrame::default(); 10];
         assert_eq!(ring.pop_into(&mut buf, &mut local_epoch), 10);
         assert_eq!(buf[0].inst_l, 100.0);
+    }
+
+    #[test]
+    fn vocals_stay_with_their_frames_and_never_leak_into_plain_audio() {
+        let ring = SpscFrameRing::with_capacity(4096);
+        let mut epoch = 0u64;
+        let mut out = vec![StereoFrame::default(); 4096];
+        let plain: Vec<f32> = (0..3000).flat_map(|i| [i as f32, -(i as f32)]).collect();
+        let sung: Vec<StereoFrame> = (0..3000)
+            .map(|i| StereoFrame {
+                inst_l: i as f32,
+                inst_r: i as f32 + 0.5,
+                voc_l: -(i as f32) - 1.0,
+                voc_r: -(i as f32) - 1.5,
+            })
+            .collect();
+        // Three rounds, so each kind wraps around and lands on slots the other one used.
+        for _ in 0..3 {
+            assert_eq!(ring.push_stereo_interleaved(&plain), 3000);
+            assert_eq!(ring.push_frames_slice(&sung), 1096);
+            assert_eq!(ring.pop_into(&mut out, &mut epoch), 4096);
+            for (i, f) in out[..3000].iter().enumerate() {
+                assert_eq!(
+                    (f.inst_l, f.inst_r, f.voc_l, f.voc_r),
+                    (i as f32, -(i as f32), 0.0, 0.0)
+                );
+            }
+            for (f, want) in out[3000..].iter().zip(&sung) {
+                assert_eq!(
+                    (f.inst_l, f.inst_r, f.voc_l, f.voc_r),
+                    (want.inst_l, want.inst_r, want.voc_l, want.voc_r)
+                );
+            }
+        }
     }
 
     #[test]

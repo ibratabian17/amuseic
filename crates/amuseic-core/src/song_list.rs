@@ -1,22 +1,23 @@
 //! Compact, read-only storage for the whole song library.
 
 use crate::models::{ArtistCredit, TrackItem};
+use crate::pool::{FileBacked, Pool, PoolBuilder};
+use bytemuck::NoUninit;
 use serde::de::{SeqAccess, Visitor};
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::{HashMap, HashSet};
-use std::hash::{BuildHasher, Hash, RandomState};
+use std::collections::HashSet;
 
 /// Every song in the library, at roughly a quarter of the memory of a `Vec<TrackItem>`.
 ///
 /// Songs share their text: a title, artist or artwork URL is stored once however many songs use
-/// it. No two songs share an id: the first one added wins. Build one with [`SongListBuilder`] or `collect()`; to change it, collect a new one.
+/// it, and all of it sits in temporary files the system can page out. No two songs share an id: the first one added wins. Build one with [`SongListBuilder`] or `collect()`; to change it, collect a new one.
 /// Reads and writes the same JSON as `Vec<TrackItem>`.
 #[derive(Default)]
 pub struct SongList {
     texts: Pool<u8>,
     lists: Pool<u32>,
-    rows: Box<[Row]>,
+    rows: FileBacked<Row>,
 }
 
 /// One song of a [`SongList`]. Cheap to copy; `to_track` makes a standalone `TrackItem`.
@@ -35,7 +36,11 @@ pub struct SongListBuilder {
 }
 
 /// Values are ids into `texts`, or into `lists` for the list fields.
+#[derive(Clone, Copy, NoUninit)]
+#[repr(C)]
 struct Row {
+    duration_ms: u64,
+    date_added_unix: u64,
     id: u32,
     title: u32,
     artist_name: u32,
@@ -63,8 +68,6 @@ struct Row {
     movement_number: u32,
     track_number: u32,
     disc_number: u32,
-    duration_ms: u64,
-    date_added_unix: u64,
     rating: i8,
     is_explicit: bool,
     in_library: bool,
@@ -72,70 +75,7 @@ struct Row {
     is_popular: bool,
     is_unavailable: bool,
     is_compilation: bool,
-}
-
-/// Slices stored back to back; slice `id` ends at `ends[id]` and starts where the previous one ends.
-#[derive(Default)]
-struct Pool<T> {
-    values: Box<[T]>,
-    ends: Box<[u32]>,
-}
-
-impl<T> Pool<T> {
-    fn get(&self, id: u32) -> &[T] {
-        slice_at(&self.values, &self.ends, id)
-    }
-}
-
-fn slice_at<'a, T>(values: &'a [T], ends: &[u32], id: u32) -> &'a [T] {
-    let id = id as usize;
-    let start = if id == 0 { 0 } else { ends[id - 1] as usize };
-    &values[start..ends[id] as usize]
-}
-
-struct PoolBuilder<T> {
-    values: Vec<T>,
-    ends: Vec<u32>,
-    ids: HashMap<u64, u32>,
-    hasher: RandomState,
-}
-
-impl<T> Default for PoolBuilder<T> {
-    fn default() -> Self {
-        Self {
-            values: Vec::new(),
-            ends: Vec::new(),
-            ids: HashMap::new(),
-            hasher: RandomState::new(),
-        }
-    }
-}
-
-impl<T: Copy + Eq + Hash> PoolBuilder<T> {
-    fn add(&mut self, slice: &[T]) -> u32 {
-        let hash = self.hasher.hash_one(slice);
-        if let Some(&id) = self.ids.get(&hash)
-            && slice_at(&self.values, &self.ends, id) == slice
-        {
-            return id;
-        }
-        let id = to_u32(self.ends.len());
-        self.values.extend_from_slice(slice);
-        self.ends.push(to_u32(self.values.len()));
-        self.ids.insert(hash, id);
-        id
-    }
-
-    fn finish(self) -> Pool<T> {
-        Pool {
-            values: self.values.into_boxed_slice(),
-            ends: self.ends.into_boxed_slice(),
-        }
-    }
-}
-
-fn to_u32(len: usize) -> u32 {
-    u32::try_from(len).expect("song library text exceeds 4 GB")
+    _padding: [u8; 5],
 }
 
 impl SongListBuilder {
@@ -232,6 +172,7 @@ impl SongListBuilder {
             is_popular: *is_popular,
             is_unavailable: *is_unavailable,
             is_compilation: *is_compilation,
+            _padding: [0; 5],
         };
         self.rows.push(row);
     }
@@ -240,7 +181,7 @@ impl SongListBuilder {
         SongList {
             texts: self.texts.finish(),
             lists: self.lists.finish(),
-            rows: self.rows.into_boxed_slice(),
+            rows: FileBacked::new(self.rows),
         }
     }
 
@@ -272,7 +213,7 @@ impl SongList {
     }
 
     fn text(&self, id: u32) -> &str {
-        std::str::from_utf8(self.texts.get(id)).expect("song text is stored from whole strings")
+        self.texts.text(id)
     }
 
     fn text_list(&self, id: u32) -> impl Iterator<Item = &str> {
@@ -575,8 +516,8 @@ mod tests {
         let one: SongList = [track.clone()].into_iter().collect();
         let many: SongList = std::iter::repeat_n(track, 50).collect();
         assert_eq!(many.len(), 50);
-        assert_eq!(many.texts.values.len(), one.texts.values.len());
-        assert_eq!(many.lists.values.len(), one.lists.values.len());
+        assert_eq!(many.texts.len(), one.texts.len());
+        assert_eq!(many.lists.len(), one.lists.len());
     }
 
     #[test]

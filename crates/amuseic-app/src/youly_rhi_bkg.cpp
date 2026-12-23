@@ -1,5 +1,6 @@
 #include "youly_rhi_bkg.h"
 #include "cast_tv_encoder.h"
+#include "tinted_icon.h"
 #include <QQmlAbstractUrlInterceptor>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -1129,72 +1130,6 @@ ArtworkImageMemoryCache &artworkMemoryCache() {
     return cache;
 }
 
-class ArtworkEncodedMemoryCache {
-public:
-    static constexpr size_t kMaxBytes = 16ull * 1024ull * 1024ull;
-    static constexpr size_t kMaxEntryBytes = 2ull * 1024ull * 1024ull;
-
-    bool get(const QString &key, QByteArray &out) {
-        if (key.isEmpty()) {
-            return false;
-        }
-        std::lock_guard<std::mutex> lock(m_mutex);
-        auto it = m_index.find(key);
-        if (it == m_index.end()) {
-            return false;
-        }
-        m_lru.splice(m_lru.begin(), m_lru, it.value());
-        out = it.value()->second;
-        return true;
-    }
-
-    void insert(const QString &key, const QByteArray &bytes) {
-        if (key.isEmpty() || bytes.isEmpty()) {
-            return;
-        }
-        const size_t sz = static_cast<size_t>(bytes.size());
-        if (sz > kMaxEntryBytes) {
-            return;
-        }
-        std::lock_guard<std::mutex> lock(m_mutex);
-        auto it = m_index.find(key);
-        if (it != m_index.end()) {
-            const size_t oldSz = static_cast<size_t>(it.value()->second.size());
-            m_totalBytes = (m_totalBytes > oldSz) ? (m_totalBytes - oldSz) : 0;
-            m_lru.erase(it.value());
-            m_index.erase(it);
-        }
-        while (m_totalBytes + sz > kMaxBytes && !m_lru.empty()) {
-            const auto &tail = m_lru.back();
-            const size_t tailSz = static_cast<size_t>(tail.second.size());
-            m_totalBytes = (m_totalBytes > tailSz) ? (m_totalBytes - tailSz) : 0;
-            m_index.remove(tail.first);
-            m_lru.pop_back();
-        }
-        m_lru.emplace_front(key, bytes);
-        m_index.insert(key, m_lru.begin());
-        m_totalBytes += sz;
-    }
-
-    void clear() {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_lru.clear();
-        m_index.clear();
-        m_totalBytes = 0;
-    }
-
-private:
-    std::mutex m_mutex;
-    std::list<std::pair<QString, QByteArray>> m_lru;
-    QHash<QString, std::list<std::pair<QString, QByteArray>>::iterator> m_index;
-    size_t m_totalBytes = 0;
-};
-
-ArtworkEncodedMemoryCache &artworkEncodedCache() {
-    static ArtworkEncodedMemoryCache cache;
-    return cache;
-}
-
 // Encoded artwork bytes on disk, keyed by URL. Reads refresh the file's mtime,
 // so pruning (oldest mtime first) and the TTL drop the least recently shown
 // images instead of ones that are on screen every visit. One instance per kind
@@ -1404,7 +1339,6 @@ public:
                 safeReply->deleteLater();
             }
             if (ok) {
-                artworkEncodedCache().insert(urlKey, bytes);
                 artworkDecodePool()->start([urlKey, bytes, artistPictures]() {
                     artworkDiskCache(artistPictures).write(urlKey, bytes);
                 }, -2);
@@ -1780,20 +1714,9 @@ void RoundedArtworkItem::startLoad() {
     artworkDecodePool()->start([self, srcUrl, fbUrl, targetSize, isMzstatic, memKey, gen, artistPictures]() {
         const QString srcKey = srcUrl.toString();
         const QString fbKey = fbUrl.isValid() ? fbUrl.toString() : QString();
-        QByteArray bytes;
-        if (!artworkEncodedCache().get(srcKey, bytes) && !fbKey.isEmpty()) {
-            artworkEncodedCache().get(fbKey, bytes);
-        }
-        if (bytes.isEmpty()) {
-            bytes = artworkDiskCache(artistPictures).read(srcKey);
-            if (!bytes.isEmpty()) {
-                artworkEncodedCache().insert(srcKey, bytes);
-            } else if (!fbKey.isEmpty()) {
-                bytes = artworkDiskCache(artistPictures).read(fbKey);
-                if (!bytes.isEmpty()) {
-                    artworkEncodedCache().insert(fbKey, bytes);
-                }
-            }
+        QByteArray bytes = artworkDiskCache(artistPictures).read(srcKey);
+        if (bytes.isEmpty() && !fbKey.isEmpty()) {
+            bytes = artworkDiskCache(artistPictures).read(fbKey);
         }
         QImage img;
         if (!bytes.isEmpty()) {
@@ -3494,6 +3417,7 @@ extern "C" void youly_register_rhi_qml_types() {
     qmlRegisterType<RoundedArtworkItem>("com.amuseic.rhi", 1, 0, "RoundedArtworkItem");
     qmlRegisterType<DualKawaseRhiBackdrop>("com.amuseic.rhi", 1, 0, "DualKawaseRhiBackdrop");
     qmlRegisterType<CastTvEncoder>("com.amuseic.rhi", 1, 0, "CastTvEncoder");
+    qmlRegisterType<TintedIcon>("com.amuseic.rhi", 1, 0, "TintedIcon");
 }
 
 class ThemeQmlUrlInterceptor : public QQmlAbstractUrlInterceptor {
@@ -3795,7 +3719,6 @@ extern "C" int amuseic_register_font_file(const char *path_utf8) {
 
 extern "C" void amuseic_clear_image_cache() {
     artworkMemoryCache().clear();
-    artworkEncodedCache().clear();
     artworkDiskCache(false).clear();
     artworkDiskCache(true).clear();
     registeredDiskCaches().clearAll();

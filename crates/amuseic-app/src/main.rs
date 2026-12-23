@@ -138,6 +138,16 @@ fn main() {
             std::env::set_var("QT_QUICK_CONTROLS_STYLE", "Basic");
         }
     }
+    // Qt sizes the texture atlas from the window, 32 MB on a Retina display. Icons and thumbnails
+    // fit in 8 MB; anything that does not gets its own texture.
+    if std::env::var_os("QSG_ATLAS_WIDTH").is_none()
+        && std::env::var_os("QSG_ATLAS_HEIGHT").is_none()
+    {
+        unsafe {
+            std::env::set_var("QSG_ATLAS_WIDTH", "2048");
+            std::env::set_var("QSG_ATLAS_HEIGHT", "1024");
+        }
+    }
     if std::env::var_os("QML_XHR_ALLOW_FILE_READ").is_none() {
         unsafe {
             std::env::set_var("QML_XHR_ALLOW_FILE_READ", "1");

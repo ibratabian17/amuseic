@@ -100,6 +100,7 @@ Item {
             saturation: Theme.glassSaturation
             cornerRadius: Theme.radiusLg
             sourceRect: {
+                const _deps = dialogCard.x + dialogCard.y + dialogCard.width + dialogCard.height + root.width + root.height
                 if (!root.backdropSource || root.backdropSource.width <= 0 || root.backdropSource.height <= 0) return Qt.rect(0, 0, 1, 1)
                 const pt = dialogCard.mapToItem(root.backdropSource, 0, 0)
                 return Qt.rect(pt.x, pt.y, Math.max(1, dialogCard.width), Math.max(1, dialogCard.height))

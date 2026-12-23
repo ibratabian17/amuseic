@@ -1,5 +1,6 @@
 //! Fuzzy, typo-tolerant matching for searches over the user's local library.
 
+use crate::lockup_list::LockupList;
 use crate::models::{LockupItem, TrackItem};
 use crate::song_list::SongList;
 use nucleo_matcher::chars::{normalize, to_lower_case};
@@ -69,6 +70,17 @@ impl LibraryQuery {
             }
         })
         .cloned()
+        .collect()
+    }
+
+    /// `rank_items` for the library's own albums and artists.
+    pub fn rank_lockups(&mut self, items: &LockupList, limit: usize) -> Vec<LockupItem> {
+        self.rank(items.iter(), limit, |text, item| {
+            for part in [item.title(), " ", item.subtitle()] {
+                text.push_str(part);
+            }
+        })
+        .map(|item| item.to_item())
         .collect()
     }
 

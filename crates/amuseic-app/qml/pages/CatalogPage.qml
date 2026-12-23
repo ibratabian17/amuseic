@@ -731,16 +731,11 @@ ColumnLayout {
                 const pad = Math.max(480, root.viewportHeight * 0.75)
                 return bot >= (root.scrollY - pad) && top <= (root.scrollY + root.viewportHeight + pad)
             }
-            onInRenderWindowChanged: if (root.pageActive && inRenderWindow && !everLoaded) everLoaded = true
-            Component.onCompleted: if (root.pageActive && inRenderWindow) everLoaded = true
-            Connections {
-                target: root
-                function onPageActiveChanged() {
-                    if (root.pageActive && shelfSlot.inRenderWindow && !shelfSlot.everLoaded) {
-                        shelfSlot.everLoaded = true
-                    }
-                }
-            }
+            // Shelves above the viewport count as due: loading one there later would shift the page.
+            readonly property bool loadDue: root.pageActive && (index < 2 || (height > 0
+                && root.yOffset + y <= root.scrollY + root.viewportHeight + Math.max(1200, root.viewportHeight * 1.5)))
+            onLoadDueChanged: if (loadDue) everLoaded = true
+            Component.onCompleted: if (loadDue) everLoaded = true
 
             Loader {
                 id: shelfLoader

@@ -101,6 +101,8 @@ fn compile_shaders(manifest_dir: &Path, out_dir: &Path) -> Vec<(String, PathBuf)
         "kawase_down.frag",
         "kawase_up.frag",
         "rect_shadow.frag",
+        "tinted_icon.vert",
+        "tinted_icon.frag",
     ];
 
     let qsb = find_qsb();
@@ -126,7 +128,10 @@ fn bake_shader(qsb: &Path, src: &Path, dst: &Path) {
         return;
     }
     let status = Command::new(qsb)
-        .args(["--glsl", "300es,330", "--hlsl", "50", "--msl", "12", "-o"])
+        .args(["--glsl", "300es,330", "--hlsl", "50", "--msl", "12"])
+        // Scene graph materials need the batchable variant to merge draws.
+        .args(src.ends_with("tinted_icon.vert").then_some("--batchable"))
+        .arg("-o")
         .arg(dst)
         .arg(src)
         .status()
@@ -304,6 +309,7 @@ fn main() {
         "qml/components/AppleQueueView.qml",
         "qml/components/FrostedPillBackdrop.qml",
         "qml/components/GlassBackdrop.qml",
+        "qml/components/LazyOverlay.qml",
         "qml/components/RectShadow.qml",
         "qml/components/CssGradientLayer.qml",
         "qml/components/Spinner.qml",
@@ -425,6 +431,8 @@ fn main() {
     println!("cargo::rerun-if-changed=src/cast_tv_encoder.h");
     println!("cargo::rerun-if-changed=src/cast_tv_encoder.cpp");
     println!("cargo::rerun-if-changed=src/debug_input.cpp");
+    println!("cargo::rerun-if-changed=src/tinted_icon.h");
+    println!("cargo::rerun-if-changed=src/tinted_icon.cpp");
     println!("cargo::rerun-if-changed=src/youly_rhi_bkg.h");
     println!("cargo::rerun-if-changed=src/youly_rhi_bkg.cpp");
     println!("cargo::rerun-if-changed=src/macos_window.h");
@@ -488,6 +496,15 @@ fn main() {
         "moc failed on src/cast_tv_encoder.h"
     );
 
+    let moc_icon_out = out_dir.join("moc_tinted_icon.cpp");
+    let moc_icon_status = Command::new(&moc)
+        .arg(manifest_dir.join("src/tinted_icon.h"))
+        .arg("-o")
+        .arg(&moc_icon_out)
+        .status()
+        .unwrap_or_else(|e| panic!("Failed to run Qt moc (`{}`): {e}", moc.display()));
+    assert!(moc_icon_status.success(), "moc failed on src/tinted_icon.h");
+
     let mut private_includes = Vec::new();
     if let Some(qt_ver) = qmake_query("QT_VERSION") {
         if let Some(libs_dir) = qmake_query("QT_INSTALL_LIBS") {
@@ -524,6 +541,8 @@ fn main() {
                 .file("src/cast_tv_encoder.cpp")
                 .file("src/debug_input.cpp")
                 .file(&moc_cast_out)
+                .file("src/tinted_icon.cpp")
+                .file(&moc_icon_out)
                 .include("src")
                 .includes(&private_includes);
             if target_os == "macos" {

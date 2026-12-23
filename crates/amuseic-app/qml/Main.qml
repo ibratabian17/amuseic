@@ -11,6 +11,7 @@ import "chrome"
 import "components"
 import "pages"
 import "overlays"
+import "js/MediaFormat.js" as MediaFormat
 
 ApplicationWindow {
     id: root
@@ -214,11 +215,11 @@ ApplicationWindow {
                 }
             }
         }
-        editPlaylistModal.openItem(payload)
+        editPlaylistModal.build().openItem(payload)
     }
     function openCollaborationModal() {
         if (!pageModel || !pageModel.resource_id) return
-        collaborationModal.openForPlaylist({
+        collaborationModal.build().openForPlaylist({
             id: pageModel.resource_id,
             title: pageModel.title,
             artwork_url: pageModel.artwork_url,
@@ -374,7 +375,7 @@ ApplicationWindow {
             playerBridge.disconnect_cast()
         }
         if (!_isOverlayLaunch) {
-            Theme.fullscreenRightPaneMode = fullscreenPlayer.rightPaneMode
+            if (fullscreenPlayer.item) Theme.fullscreenRightPaneMode = fullscreenPlayer.item.rightPaneMode
             Theme.lyricsDrawerOpen = playerBridge.lyrics_open
             Theme.queueDrawerOpen = playerBridge.queue_open
             Theme.flushSaveNow()
@@ -401,9 +402,13 @@ ApplicationWindow {
         }
     }
 
+    // Inside a LazyOverlay, `playerBridge: playerBridge` would bind the overlay's property to itself.
+    property alias playerBridgeRef: playerBridge
+    property alias lyricsBridgeRef: lyricsBridge
+    property alias authBridgeRef: authBridge
     readonly property bool fullscreenCoversMain: fullscreenPlayer.isOpen
-        && fullscreenPlayer.opacity >= 0.999
-        && fullscreenPlayer.slideOffsetY <= 0.5
+        && fullscreenPlayer.item.opacity >= 0.999
+        && fullscreenPlayer.item.slideOffsetY <= 0.5
     readonly property bool appHidden: Qt.application.state === Qt.ApplicationHidden
         || Qt.application.state === Qt.ApplicationSuspended
     readonly property bool mainWindowVisibleOnScreen: root.visible
@@ -412,7 +417,7 @@ ApplicationWindow {
         && !root.appHidden
     readonly property bool mainLyricsVisible: mainWindowVisibleOnScreen && (
         fullscreenPlayer.isOpen
-            ? (fullscreenPlayer.rightPaneMode === "lyrics")
+            ? (fullscreenPlayer.item.rightPaneMode === "lyrics")
             : playerBridge.lyrics_open
     )
     readonly property bool miniLyricsVisible: !root.appHidden
@@ -751,7 +756,7 @@ ApplicationWindow {
                     pageModel.apply_playlist_header_update(pending.title, pending.description, pending.isPublic)
                 }
                 editPlaylistModal._pendingHeaderUpdate = null
-                editPlaylistModal.finishSavedClose()
+                editPlaylistModal.item.finishSavedClose()
             }
         }
         function onCollab_revisionChanged() {
@@ -960,13 +965,13 @@ ApplicationWindow {
         && root.activeFocusItem.visible
         && (root.activeFocusItem.cursorPosition !== undefined || root.activeFocusItem.selectByMouse !== undefined)
     readonly property bool playbackShortcutsEnabled: !textInputFocused
-        && !authModal.visible
-        && !localeModal.visible
-        && !settingsModal.visible
-        && !editPlaylistModal.visible
-        && !collaborationModal.visible
-        && !contextMenu.visible
-        && !fullscreenPlayer.visible
+        && !authModal.shown
+        && !localeModal.shown
+        && !settingsModal.shown
+        && !editPlaylistModal.shown
+        && !collaborationModal.shown
+        && !contextMenu.shown
+        && !fullscreenPlayer.shown
         && !root.artistBioOpen
         && !root.socialEditorOpen
         && !root.findFriendsOpen
@@ -1033,22 +1038,22 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Alt+Left"
-        enabled: Router.canGoBack && !fullscreenPlayer.visible
+        enabled: Router.canGoBack && !fullscreenPlayer.shown
         onActivated: Router.goBack(pageFlickable.contentY)
     }
     Shortcut {
         sequence: "Alt+Right"
-        enabled: Router.canGoForward && !fullscreenPlayer.visible
+        enabled: Router.canGoForward && !fullscreenPlayer.shown
         onActivated: Router.goForward(pageFlickable.contentY)
     }
     Shortcut {
         sequence: "Ctrl+["
-        enabled: Router.canGoBack && !fullscreenPlayer.visible
+        enabled: Router.canGoBack && !fullscreenPlayer.shown
         onActivated: Router.goBack(pageFlickable.contentY)
     }
     Shortcut {
         sequence: "Ctrl+]"
-        enabled: Router.canGoForward && !fullscreenPlayer.visible
+        enabled: Router.canGoForward && !fullscreenPlayer.shown
         onActivated: Router.goForward(pageFlickable.contentY)
     }
     Shortcut {
@@ -1200,7 +1205,7 @@ ApplicationWindow {
                 grabCaptureTimer.interval = 400
             }
             else if (overlay === "context") {
-                contextMenu.openAt({
+                contextMenu.build().openAt({
                     id: "l.pin1",
                     kind: "library-albums",
                     title: "Random Access Memories",
@@ -1336,8 +1341,8 @@ ApplicationWindow {
             else if (libraryBarOverlay.sortMenuOpen) libraryBarOverlay.closeMenu()
             else if (playlistBarOverlay.sortMenuOpen) playlistBarOverlay.closeMenu()
             else if (playerBar.sleepTimerMenuOpen) playerBar.closeSleepTimerMenu()
-            else if (editPlaylistModal.isOpen) editPlaylistModal.requestClose()
-            else if (collaborationModal.isOpen) collaborationModal.requestClose()
+            else if (editPlaylistModal.isOpen) editPlaylistModal.item.requestClose()
+            else if (collaborationModal.isOpen) collaborationModal.item.requestClose()
             else if (root.findFriendsOpen) { root.findFriendsOpen = false; authBridge.clear_social_search() }
             else if (root.socialEditorOpen && !authBridge.social_busy) root.socialEditorOpen = false
             else if (root.explicitDialogOpen) { root.explicitDialogOpen = false; root._pendingExplicitAction = null }
@@ -2075,7 +2080,7 @@ ApplicationWindow {
                                 onSignInRequested: authModal.open()
                                 onPlayRequested: (payload) => root.playPayloadGuarded(payload, false)
                                 onPlayTrackListRequested: (tracks, startIndex) => root.playTracksGuarded(tracks, startIndex, false, "", "")
-                                onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy)
+                                onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
                                 onSeeAllRequested: (shelfPayload) => root.openSeeAllShelf(shelfPayload)
                             }
                         }
@@ -2141,7 +2146,7 @@ ApplicationWindow {
                                 onItemActivated: (path) => Router.navigate(path, pageFlickable.contentY)
                                 onPlayRequested: (payload) => root.playPayloadGuarded(payload, false)
                                 onPlayTrackListRequested: (tracks, startIndex) => root.playTracksGuarded(tracks, startIndex, false, "", "")
-                                onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy)
+                                onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
                                 onSeeAllRequested: (shelfPayload) => root.openSeeAllShelf(shelfPayload)
                             }
                         }
@@ -2224,7 +2229,7 @@ ApplicationWindow {
                                 onSignInRequested: authModal.open()
                                 onPlayRequested: (payload) => root.playPayloadGuarded(payload, false)
                                 onPlayTrackListRequested: (tracks, startIndex) => root.playTracksGuarded(tracks, startIndex, false, "", "")
-                                onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy)
+                                onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
                                 onSeeAllRequested: (shelfPayload) => root.openSeeAllShelf(shelfPayload)
                             }
                         }
@@ -2299,7 +2304,7 @@ ApplicationWindow {
                         onReactionSelected: (pid, tid, emo) => {
                             if (authBridge.is_authenticated) authBridge.react_to_playlist_track(pid, tid, emo)
                         }
-                        onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy)
+                        onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
                         onPlayRequested: (payload, shuffled) => {
                             if (payload && payload.id && payload.id === pageModel.resource_id && entryHost.parsedTracks.length > 0) {
                                 root.playTracksGuarded(entryHost.parsedTracks, 0, shuffled, pageModel.resource_id, pageModel.title)
@@ -2470,7 +2475,7 @@ ApplicationWindow {
                                 onPlayShuffledRequested: (payload) => root.playPayloadGuarded(payload, true)
                                 onPlayTrackListRequested: (tracks, startIndex) => root.playTracksGuarded(tracks, startIndex, false, "", pageModel.title.length > 0 ? pageModel.title : root.routeTitleFor(entryHost.routePath))
                                 onShuffleSongsRequested: root.playLibrarySongsShuffled(pageModel.title.length > 0 ? pageModel.title : root.routeTitleFor(entryHost.routePath))
-                                onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy)
+                                onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
                                 onArtistClicked: (aid, aname) => root.navigateToArtist(aid, aname)
                                 onAlbumClicked: (albid, albname, tid, tkind) => root.navigateToAlbum(albid, albname, tid, tkind)
                                 onToggleFavoriteRequested: (payload) => handleContextAction(payload && payload.is_favorited ? "unfavorite" : "favorite", payload, null)
@@ -2500,7 +2505,7 @@ ApplicationWindow {
                                 }
                                 onPlayPayloadRequested: (payload) => root.playPayloadGuarded(payload, false)
                                 onPlayTrackListRequested: (tracks, index) => root.playTracksGuarded(tracks, index, false, pageModel.resource_id, (root.activeSeeAllShelf && root.activeSeeAllShelf.title) ? root.activeSeeAllShelf.title : pageModel.title)
-                                onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy)
+                                onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
                                 onToggleFavoriteRequested: (payload) => handleContextAction(payload && payload.is_favorited ? "unfavorite" : "favorite", payload, null)
                                 onArtistClicked: (aid, aname) => root.navigateToArtist(aid, aname)
                                 onAlbumClicked: (albid, albname, tid, tkind) => root.navigateToAlbum(albid, albname, tid, tkind)
@@ -2650,55 +2655,58 @@ ApplicationWindow {
                 onClicked: root.mobileDrawerOpen = false
             }
 
-            NavigationSidebar {
+            Loader {
                 width: Math.min(280, parent.width * 0.82)
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 anchors.left: parent.left
-                mobileDrawerMode: true
-                isAuthenticated: authBridge.is_authenticated
-                userDisplayName: authBridge.user_display_name
-                userAvatarUrl: authBridge.user_avatar_url
-                storefront: authBridge.storefront
-                pinsList: root.parsedPins
-                playlistsList: root.parsedPlaylists
-                activeDownloads: root.parsedOfflineStats.active_downloads || []
-                librarySyncActive: authBridge.library_sync_active
-                librarySyncStage: authBridge.library_sync_stage
-                librarySyncProgress: authBridge.library_sync_progress
-                librarySyncCompletedSteps: authBridge.library_sync_completed_steps
-                librarySyncTotalSteps: authBridge.library_sync_total_steps
-                librarySyncError: authBridge.library_sync_error
-                currentScrollY: pageFlickable.contentY
-                onItemActivated: root.mobileDrawerOpen = false
-                onSearchEdited: (term) => {
-                    suggestionTimer.pendingTerm = term
-                    suggestionTimer.restart()
+                active: (root.isMobileLayout && root.mobileDrawerOpen) || item !== null
+                sourceComponent: NavigationSidebar {
+                    mobileDrawerMode: true
+                    isAuthenticated: authBridge.is_authenticated
+                    userDisplayName: authBridge.user_display_name
+                    userAvatarUrl: authBridge.user_avatar_url
+                    storefront: authBridge.storefront
+                    pinsList: root.parsedPins
+                    playlistsList: root.parsedPlaylists
+                    activeDownloads: root.parsedOfflineStats.active_downloads || []
+                    librarySyncActive: authBridge.library_sync_active
+                    librarySyncStage: authBridge.library_sync_stage
+                    librarySyncProgress: authBridge.library_sync_progress
+                    librarySyncCompletedSteps: authBridge.library_sync_completed_steps
+                    librarySyncTotalSteps: authBridge.library_sync_total_steps
+                    librarySyncError: authBridge.library_sync_error
+                    currentScrollY: pageFlickable.contentY
+                    onItemActivated: root.mobileDrawerOpen = false
+                    onSearchEdited: (term) => {
+                        suggestionTimer.pendingTerm = term
+                        suggestionTimer.restart()
+                    }
+                    onSignInRequested: {
+                        root.mobileDrawerOpen = false
+                        authModal.open()
+                    }
+                    onSignOutRequested: {
+                        root.mobileDrawerOpen = false
+                        authBridge.sign_out()
+                    }
+                    onSyncLibraryRequested: {
+                        root.mobileDrawerOpen = false
+                        authBridge.sync_library_now()
+                    }
+                    onSettingsRequested: {
+                        root.mobileDrawerOpen = false
+                        settingsModal.open("")
+                    }
+                    onNewFolderRequested: {
+                        root.mobileDrawerOpen = false
+                        if (!authBridge.is_authenticated) authModal.open()
+                        else root.newFolderModalOpen = true
+                    }
+                    onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
+                    onTracksDroppedOnPlaylist: (playlistId, playlistTitle, tracks) => root.handleTracksDroppedOnPlaylist(playlistId, playlistTitle, tracks)
+                    onDragHoverPlaylistChanged: (playlistTitle) => root.dragHoverPlaylistTitle = playlistTitle
                 }
-                onSignInRequested: {
-                    root.mobileDrawerOpen = false
-                    authModal.open()
-                }
-                onSignOutRequested: {
-                    root.mobileDrawerOpen = false
-                    authBridge.sign_out()
-                }
-                onSyncLibraryRequested: {
-                    root.mobileDrawerOpen = false
-                    authBridge.sync_library_now()
-                }
-                onSettingsRequested: {
-                    root.mobileDrawerOpen = false
-                    settingsModal.open("")
-                }
-                onNewFolderRequested: {
-                    root.mobileDrawerOpen = false
-                    if (!authBridge.is_authenticated) authModal.open()
-                    else root.newFolderModalOpen = true
-                }
-                onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy)
-                onTracksDroppedOnPlaylist: (playlistId, playlistTitle, tracks) => root.handleTracksDroppedOnPlaylist(playlistId, playlistTitle, tracks)
-                onDragHoverPlaylistChanged: (playlistTitle) => root.dragHoverPlaylistTitle = playlistTitle
             }
         }
 
@@ -2816,7 +2824,7 @@ ApplicationWindow {
             z: root.fullscreenCoversMain && playerBar.sleepTimerMenuOpen
                 ? Theme.zContextualMenus + 1
                 : (root.playerBarDocked ? Theme.zWebChrome + 2 : Theme.zPlayerBar)
-            onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy, true)
+            onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy, true)
             onExpandRequested: if (playerBridge.has_track) fullscreenPlayer.open(playerBridge.queue_open ? "queue" : Theme.fullscreenRightPaneMode)
             onArtistClicked: (aid, aname) => root.navigateToArtist(aid, aname)
             onAlbumClicked: (albid, albname) => root.navigateToAlbum(albid, albname, playerBridge.track_id, playerBridge.track_kind)
@@ -2931,7 +2939,7 @@ ApplicationWindow {
                 ? (parent.height - root.contentBottomInset)
                 : (root.topPlayerBarDocked ? (parent.height - 12) : (playerBar.y - 12))) - y)
             z: root.dockedSidePanel ? Theme.zWebChrome : Theme.zWebChrome + 1
-            onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy)
+            onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
         }
 
         Loader {
@@ -3011,7 +3019,7 @@ ApplicationWindow {
                 if (!authBridge.is_authenticated) authModal.open()
                 else root.newFolderModalOpen = true
             }
-            onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy)
+            onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
             onTracksDroppedOnPlaylist: (playlistId, playlistTitle, tracks) => root.handleTracksDroppedOnPlaylist(playlistId, playlistTitle, tracks)
             onDragHoverPlaylistChanged: (playlistTitle) => root.dragHoverPlaylistTitle = playlistTitle
         }
@@ -3202,34 +3210,48 @@ ApplicationWindow {
             onActivated: root.toggleMiniPlayer()
         }
 
-        FullscreenPlayer {
-            id: fullscreenPlayer
-            hasLeftTrafficLights: root.showMacTrafficLights
-            backdropCaptureActive: root.fullscreenCoversMain && (contextMenu.visible || castPickerModal.visible || settingsModal.visible || authModal.visible || localeModal.visible || socialEditorModal.visible || findFriendsModal.visible || artistBioModal.visible || maxPinsModal.visible || explicitContentModal.visible || newPlaylistModal.visible || editPlaylistModal.visible || collaborationModal.visible || newFolderModal.visible || playerBar.sleepTimerMenuOpen)
-            playerBridge: playerBridge
-            lyricsBridge: lyricsBridge
-            onRightPaneModeChanged: {
-                if (root._windowStateReady && !root._isOverlayLaunch) Theme.fullscreenRightPaneMode = rightPaneMode
+        // Fetches the large cover ahead of the first fullscreen open, so it doesn't pop in late.
+        Loader {
+            active: !fullscreenPlayer.item && playerBridge.track_artwork_url.length > 0
+            visible: false
+            sourceComponent: ArtworkImage {
+                width: 420
+                height: 420
+                lazyLoad: false
+                sourceUrl: MediaFormat.highResArt(playerBridge.track_artwork_url)
             }
-            onMiniPlayerRequested: root.openMiniPlayer()
-            onOpenAudioSettingsRequested: settingsModal.open("audio")
-            onCastRequested: castPickerModal.open()
-            onFavoriteRequested: {
-                if (!authBridge.is_authenticated) {
-                    authModal.open()
-                } else if (playerBridge.track_id) {
-                    const nextFav = !playerBridge.track_is_favorited
-                    playerBridge.set_track_favorited(nextFav)
-                    pageModel.set_track_item_favorited(playerBridge.track_id, nextFav)
-                    authBridge.toggle_favorite(playerBridge.track_kind || "songs", playerBridge.track_id, nextFav)
-                    if (nextFav && Theme.libraryAddFavoriteSongs) {
-                        root.maybeAddToLibrary(playerBridge.track_kind || "songs", playerBridge.track_id, false)
+        }
+
+        LazyOverlay {
+            id: fullscreenPlayer
+            sourceComponent: FullscreenPlayer {
+                hasLeftTrafficLights: root.showMacTrafficLights
+                backdropCaptureActive: root.fullscreenCoversMain && (contextMenu.shown || castPickerModal.shown || settingsModal.shown || authModal.shown || localeModal.shown || socialEditorModal.shown || findFriendsModal.shown || artistBioModal.shown || maxPinsModal.shown || explicitContentModal.shown || newPlaylistModal.shown || editPlaylistModal.shown || collaborationModal.shown || newFolderModal.shown || playerBar.sleepTimerMenuOpen)
+                playerBridge: root.playerBridgeRef
+                lyricsBridge: root.lyricsBridgeRef
+                onRightPaneModeChanged: {
+                    if (root._windowStateReady && !root._isOverlayLaunch) Theme.fullscreenRightPaneMode = rightPaneMode
+                }
+                onMiniPlayerRequested: root.openMiniPlayer()
+                onOpenAudioSettingsRequested: settingsModal.open("audio")
+                onCastRequested: castPickerModal.open()
+                onFavoriteRequested: {
+                    if (!authBridge.is_authenticated) {
+                        authModal.open()
+                    } else if (playerBridge.track_id) {
+                        const nextFav = !playerBridge.track_is_favorited
+                        playerBridge.set_track_favorited(nextFav)
+                        pageModel.set_track_item_favorited(playerBridge.track_id, nextFav)
+                        authBridge.toggle_favorite(playerBridge.track_kind || "songs", playerBridge.track_id, nextFav)
+                        if (nextFav && Theme.libraryAddFavoriteSongs) {
+                            root.maybeAddToLibrary(playerBridge.track_kind || "songs", playerBridge.track_id, false)
+                        }
                     }
                 }
+                onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy, true)
+                onArtistClicked: (aid, aname) => root.navigateToArtist(aid, aname)
+                onAlbumClicked: (albid, albname) => root.navigateToAlbum(albid, albname, playerBridge.track_id, playerBridge.track_kind)
             }
-            onContextMenuRequested: (payload, gx, gy) => contextMenu.openAt(payload, gx, gy, true)
-            onArtistClicked: (aid, aname) => root.navigateToArtist(aid, aname)
-            onAlbumClicked: (albid, albname) => root.navigateToAlbum(albid, albname, playerBridge.track_id, playerBridge.track_kind)
         }
 
         Component {
@@ -3253,15 +3275,17 @@ ApplicationWindow {
             value: fullscreenPlayer.isOpen || authModal.isOpen || localeModal.isOpen || settingsModal.isOpen || root.artistBioOpen || root.socialEditorOpen || root.findFriendsOpen || editPlaylistModal.isOpen || collaborationModal.isOpen
         }
 
-        ContextMenu {
+        LazyOverlay {
             id: contextMenu
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            isAuthenticated: authBridge.is_authenticated
-            userPlaylists: root.parsedPlaylists
-            pinsList: root.parsedPins
-            downloadedIds: root.parsedOfflineStats.downloaded_ids || []
-            downloadingIds: root.parsedOfflineStats.downloading_ids || []
-            onActionTriggered: (actionId, item, extra) => handleContextAction(actionId, item, extra)
+            sourceComponent: ContextMenu {
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                isAuthenticated: authBridge.is_authenticated
+                userPlaylists: root.parsedPlaylists
+                pinsList: root.parsedPins
+                downloadedIds: root.parsedOfflineStats.downloaded_ids || []
+                downloadingIds: root.parsedOfflineStats.downloading_ids || []
+                onActionTriggered: (actionId, item, extra) => handleContextAction(actionId, item, extra)
+            }
         }
 
         Rectangle {
@@ -3364,22 +3388,24 @@ ApplicationWindow {
             }
         }
 
-        AuthOAuthModal {
+        LazyOverlay {
             id: authModal
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            busy: authBridge.auth_busy
-            needs2fa: authBridge.apple_store_needs_2fa
-            errorText: authBridge.auth_error
-            currentStorefront: authBridge.storefront
-            wvdLoaded: playerBridge.drm_cdm_loaded
-            wvdInfo: playerBridge.drm_device_info
-            onAppleAccountSignInRequested: (email, pass, otp) => authBridge.sign_in_apple_account(email, pass, otp)
-            onAppleAccount2faSubmitted: (code) => authBridge.submit_apple_account_2fa(code)
-            onAppleAccount2faCancelled: authBridge.cancel_apple_account_2fa()
-            onOauthRequested: authBridge.launch_oauth_sign_in()
-            onManualImportRequested: (tok, sf) => authBridge.import_user_token(tok, sf)
-            onImportWvdRequested: (p) => playerBridge.import_wvd_path(p)
-            onClearWvdRequested: playerBridge.clear_wvd()
+            sourceComponent: AuthOAuthModal {
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                busy: authBridge.auth_busy
+                needs2fa: authBridge.apple_store_needs_2fa
+                errorText: authBridge.auth_error
+                currentStorefront: authBridge.storefront
+                wvdLoaded: playerBridge.drm_cdm_loaded
+                wvdInfo: playerBridge.drm_device_info
+                onAppleAccountSignInRequested: (email, pass, otp) => authBridge.sign_in_apple_account(email, pass, otp)
+                onAppleAccount2faSubmitted: (code) => authBridge.submit_apple_account_2fa(code)
+                onAppleAccount2faCancelled: authBridge.cancel_apple_account_2fa()
+                onOauthRequested: authBridge.launch_oauth_sign_in()
+                onManualImportRequested: (tok, sf) => authBridge.import_user_token(tok, sf)
+                onImportWvdRequested: (p) => playerBridge.import_wvd_path(p)
+                onClearWvdRequested: playerBridge.clear_wvd()
+            }
         }
 
         Timer {
@@ -3389,198 +3415,214 @@ ApplicationWindow {
             onTriggered: bridge.restart_app()
         }
 
-        SettingsModal {
+        LazyOverlay {
             id: settingsModal
-            appBridge: bridge
-            scaleRestartRequired: root._baseUiScale > 0 && Math.abs(Theme.uiScale - root._baseUiScale) > 0.001
-            onRestartRequested: {
-                Theme.saveSettings()
-                appRestartTimer.start()
-            }
-            onRevertScaleRequested: Theme.uiScale = root._baseUiScale
-            onNotificationSettingsChanged: (artistsAndShows, friends) => authBridge.update_notification_settings(artistsAndShows, friends)
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            currentStorefront: authBridge.storefront
-            currentLanguage: authBridge.language
-            isAuthenticated: authBridge.is_authenticated
-            userDisplayName: authBridge.user_display_name
-            drmLoaded: playerBridge.drm_cdm_loaded
-            audioQuality: playerBridge.audio_quality
-            castFfmpegAvailable: playerBridge.cast_ffmpeg_available
-            singAvailable: playerBridge.sing_available
-            singDownloading: playerBridge.sing_downloading
-            singDownloadProgress: playerBridge.sing_download_progress
-            singStatus: playerBridge.sing_status
-            singBackend: playerBridge.sing_backend
-            singModel: playerBridge.sing_model
-            discordRpcStatus: playerBridge.discord_rpc_status
-            lastfmStatus: playerBridge.lastfm_status
-            listenbrainzStatus: playerBridge.listenbrainz_status
-            wrapperStatus: playerBridge.wrapper_status
-            appleStoreSignedIn: playerBridge.apple_store_signed_in
-            appleStoreStatus: playerBridge.apple_store_status
-            appleStoreNeeds2fa: playerBridge.apple_store_needs_2fa
-            appleStoreDeviceInfo: playerBridge.apple_store_device_info
-            appleStoreHasDevice: playerBridge.apple_store_has_device
-            appleStoreDeviceLimit: playerBridge.apple_store_device_limit
-            lastfmPendingToken: playerBridge.lastfm_pending_token
-            currentTrackTitle: playerBridge.track_title
-            currentTrackArtist: playerBridge.track_artist
-            currentTrackAlbum: playerBridge.track_album
-            currentTrackArtwork: playerBridge.track_artwork_url
-            onIntegrationsChanged: playerBridge.update_integrations_config(Theme.integrationsConfigJson())
-            onAppleStoreSignInRequested: (email, pass) => playerBridge.sign_in_apple_store(email, pass)
-            onAppleStoreSubmit2faRequested: (code) => playerBridge.submit_apple_store_2fa(code)
-            onAppleStoreSignOutRequested: playerBridge.sign_out_apple_store()
-            onAppleStoreDeauthorizeRequested: playerBridge.deauthorize_apple_store_device()
-            onAppleStoreManageDevicesRequested: playerBridge.open_apple_manage_devices()
-            onStartLastfmAuthRequested: (k, s) => playerBridge.start_lastfm_auth(k, s)
-            onCompleteLastfmAuthRequested: (k, s, tok) => playerBridge.complete_lastfm_auth(k, s, tok)
-            onDisconnectLastfmRequested: {
-                Theme.lastfmSessionKey = ""
-                Theme.lastfmUsername = ""
-                playerBridge.disconnect_lastfm()
-                playerBridge.update_integrations_config(Theme.integrationsConfigJson())
-            }
-            onValidateListenbrainzTokenRequested: (tok) => playerBridge.validate_listenbrainz_token(tok)
-            onDisconnectListenbrainzRequested: {
-                Theme.listenbrainzToken = ""
-                Theme.listenbrainzUsername = ""
-                playerBridge.disconnect_listenbrainz()
-                playerBridge.update_integrations_config(Theme.integrationsConfigJson())
-            }
-            onOpenLocaleRequested: localeModal.open()
-            onOpenAccountRequested: authModal.open()
-            offlineStats: root.parsedOfflineStats
-            offlineStatusMessage: playerBridge.offline_status_message
-            onIsOpenChanged: if (isOpen) {
-                playerBridge.refresh_offline_stats()
-                playerBridge.refresh_apple_store_status()
-            }
-            onClearLyricsCacheRequested: lyricsBridge.clear_lyrics_cache()
-            onClearCacheRequested: bridge.clear_cache()
-            onSongCacheSettingsChanged: function(en, mb) {
-                Theme.songCacheEnabled = en
-                Theme.songCacheMaxMb = mb
-                playerBridge.set_song_cache_settings(en, mb)
-            }
-            onClearSongCacheRequested: playerBridge.clear_song_cache()
-            onClearAllOfflineDownloadsRequested: playerBridge.clear_all_offline_downloads()
-            onVerifyOfflineLeaseRequested: playerBridge.verify_offline_lease()
-            onAudioQualitySelected: function(q) {
-                Theme.audioQuality = q
-                playerBridge.select_audio_quality(q)
-            }
-            onEnableSingRequested: {
-                Theme.singFeatureEnabled = true
-                playerBridge.enable_sing_on_the_fly()
-            }
-            onDisableSingRequested: function(del) {
-                Theme.singFeatureEnabled = false
-                playerBridge.disable_sing_on_the_fly(del)
-            }
-            onSingBackendSelected: function(b) {
-                Theme.singBackend = b
-                playerBridge.select_sing_backend(b)
-            }
-            onSingModelSelected: function(m) {
-                Theme.singModel = m
-                playerBridge.select_sing_model(m)
-            }
-        }
-
-        CastPickerModal {
-            id: castPickerModal
-            playerBridge: playerBridge
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            localCastActive: root.localCastActive
-            onToggleLocalCastRequested: root.localCastActive = !root.localCastActive
-        }
-
-        LocaleSwitcherModal {
-            id: localeModal
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            currentStorefront: authBridge.storefront
-            currentLanguage: authBridge.language
-            onLocaleSelected: (sf, lang) => {
-                Theme.authStorefront = sf
-                authBridge.set_locale(sf, lang)
-                if (lang && lang.length > 0 && Theme.appLanguage !== lang) {
-                    Theme.appLanguage = lang
-                } else {
-                    pageModel.load_route(Router.currentPath)
+            sourceComponent: SettingsModal {
+                appBridge: bridge
+                scaleRestartRequired: root._baseUiScale > 0 && Math.abs(Theme.uiScale - root._baseUiScale) > 0.001
+                onRestartRequested: {
+                    Theme.saveSettings()
+                    appRestartTimer.start()
+                }
+                onRevertScaleRequested: Theme.uiScale = root._baseUiScale
+                onNotificationSettingsChanged: (artistsAndShows, friends) => authBridge.update_notification_settings(artistsAndShows, friends)
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                currentStorefront: authBridge.storefront
+                currentLanguage: authBridge.language
+                isAuthenticated: authBridge.is_authenticated
+                userDisplayName: authBridge.user_display_name
+                drmLoaded: playerBridge.drm_cdm_loaded
+                audioQuality: playerBridge.audio_quality
+                castFfmpegAvailable: playerBridge.cast_ffmpeg_available
+                singAvailable: playerBridge.sing_available
+                singDownloading: playerBridge.sing_downloading
+                singDownloadProgress: playerBridge.sing_download_progress
+                singStatus: playerBridge.sing_status
+                singBackend: playerBridge.sing_backend
+                singModel: playerBridge.sing_model
+                discordRpcStatus: playerBridge.discord_rpc_status
+                lastfmStatus: playerBridge.lastfm_status
+                listenbrainzStatus: playerBridge.listenbrainz_status
+                wrapperStatus: playerBridge.wrapper_status
+                appleStoreSignedIn: playerBridge.apple_store_signed_in
+                appleStoreStatus: playerBridge.apple_store_status
+                appleStoreNeeds2fa: playerBridge.apple_store_needs_2fa
+                appleStoreDeviceInfo: playerBridge.apple_store_device_info
+                appleStoreHasDevice: playerBridge.apple_store_has_device
+                appleStoreDeviceLimit: playerBridge.apple_store_device_limit
+                lastfmPendingToken: playerBridge.lastfm_pending_token
+                currentTrackTitle: playerBridge.track_title
+                currentTrackArtist: playerBridge.track_artist
+                currentTrackAlbum: playerBridge.track_album
+                currentTrackArtwork: playerBridge.track_artwork_url
+                onIntegrationsChanged: playerBridge.update_integrations_config(Theme.integrationsConfigJson())
+                onAppleStoreSignInRequested: (email, pass) => playerBridge.sign_in_apple_store(email, pass)
+                onAppleStoreSubmit2faRequested: (code) => playerBridge.submit_apple_store_2fa(code)
+                onAppleStoreSignOutRequested: playerBridge.sign_out_apple_store()
+                onAppleStoreDeauthorizeRequested: playerBridge.deauthorize_apple_store_device()
+                onAppleStoreManageDevicesRequested: playerBridge.open_apple_manage_devices()
+                onStartLastfmAuthRequested: (k, s) => playerBridge.start_lastfm_auth(k, s)
+                onCompleteLastfmAuthRequested: (k, s, tok) => playerBridge.complete_lastfm_auth(k, s, tok)
+                onDisconnectLastfmRequested: {
+                    Theme.lastfmSessionKey = ""
+                    Theme.lastfmUsername = ""
+                    playerBridge.disconnect_lastfm()
+                    playerBridge.update_integrations_config(Theme.integrationsConfigJson())
+                }
+                onValidateListenbrainzTokenRequested: (tok) => playerBridge.validate_listenbrainz_token(tok)
+                onDisconnectListenbrainzRequested: {
+                    Theme.listenbrainzToken = ""
+                    Theme.listenbrainzUsername = ""
+                    playerBridge.disconnect_listenbrainz()
+                    playerBridge.update_integrations_config(Theme.integrationsConfigJson())
+                }
+                onOpenLocaleRequested: localeModal.open()
+                onOpenAccountRequested: authModal.open()
+                offlineStats: root.parsedOfflineStats
+                offlineStatusMessage: playerBridge.offline_status_message
+                onIsOpenChanged: if (isOpen) {
+                    playerBridge.refresh_offline_stats()
+                    playerBridge.refresh_apple_store_status()
+                }
+                onClearLyricsCacheRequested: lyricsBridge.clear_lyrics_cache()
+                onClearCacheRequested: bridge.clear_cache()
+                onSongCacheSettingsChanged: function(en, mb) {
+                    Theme.songCacheEnabled = en
+                    Theme.songCacheMaxMb = mb
+                    playerBridge.set_song_cache_settings(en, mb)
+                }
+                onClearSongCacheRequested: playerBridge.clear_song_cache()
+                onClearAllOfflineDownloadsRequested: playerBridge.clear_all_offline_downloads()
+                onVerifyOfflineLeaseRequested: playerBridge.verify_offline_lease()
+                onAudioQualitySelected: function(q) {
+                    Theme.audioQuality = q
+                    playerBridge.select_audio_quality(q)
+                }
+                onEnableSingRequested: {
+                    Theme.singFeatureEnabled = true
+                    playerBridge.enable_sing_on_the_fly()
+                }
+                onDisableSingRequested: function(del) {
+                    Theme.singFeatureEnabled = false
+                    playerBridge.disable_sing_on_the_fly(del)
+                }
+                onSingBackendSelected: function(b) {
+                    Theme.singBackend = b
+                    playerBridge.select_sing_backend(b)
+                }
+                onSingModelSelected: function(m) {
+                    Theme.singModel = m
+                    playerBridge.select_sing_model(m)
                 }
             }
         }
 
-        SocialProfileEditorModal {
+        LazyOverlay {
+            id: castPickerModal
+            sourceComponent: CastPickerModal {
+                playerBridge: root.playerBridgeRef
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                localCastActive: root.localCastActive
+                onToggleLocalCastRequested: root.localCastActive = !root.localCastActive
+            }
+        }
+
+        LazyOverlay {
+            id: localeModal
+            sourceComponent: LocaleSwitcherModal {
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                currentStorefront: authBridge.storefront
+                currentLanguage: authBridge.language
+                onLocaleSelected: (sf, lang) => {
+                    Theme.authStorefront = sf
+                    authBridge.set_locale(sf, lang)
+                    if (lang && lang.length > 0 && Theme.appLanguage !== lang) {
+                        Theme.appLanguage = lang
+                    } else {
+                        pageModel.load_route(Router.currentPath)
+                    }
+                }
+            }
+        }
+
+        LazyOverlay {
             id: socialEditorModal
-            isOpen: root.socialEditorOpen
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            authBridge: authBridge
-            editName: root.socialEditName
-            editHandle: root.socialEditHandle
-            editPrivate: root.socialEditPrivate
-            editHideListening: root.socialEditHideListening
-            editPlaylists: root.socialEditPlaylists
-            avatarUrl: root.socialEditAvatarUrl
-            suggestedHandles: root.socialEditSuggestedHandles
-            appleStoreSignedIn: playerBridge.apple_store_signed_in
-            prepareCropOutputPath: function() { return authBridge.prepare_cropped_artwork_path() }
-            onClosed: root.socialEditorOpen = false
-            onNameEdited: (value) => root.socialEditName = value
-            onHandleEdited: (value) => root.socialEditHandle = value
-            onPrivateChanged: (value) => root.socialEditPrivate = value
-            onHideListeningChanged: (value) => root.socialEditHideListening = value
-            onPlaylistToggled: (index) => {
-                const copy = root.socialEditPlaylists.slice()
-                copy[index] = Object.assign({}, copy[index], { is_public: !copy[index].is_public })
-                root.socialEditPlaylists = copy
+            openWhen: root.socialEditorOpen
+            sourceComponent: SocialProfileEditorModal {
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                authBridge: root.authBridgeRef
+                editName: root.socialEditName
+                editHandle: root.socialEditHandle
+                editPrivate: root.socialEditPrivate
+                editHideListening: root.socialEditHideListening
+                editPlaylists: root.socialEditPlaylists
+                avatarUrl: root.socialEditAvatarUrl
+                suggestedHandles: root.socialEditSuggestedHandles
+                appleStoreSignedIn: playerBridge.apple_store_signed_in
+                prepareCropOutputPath: function() { return authBridge.prepare_cropped_artwork_path() }
+                onClosed: root.socialEditorOpen = false
+                onNameEdited: (value) => root.socialEditName = value
+                onHandleEdited: (value) => root.socialEditHandle = value
+                onPrivateChanged: (value) => root.socialEditPrivate = value
+                onHideListeningChanged: (value) => root.socialEditHideListening = value
+                onPlaylistToggled: (index) => {
+                    const copy = root.socialEditPlaylists.slice()
+                    copy[index] = Object.assign({}, copy[index], { is_public: !copy[index].is_public })
+                    root.socialEditPlaylists = copy
+                }
             }
         }
 
-        FindFriendsModal {
+        LazyOverlay {
             id: findFriendsModal
-            isOpen: root.findFriendsOpen
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            authBridge: authBridge
-            onClosed: root.findFriendsOpen = false
-            onProfileActivated: (routePath) => Router.navigate(routePath, pageFlickable.contentY)
-        }
-
-        ArtistBioModal {
-            id: artistBioModal
-            isOpen: root.artistBioOpen
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            bioTitle: root.artistBioTitle
-            bioNotes: root.artistBioNotes
-            bioArtwork: root.artistBioArtwork
-            onClosed: root.artistBioOpen = false
-        }
-
-        MaxPinsModal {
-            id: maxPinsModal
-            isOpen: authBridge.max_pins_reached
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            onClosed: authBridge.clear_max_pins_warning()
-        }
-
-        ExplicitContentModal {
-            id: explicitContentModal
-            isOpen: root.explicitDialogOpen
-            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-            mode: root.explicitDialogMode
-            onDismissed: {
-                root.explicitDialogOpen = false
-                root._pendingExplicitAction = null
+            openWhen: root.findFriendsOpen
+            sourceComponent: FindFriendsModal {
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                authBridge: root.authBridgeRef
+                onClosed: root.findFriendsOpen = false
+                onProfileActivated: (routePath) => Router.navigate(routePath, pageFlickable.contentY)
             }
-            onAllowed: {
-                Theme.allowExplicitContent = true
-                playerBridge.set_allow_explicit_content(true)
-                const fn = root._pendingExplicitAction
-                root._pendingExplicitAction = null
-                root.explicitDialogOpen = false
-                if (typeof fn === "function") fn()
+        }
+
+        LazyOverlay {
+            id: artistBioModal
+            openWhen: root.artistBioOpen
+            sourceComponent: ArtistBioModal {
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                bioTitle: root.artistBioTitle
+                bioNotes: root.artistBioNotes
+                bioArtwork: root.artistBioArtwork
+                onClosed: root.artistBioOpen = false
+            }
+        }
+
+        LazyOverlay {
+            id: maxPinsModal
+            openWhen: authBridge.max_pins_reached
+            sourceComponent: MaxPinsModal {
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                onClosed: authBridge.clear_max_pins_warning()
+            }
+        }
+
+        LazyOverlay {
+            id: explicitContentModal
+            openWhen: root.explicitDialogOpen
+            sourceComponent: ExplicitContentModal {
+                backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+                mode: root.explicitDialogMode
+                onDismissed: {
+                    root.explicitDialogOpen = false
+                    root._pendingExplicitAction = null
+                }
+                onAllowed: {
+                    Theme.allowExplicitContent = true
+                    playerBridge.set_allow_explicit_content(true)
+                    const fn = root._pendingExplicitAction
+                    root._pendingExplicitAction = null
+                    root.explicitDialogOpen = false
+                    if (typeof fn === "function") fn()
+                }
             }
         }
 
@@ -3591,7 +3633,7 @@ ApplicationWindow {
 
             Repeater {
                 model: [
-                    { name: "FullscreenPlayer", target: fullscreenPlayer, accent: "#f472b6" },
+                    { name: "FullscreenPlayer", target: fullscreenPlayer.item, accent: "#f472b6" },
                     { name: "PlayerBar", target: playerBar, accent: "#38bdf8" },
                     { name: "NavigationSidebar", target: sidebar, accent: "#a78bfa" },
                     { name: "UpNextDrawer", target: upNextDrawer, accent: "#34d399" },
@@ -3841,20 +3883,20 @@ ApplicationWindow {
             }
 
             function resolveTargetAt(mx, my) {
-                if (settingsModal.isOpen && containsPt(settingsModal, mx, my)) {
-                    return pickFromContainer(settingsModal, "Modal", "SettingsModal", mx, my)
+                if (settingsModal.isOpen && containsPt(settingsModal.item, mx, my)) {
+                    return pickFromContainer(settingsModal.item, "Modal", "SettingsModal", mx, my)
                 }
-                if (authModal.isOpen && containsPt(authModal, mx, my)) {
-                    return pickFromContainer(authModal, "Modal", "AuthModal", mx, my)
+                if (authModal.isOpen && containsPt(authModal.item, mx, my)) {
+                    return pickFromContainer(authModal.item, "Modal", "AuthModal", mx, my)
                 }
-                if (localeModal.isOpen && containsPt(localeModal, mx, my)) {
-                    return pickFromContainer(localeModal, "Modal", "LocaleModal", mx, my)
+                if (localeModal.isOpen && containsPt(localeModal.item, mx, my)) {
+                    return pickFromContainer(localeModal.item, "Modal", "LocaleModal", mx, my)
                 }
-                if (castPickerModal.isOpen && containsPt(castPickerModal, mx, my)) {
-                    return pickFromContainer(castPickerModal, "Modal", "CastPickerModal", mx, my)
+                if (castPickerModal.isOpen && containsPt(castPickerModal.item, mx, my)) {
+                    return pickFromContainer(castPickerModal.item, "Modal", "CastPickerModal", mx, my)
                 }
-                if (fullscreenPlayer.isOpen && containsPt(fullscreenPlayer, mx, my)) {
-                    return pickFromContainer(fullscreenPlayer, "FullscreenPlayer", "FullscreenPlayer", mx, my)
+                if (fullscreenPlayer.isOpen && containsPt(fullscreenPlayer.item, mx, my)) {
+                    return pickFromContainer(fullscreenPlayer.item, "FullscreenPlayer", "FullscreenPlayer", mx, my)
                 }
                 const activePlayer = root.useCustomPlayerBarSlot ? customPlayerBarLoader : playerBar
                 if (containsPt(activePlayer, mx, my)) {
@@ -3926,7 +3968,7 @@ ApplicationWindow {
                         return
                     }
                     const info = themeDebugPickerOverlay.resolveTargetAt(mouse.x, mouse.y)
-                    if (info) themeInspectorOverlay.inspectElement(info)
+                    if (info && themeInspectorLoader.item) themeInspectorLoader.item.inspectElement(info)
                     Theme.themeDebugPickerActive = false
                 }
             }
@@ -4046,64 +4088,72 @@ ApplicationWindow {
             }
         }
 
-        ThemeInspectorOverlay {
-            id: themeInspectorOverlay
-            appBridge: bridge
-            onCopyTextRequested: (txt) => clipboardHelper.copyText(txt)
+        LazyOverlay {
+            id: themeInspectorLoader
+            active: Theme.themeDebugEnabled || item !== null
+            sourceComponent: ThemeInspectorOverlay {
+                appBridge: bridge
+                onCopyTextRequested: (txt) => clipboardHelper.copyText(txt)
+            }
         }
 
     }
 
-    NewPlaylistModal {
+    LazyOverlay {
         id: newPlaylistModal
-        isOpen: root.newPlaylistModalOpen
-        backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-        itemData: root.newPlaylistItem
-        onClosed: root.newPlaylistModalOpen = false
-        onCreateRequested: (name, description, itemId, itemKind) => {
-            authBridge.create_playlist_with_item(name, description, itemId, itemKind)
-            root.newPlaylistModalOpen = false
+        openWhen: root.newPlaylistModalOpen
+        sourceComponent: NewPlaylistModal {
+            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+            itemData: root.newPlaylistItem
+            onClosed: root.newPlaylistModalOpen = false
+            onCreateRequested: (name, description, itemId, itemKind) => {
+                authBridge.create_playlist_with_item(name, description, itemId, itemKind)
+                root.newPlaylistModalOpen = false
+            }
         }
     }
 
-    EditPlaylistModal {
+    LazyOverlay {
         id: editPlaylistModal
-        backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
         property var _pendingHeaderUpdate: null
-        appleStoreSignedIn: playerBridge.apple_store_signed_in
-        saving: authBridge.playlist_edit_busy
-        saveError: authBridge.playlist_edit_error
-        prepareCropOutputPath: function() { return authBridge.prepare_cropped_artwork_path() }
-        onClosed: {
-            editPlaylistModal._pendingHeaderUpdate = null
-            editPlaylistModal.isOpen = false
-        }
-        onClearErrorRequested: authBridge.clear_playlist_edit_error()
-        onSaveEditsRequested: (playlistId, title, description, isPublic, metadataChanged, coverMode, imagePath, recipeId, paletteJson) => {
-            editPlaylistModal._pendingHeaderUpdate = metadataChanged
-                ? { playlistId: playlistId, title: title, description: description, isPublic: isPublic }
-                : null
-            authBridge.save_playlist_edits(playlistId, title, description, isPublic, metadataChanged, coverMode, imagePath, recipeId, paletteJson)
+        sourceComponent: EditPlaylistModal {
+            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+            appleStoreSignedIn: playerBridge.apple_store_signed_in
+            saving: authBridge.playlist_edit_busy
+            saveError: authBridge.playlist_edit_error
+            prepareCropOutputPath: function() { return authBridge.prepare_cropped_artwork_path() }
+            onClosed: {
+                editPlaylistModal._pendingHeaderUpdate = null
+                editPlaylistModal.item.isOpen = false
+            }
+            onClearErrorRequested: authBridge.clear_playlist_edit_error()
+            onSaveEditsRequested: (playlistId, title, description, isPublic, metadataChanged, coverMode, imagePath, recipeId, paletteJson) => {
+                editPlaylistModal._pendingHeaderUpdate = metadataChanged
+                    ? { playlistId: playlistId, title: title, description: description, isPublic: isPublic }
+                    : null
+                authBridge.save_playlist_edits(playlistId, title, description, isPublic, metadataChanged, coverMode, imagePath, recipeId, paletteJson)
+            }
         }
     }
 
-    CollaborationModal {
+    LazyOverlay {
         id: collaborationModal
-        backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-        appleStoreSignedIn: playerBridge.apple_store_signed_in
-        busy: authBridge.collab_busy
-        errorText: authBridge.collab_error
-        onClosed: collaborationModal.isOpen = false
-        onClearErrorRequested: authBridge.clear_collab_error()
-        onStartCollaborationRequested: (pid, title, requireApproval) => authBridge.start_playlist_collaboration(pid, title, requireApproval)
-        onEndCollaborationRequested: (pid, title) => authBridge.end_playlist_collaboration(pid, title)
-        onJoinCollaborationRequested: (pid, inviteUrl) => authBridge.join_playlist_collaboration(pid, inviteUrl)
-        onLeaveCollaborationRequested: (pid) => authBridge.leave_playlist_collaboration(pid)
-        onRemoveCollaboratorRequested: (pid, profileId) => authBridge.remove_playlist_collaborator(pid, profileId)
-        onApproveCollaboratorRequested: (pid, profileId, approve) => authBridge.approve_playlist_collaborator(pid, profileId, approve)
-        onChangeInviteTypeRequested: (pid, title, requireApproval) => authBridge.change_playlist_invite_type(pid, title, requireApproval)
-        onResetInviteLinkRequested: (pid) => authBridge.reset_playlist_invite_link(pid)
-        onCopyLinkRequested: (url) => clipboardHelper.copyText(url)
+        sourceComponent: CollaborationModal {
+            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+            appleStoreSignedIn: playerBridge.apple_store_signed_in
+            busy: authBridge.collab_busy
+            errorText: authBridge.collab_error
+            onClearErrorRequested: authBridge.clear_collab_error()
+            onStartCollaborationRequested: (pid, title, requireApproval) => authBridge.start_playlist_collaboration(pid, title, requireApproval)
+            onEndCollaborationRequested: (pid, title) => authBridge.end_playlist_collaboration(pid, title)
+            onJoinCollaborationRequested: (pid, inviteUrl) => authBridge.join_playlist_collaboration(pid, inviteUrl)
+            onLeaveCollaborationRequested: (pid) => authBridge.leave_playlist_collaboration(pid)
+            onRemoveCollaboratorRequested: (pid, profileId) => authBridge.remove_playlist_collaborator(pid, profileId)
+            onApproveCollaboratorRequested: (pid, profileId, approve) => authBridge.approve_playlist_collaborator(pid, profileId, approve)
+            onChangeInviteTypeRequested: (pid, title, requireApproval) => authBridge.change_playlist_invite_type(pid, title, requireApproval)
+            onResetInviteLinkRequested: (pid) => authBridge.reset_playlist_invite_link(pid)
+            onCopyLinkRequested: (url) => clipboardHelper.copyText(url)
+        }
     }
 
     Connections {
@@ -4111,12 +4161,12 @@ ApplicationWindow {
         function onCollab_revisionChanged() {
             if (!collaborationModal.isOpen) return
             if (authBridge.collab_invite_link && authBridge.collab_invite_link.length > 0) {
-                collaborationModal.inviteLink = authBridge.collab_invite_link
+                collaborationModal.item.inviteLink = authBridge.collab_invite_link
             } else if (!pageModel.has_collaboration) {
-                collaborationModal.inviteLink = ""
+                collaborationModal.item.inviteLink = ""
             }
             if (authBridge.collab_invite_type > 0) {
-                collaborationModal.inviteType = authBridge.collab_invite_type
+                collaborationModal.item.inviteType = authBridge.collab_invite_type
             }
         }
     }
@@ -4125,7 +4175,7 @@ ApplicationWindow {
         target: pageModel
         function onLoadingChanged() {
             if (!pageModel.loading && collaborationModal.isOpen && pageModel.route_kind === "playlist") {
-                collaborationModal.syncFromPage({
+                collaborationModal.item.syncFromPage({
                     id: pageModel.resource_id,
                     title: pageModel.title,
                     artwork_url: pageModel.artwork_url,
@@ -4140,14 +4190,16 @@ ApplicationWindow {
         }
     }
 
-    NewFolderModal {
+    LazyOverlay {
         id: newFolderModal
-        isOpen: root.newFolderModalOpen
-        backdropSource: root.fullscreenCoversMain ? fullscreenPlayer : scrollViewportContainer
-        onClosed: root.newFolderModalOpen = false
-        onCreateRequested: (name) => {
-            authBridge.create_playlist_folder(name)
-            root.newFolderModalOpen = false
+        openWhen: root.newFolderModalOpen
+        sourceComponent: NewFolderModal {
+            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+            onClosed: root.newFolderModalOpen = false
+            onCreateRequested: (name) => {
+                authBridge.create_playlist_folder(name)
+                root.newFolderModalOpen = false
+            }
         }
     }
 
