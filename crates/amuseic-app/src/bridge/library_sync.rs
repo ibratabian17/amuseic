@@ -765,7 +765,8 @@ fn spawn_daap_artwork_hydration(
             daap_ids.dedup();
             let mut cloud_album_ids: Vec<String> = daap_missing
                 .iter()
-                .filter_map(|(_, _, cid)| (!cid.is_empty()).then(|| cid.clone()))
+                .filter(|&(_, _, cid)| !cid.is_empty())
+                .map(|(_, _, cid)| cid.clone())
                 .collect();
             cloud_album_ids.sort_unstable();
             cloud_album_ids.dedup();
@@ -1422,26 +1423,24 @@ pub(super) async fn load_daap_playlist_detail(
             let resolved = store.local_playlist_detail(id, std::mem::take(&mut cached.tracks));
             cached.tracks = resolved.tracks;
             hydrate_daap_playlist_tracks(client, sf, lang, &mut cached.tracks).await;
-            if cached.artwork_url.is_empty() {
-                if let Some(art) = cached
+            if cached.artwork_url.is_empty()
+                && let Some(art) = cached
                     .tracks
                     .iter()
                     .find(|t| !t.artwork_url.is_empty())
                     .map(|t| t.artwork_url.clone())
-                {
-                    cached.artwork_url = art;
-                }
+            {
+                cached.artwork_url = art;
             }
-            if cached.bg_color.is_empty() && !had_artwork {
-                if let Some(bg) = cached
+            if cached.bg_color.is_empty()
+                && !had_artwork
+                && let Some(bg) = cached
                     .tracks
                     .iter()
                     .find_map(|t| t.artwork_colors.first().cloned())
-                {
-                    cached.is_dark_ambient =
-                        amuseic_musickit::library_store::is_hex_color_dark(&bg);
-                    cached.bg_color = bg;
-                }
+            {
+                cached.is_dark_ambient = amuseic_musickit::library_store::is_hex_color_dark(&bg);
+                cached.bg_color = bg;
             }
             dirty = true;
         }
