@@ -615,6 +615,10 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "无法打开：@@error@@"
   },
+  "Amuseic.Handoff.ShortcutLinkHint": {
+    "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
+    "value": "在 iPhone 上打开此链接以添加快捷指令。点按即可拷贝。"
+  },
   "Amuseic.Handoff.Subtitle": {
     "description": "Explains the Continue on iPhone switch in the cast picker.",
     "value": "在 iPhone 上运行 AMuseic 快捷指令，即可将播放队列转移过去。两台设备必须连接同一 Wi-Fi。"

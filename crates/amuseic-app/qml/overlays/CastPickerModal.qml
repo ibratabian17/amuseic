@@ -35,6 +35,8 @@ Item {
     readonly property bool handoffAdding: playerBridge ? playerBridge.ios_handoff_adding : false
     // Only macOS can sign a shortcut with the address already inside.
     readonly property bool canAddShortcut: Qt.platform.os === "osx"
+    // Published with scripts/build-handoff-shortcut.py; asks for the address when added.
+    readonly property string shortcutLink: "https://www.icloud.com/shortcuts/c78c73093f3f4a5cab7ece519632c1b2"
     readonly property string handoffError: playerBridge ? (playerBridge.ios_handoff_error || "") : ""
     readonly property real currentVolume: playerBridge ? Math.max(0.0, Math.min(1.0, playerBridge.volume)) : 0.8
     readonly property bool isMuted: playerBridge ? playerBridge.is_muted : false
@@ -590,7 +592,8 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: root.canAddShortcut ? Strings.t("Amuseic.Handoff.AddShortcutHint") : Strings.t("Amuseic.Handoff.AddressHint")
+                        visible: root.canAddShortcut
+                        text: Strings.t("Amuseic.Handoff.AddShortcutHint")
                         wrapMode: Text.WordWrap
                         font.pixelSize: 11
                         color: Theme.systemSecondary
@@ -627,56 +630,77 @@ Item {
                         }
                     }
 
-                    Rectangle {
-                        visible: !root.canAddShortcut
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: addressText.implicitHeight + 18
-                        radius: Theme.radiusMd
-                        color: copyMouse.containsMouse
-                            ? (Theme.isDark ? "#18ffffff" : "#0f000000")
-                            : (Theme.isDark ? "#0cffffff" : "#07000000")
+                    Repeater {
+                        model: root.canAddShortcut ? [] : [
+                            { hint: Strings.t("Amuseic.Handoff.ShortcutLinkHint"), value: root.shortcutLink },
+                            { hint: Strings.t("Amuseic.Handoff.AddressHint"), value: root.handoffAddress }
+                        ]
 
-                        Accessible.role: Accessible.Button
-                        Accessible.name: Strings.t("ASE.Web.Music.Shared.ContextualSharing.CopyLink.Label")
+                        ColumnLayout {
+                            id: copyRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 6
 
-                        Text {
-                            id: addressText
-                            anchors.left: parent.left
-                            anchors.right: copyIcon.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 10
-                            text: root.handoffAddress
-                            wrapMode: Text.WrapAnywhere
-                            font.pixelSize: 12
-                            color: Theme.systemPrimary
-                        }
+                            Text {
+                                Layout.fillWidth: true
+                                text: copyRow.modelData.hint
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: 11
+                                color: Theme.systemSecondary
+                            }
 
-                        SvgIcon {
-                            id: copyIcon
-                            anchors.right: parent.right
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 15
-                            height: 15
-                            iconWidth: 15
-                            iconHeight: 15
-                            source: copiedTimer.running ? "qrc:/icons/status/checkmark.svg" : "qrc:/icons/actions/copy-link.svg"
-                            iconColor: copiedTimer.running ? Theme.accentColor : Theme.systemSecondary
-                        }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: addressText.implicitHeight + 18
+                                radius: Theme.radiusMd
+                                color: copyMouse.containsMouse
+                                    ? (Theme.isDark ? "#18ffffff" : "#0f000000")
+                                    : (Theme.isDark ? "#0cffffff" : "#07000000")
 
-                        Timer {
-                            id: copiedTimer
-                            interval: 1500
-                        }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: Strings.t("ASE.Web.Music.Shared.ContextualSharing.CopyLink.Label")
 
-                        MouseArea {
-                            id: copyMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                root.copyTextRequested(root.handoffAddress)
-                                copiedTimer.restart()
+                                Text {
+                                    id: addressText
+                                    anchors.left: parent.left
+                                    anchors.right: copyIcon.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 10
+                                    text: copyRow.modelData.value
+                                    wrapMode: Text.WrapAnywhere
+                                    font.pixelSize: 12
+                                    color: Theme.systemPrimary
+                                }
+
+                                SvgIcon {
+                                    id: copyIcon
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 15
+                                    height: 15
+                                    iconWidth: 15
+                                    iconHeight: 15
+                                    source: copiedTimer.running ? "qrc:/icons/status/checkmark.svg" : "qrc:/icons/actions/copy-link.svg"
+                                    iconColor: copiedTimer.running ? Theme.accentColor : Theme.systemSecondary
+                                }
+
+                                Timer {
+                                    id: copiedTimer
+                                    interval: 1500
+                                }
+
+                                MouseArea {
+                                    id: copyMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: {
+                                        root.copyTextRequested(copyRow.modelData.value)
+                                        copiedTimer.restart()
+                                    }
+                                }
                             }
                         }
                     }

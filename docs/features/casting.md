@@ -25,8 +25,8 @@ Move the current song, position and queue to Apple Music on your iPhone.
 
 1. Open **Speakers & TVs** and turn on **Continue on iPhone**.
 2. On a Mac, click **Add Shortcut** and confirm in the Shortcuts app. iCloud
-   syncs it to your iPhone. On Windows and Linux, add the shortcut on the iPhone.
-   It asks for the address shown under the switch.
+   syncs it to your iPhone. On Windows and Linux, open the link shown under the
+   switch on your iPhone, then paste the address shown below it when asked.
 3. Run the shortcut. AMuseic pauses and the iPhone plays from the same position.
 
 Up to 100 songs are moved. If the queue contains a song you uploaded, every song

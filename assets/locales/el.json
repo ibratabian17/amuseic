@@ -615,6 +615,10 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "Δεν ήταν δυνατή η ενεργοποίηση: @@error@@"
   },
+  "Amuseic.Handoff.ShortcutLinkHint": {
+    "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
+    "value": "Ανοίξτε αυτόν τον σύνδεσμο στο iPhone για να προσθέσετε τη συντόμευση. Κάντε κλικ για αντιγραφή."
+  },
   "Amuseic.Handoff.Subtitle": {
     "description": "Explains the Continue on iPhone switch in the cast picker.",
     "value": "Εκτελέστε τη συντόμευση AMuseic στο iPhone για να μεταφέρετε εκεί την ουρά. Και οι δύο συσκευές πρέπει να είναι στο ίδιο Wi-Fi."
