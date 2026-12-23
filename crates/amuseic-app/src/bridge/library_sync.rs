@@ -596,7 +596,7 @@ pub(super) fn daap_track_to_track_item(t: &DaapTrack) -> TrackItem {
         catalog_id,
         artist_id,
         album_id: t.cloud_album_id.clone(),
-        in_library: true,
+        in_library: !t.is_playlist_only,
         is_favorited: t.liked_state == 2,
         rating,
         composer_name: t.composer.clone(),
@@ -873,13 +873,13 @@ async fn try_run_daap_sync(
         let is_full = daap_res.is_full_snapshot();
         let items_changed = daap_res.items_changed();
         let containers_changed = daap_res.containers_changed();
-        let mut playlist_only_by_daap_id: std::collections::HashMap<u32, TrackItem> =
-            std::collections::HashMap::new();
+        let mut playlist_only_count = 0usize;
         let mut upserted_mv_count = 0usize;
 
         if is_full || items_changed {
             let mut incoming_songs = Vec::new();
             let mut incoming_mvs = Vec::new();
+            let mut playlist_only = std::collections::HashMap::new();
             for t in &daap_res.upserted_items {
                 let item = daap_track_to_track_item(t);
                 if t.daap_id == 0 && item.id.is_empty() {
@@ -887,7 +887,7 @@ async fn try_run_daap_sync(
                 }
                 if t.is_playlist_only {
                     if t.daap_id > 0 {
-                        playlist_only_by_daap_id.insert(t.daap_id, item);
+                        playlist_only.insert(t.daap_id, item);
                     }
                     continue;
                 }
@@ -898,15 +898,21 @@ async fn try_run_daap_sync(
                 }
             }
             upserted_mv_count = incoming_mvs.len();
+            // A song taken out of the library but kept in a playlist arrives as playlist-only.
+            let mut removed_ids = daap_res.deleted_item_ids.clone();
+            removed_ids.extend(playlist_only.keys());
+            playlist_only_count = playlist_only.len();
+            let no_longer_playlist_only = daap_res
+                .deleted_item_ids
+                .iter()
+                .copied()
+                .chain(incoming_songs.iter().map(|(daap_id, _)| *daap_id))
+                .chain(incoming_mvs.iter().map(|(daap_id, _)| *daap_id));
+            store.apply_daap_playlist_only_sync(playlist_only, no_longer_playlist_only, is_full);
 
             let (songs, mut id_map) =
-                store.apply_daap_songs_sync(incoming_songs, &daap_res.deleted_item_ids, is_full);
-            store.apply_daap_music_videos_sync(
-                incoming_mvs,
-                &daap_res.deleted_item_ids,
-                is_full,
-                &mut id_map,
-            );
+                store.apply_daap_songs_sync(incoming_songs, &removed_ids, is_full);
+            store.apply_daap_music_videos_sync(incoming_mvs, &removed_ids, is_full, &mut id_map);
             client
                 .install_library_song_snapshot(
                     lang,
@@ -1071,11 +1077,7 @@ async fn try_run_daap_sync(
                 }
                 let raw_tracks: Vec<TrackItem> =
                     c.item_tracks.iter().map(daap_track_to_track_item).collect();
-                let mut page = store.local_playlist_detail_with_extra(
-                    &pl_id,
-                    raw_tracks,
-                    &playlist_only_by_daap_id,
-                );
+                let mut page = store.local_playlist_detail(&pl_id, raw_tracks);
                 if !c.collaborators.is_empty() {
                     page.collaborators = c
                         .collaborators
@@ -1095,7 +1097,7 @@ async fn try_run_daap_sync(
             daap_res.delta_from_revision,
             daap_res.upserted_items.len(),
             upserted_mv_count,
-            playlist_only_by_daap_id.len(),
+            playlist_only_count,
             daap_res.deleted_item_ids.len(),
             daap_res.upserted_albums.len(),
             daap_res.upserted_artists.len(),
@@ -1164,6 +1166,11 @@ async fn try_run_daap_sync(
     Ok(())
 }
 
+/// Songs only in a playlist have no library album to take a cover from.
+fn needs_catalog_details(t: &TrackItem) -> bool {
+    t.title.trim().is_empty() || (!t.in_library && t.artwork_url.is_empty())
+}
+
 async fn hydrate_daap_playlist_tracks(
     client: &AmpClient,
     sf: &str,
@@ -1174,7 +1181,7 @@ async fn hydrate_daap_playlist_tracks(
     let mut missing_ids: Vec<String> = tracks
         .iter()
         .filter_map(|t| {
-            if !t.title.trim().is_empty() {
+            if !needs_catalog_details(t) {
                 return None;
             }
             if is_numeric(&t.catalog_id) {
@@ -1198,7 +1205,7 @@ async fn hydrate_daap_playlist_tracks(
     }
 
     for (idx, t) in tracks.iter_mut().enumerate() {
-        if !t.title.trim().is_empty() {
+        if !needs_catalog_details(t) {
             continue;
         }
         let key = if is_numeric(&t.catalog_id) {
@@ -1209,6 +1216,11 @@ async fn hydrate_daap_playlist_tracks(
             continue;
         };
         if let Some(cat) = fetched.get(key) {
+            if !t.title.trim().is_empty() {
+                t.artwork_url = cat.artwork_url.clone();
+                t.artwork_colors = cat.artwork_colors.clone();
+                continue;
+            }
             let prev_track_number = if t.track_number > 0 {
                 t.track_number
             } else {
@@ -1232,7 +1244,7 @@ pub(super) async fn load_daap_playlist_detail(
     let store = shared_library_store();
     if let Some(mut cached) = store.get_detail(LibraryDetailKind::Playlist, id, lang) {
         let mut dirty = false;
-        if cached.tracks.iter().any(|t| t.title.trim().is_empty()) {
+        if cached.tracks.iter().any(needs_catalog_details) {
             hydrate_daap_playlist_tracks(client, sf, lang, &mut cached.tracks).await;
             if cached.artwork_url.is_empty() {
                 if let Some(art) = cached
