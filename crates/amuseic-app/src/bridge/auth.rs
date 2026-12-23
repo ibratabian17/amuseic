@@ -890,82 +890,8 @@ impl qobject::AuthBridge {
             let apple_store = Arc::clone(shared_hls_backend().apple_store());
             if apple_store.is_signed_in() {
                 let liked_state = if favorited { 2u8 } else { 1u8 };
-                let is_playlist = kind_s.contains("playlist")
-                    || id_s.starts_with("p.")
-                    || id_s.starts_with("pl.");
-                let is_artist = kind_s.contains("artist") || id_s.starts_with("r.");
-                let daap_res = if is_playlist {
-                    let meta = resolve_playlist_collab_meta(&id_s, &lang);
-                    let store_bg = Arc::clone(&apple_store);
-                    let gid = meta.global_id.clone();
-                    let name = meta.playlist_name.clone();
-                    let id_bg = id_s.clone();
-                    tokio::task::spawn_blocking(move || {
-                        store_bg
-                            .daap_set_playlist_liked_state(&gid, &name, liked_state)
-                            .or_else(|err| {
-                                if favorited {
-                                    store_bg.daap_add_favorite(&id_bg)
-                                } else {
-                                    Err(err)
-                                }
-                            })
-                    })
-                    .await
-                } else if is_artist {
-                    let daap_hint = super::state::shared_library_store()
-                        .find_daap_ids_for_ref(&id_s)
-                        .into_iter()
-                        .next();
-                    let store_bg = Arc::clone(&apple_store);
-                    let id_bg = id_s.clone();
-                    tokio::task::spawn_blocking(move || {
-                        if let Some(artist_cloud_id) = daap_hint {
-                            store_bg
-                                .daap_set_artist_liked_state(artist_cloud_id, liked_state)
-                                .or_else(|err| {
-                                    if favorited {
-                                        store_bg.daap_add_favorite(&id_bg)
-                                    } else {
-                                        Err(err)
-                                    }
-                                })
-                        } else if favorited {
-                            store_bg.daap_add_favorite(&id_bg)
-                        } else {
-                            Err(amuseic_apple_auth::AppleStoreError::Store(format!(
-                                "DAAP artist cloud id not found for {id_bg}"
-                            )))
-                        }
-                    })
-                    .await
-                } else {
-                    let daap_hint = super::state::shared_library_store()
-                        .find_daap_ids_for_ref(&id_s)
-                        .into_iter()
-                        .next();
-                    let store_bg = Arc::clone(&apple_store);
-                    let id_bg = id_s.clone();
-                    tokio::task::spawn_blocking(move || {
-                        if favorited
-                            && daap_hint.is_none()
-                            && id_bg.bytes().all(|b| b.is_ascii_digit())
-                        {
-                            store_bg.daap_add_favorite(&id_bg)
-                        } else {
-                            store_bg
-                                .daap_set_item_liked_state(&id_bg, daap_hint, liked_state)
-                                .or_else(|err| {
-                                    if favorited {
-                                        store_bg.daap_add_favorite(&id_bg)
-                                    } else {
-                                        Err(err)
-                                    }
-                                })
-                        }
-                    })
-                    .await
-                };
+                let daap_res =
+                    set_daap_liked_state(&apple_store, &kind_s, &id_s, &lang, liked_state).await;
                 match daap_res {
                     Ok(Ok(_)) => {
                         super::state::shared_library_store()
@@ -1012,54 +938,71 @@ impl qobject::AuthBridge {
         });
     }
 
-    pub fn suggest_less(self: Pin<&mut Self>, kind: &QString, id: &QString) {
+    pub fn set_suggest_less(
+        self: Pin<&mut Self>,
+        kind: &QString,
+        id: &QString,
+        suggest_less: bool,
+    ) {
         let kind_s = kind.to_string();
         let id_s = id.to_string();
+        let qt_thread = self.qt_thread();
         let client = Arc::clone(shared_client());
         shared_runtime().spawn(async move {
             let (_, lang) = current_locale();
+            let done = if suggest_less {
+                "Updated preference: suggest less like this"
+            } else {
+                "Cleared suggest-less preference"
+            };
+            // DAAP can only rate library items, so it is the fallback.
+            if client.has_user_token().await && !id_s.starts_with("daap.") {
+                let value = suggest_less.then_some(-1);
+                match endpoints::set_rating(&client, &lang, &kind_s, &id_s, value).await {
+                    Ok(()) => {
+                        queue_library_mutated(qt_thread, done.into());
+                        return;
+                    }
+                    Err(e) => log_error("ratings", &format!("Could not update suggest less: {e}")),
+                }
+            }
             let apple_store = Arc::clone(shared_hls_backend().apple_store());
             if apple_store.is_signed_in() {
-                let is_playlist = kind_s.contains("playlist")
-                    || id_s.starts_with("p.")
-                    || id_s.starts_with("pl.");
-                let daap_res = if is_playlist {
-                    let meta = resolve_playlist_collab_meta(&id_s, &lang);
-                    let store_bg = Arc::clone(&apple_store);
-                    let gid = meta.global_id.clone();
-                    let name = meta.playlist_name.clone();
-                    tokio::task::spawn_blocking(move || {
-                        store_bg.daap_set_playlist_liked_state(&gid, &name, 3)
-                    })
-                    .await
-                } else {
-                    let daap_hint = super::state::shared_library_store()
-                        .find_daap_ids_for_ref(&id_s)
-                        .into_iter()
-                        .next();
-                    let store_bg = Arc::clone(&apple_store);
-                    let id_bg = id_s.clone();
-                    tokio::task::spawn_blocking(move || {
-                        store_bg.daap_set_item_liked_state(&id_bg, daap_hint, 3)
-                    })
-                    .await
-                };
-                match daap_res {
+                let liked_state = if suggest_less { 3 } else { 1 };
+                match set_daap_liked_state(&apple_store, &kind_s, &id_s, &lang, liked_state).await {
                     Ok(Ok(_)) => {
-                        log_info("ratings", "Updated preference: suggest less like this (DAAP)");
+                        queue_library_mutated(qt_thread, format!("{done} (DAAP)"));
+                        super::library_sync::spawn_library_sync(false);
+                        return;
                     }
                     Ok(Err(e)) => {
-                        log_error("ratings", &format!("DAAP suggest less failed: {e}"));
+                        log_error("ratings", &format!("DAAP suggest less update failed: {e}"));
                     }
                     Err(e) => {
                         log_error("ratings", &format!("DAAP suggest less task panicked: {e}"));
                     }
                 }
-                return;
             }
-            match endpoints::set_rating(&client, &lang, &kind_s, &id_s, Some(-1)).await {
-                Ok(()) => log_info("ratings", "Updated preference: suggest less like this"),
-                Err(e) => log_error("ratings", &format!("Could not update preference: {e}")),
+            let _ = qt_thread.queue(move |mut qobj| {
+                qobj.as_mut().suggest_less_failed(QString::from(&id_s));
+            });
+        });
+    }
+
+    /// Emits `item_rating_loaded` when the item is a favourite or marked suggest less.
+    pub fn load_item_rating(self: Pin<&mut Self>, kind: &QString, id: &QString) {
+        let kind_s = kind.to_string();
+        let id_s = id.to_string();
+        let qt_thread = self.qt_thread();
+        let client = Arc::clone(shared_client());
+        shared_runtime().spawn(async move {
+            let (sf, lang) = current_locale();
+            let rating = endpoints::fetch_item_rating(&client, &sf, &lang, &kind_s, &id_s).await;
+            if let Some(rating) = rating.filter(|rating| *rating != 0) {
+                let _ = qt_thread.queue(move |mut qobj| {
+                    qobj.as_mut()
+                        .item_rating_loaded(QString::from(&id_s), i32::from(rating));
+                });
             }
         });
     }
@@ -1219,61 +1162,6 @@ impl qobject::AuthBridge {
                 Err(amp_err) => {
                     log_error("library", &format!("Add to Playlist failed: {amp_err}"));
                 }
-            }
-        });
-    }
-
-    pub fn undo_suggest_less(self: Pin<&mut Self>, kind: &QString, id: &QString) {
-        let kind_s = kind.to_string();
-        let id_s = id.to_string();
-        let client = Arc::clone(shared_client());
-        shared_runtime().spawn(async move {
-            let (_, lang) = current_locale();
-            let apple_store = Arc::clone(shared_hls_backend().apple_store());
-            if apple_store.is_signed_in() {
-                let is_playlist = kind_s.contains("playlist")
-                    || id_s.starts_with("p.")
-                    || id_s.starts_with("pl.");
-                let daap_res = if is_playlist {
-                    let meta = resolve_playlist_collab_meta(&id_s, &lang);
-                    let store_bg = Arc::clone(&apple_store);
-                    let gid = meta.global_id.clone();
-                    let name = meta.playlist_name.clone();
-                    tokio::task::spawn_blocking(move || {
-                        store_bg.daap_set_playlist_liked_state(&gid, &name, 1)
-                    })
-                    .await
-                } else {
-                    let daap_hint = super::state::shared_library_store()
-                        .find_daap_ids_for_ref(&id_s)
-                        .into_iter()
-                        .next();
-                    let store_bg = Arc::clone(&apple_store);
-                    let id_bg = id_s.clone();
-                    tokio::task::spawn_blocking(move || {
-                        store_bg.daap_set_item_liked_state(&id_bg, daap_hint, 1)
-                    })
-                    .await
-                };
-                match daap_res {
-                    Ok(Ok(_)) => {
-                        log_info("ratings", "Cleared suggest-less preference (DAAP)");
-                    }
-                    Ok(Err(e)) => {
-                        log_error("ratings", &format!("DAAP undo suggest less failed: {e}"));
-                    }
-                    Err(e) => {
-                        log_error(
-                            "ratings",
-                            &format!("DAAP undo suggest less task panicked: {e}"),
-                        );
-                    }
-                }
-                return;
-            }
-            match endpoints::set_rating(&client, &lang, &kind_s, &id_s, None).await {
-                Ok(()) => log_info("ratings", "Cleared suggest-less preference"),
-                Err(e) => log_error("ratings", &format!("Could not undo suggest less: {e}")),
             }
         });
     }
@@ -3809,6 +3697,91 @@ fn queue_library_toast(qt_thread: &cxx_qt::CxxQtThread<qobject::AuthBridge>, key
     let _ = qt_thread.queue(move |mut qobj| {
         qobj.as_mut().library_toast(QString::from(key));
     });
+}
+
+/// `liked_state` is the DAAP value: 1 none, 2 favourite, 3 suggest less.
+async fn set_daap_liked_state(
+    apple_store: &Arc<amuseic_apple_auth::AppleMusicStore>,
+    kind: &str,
+    id: &str,
+    lang: &str,
+    liked_state: u8,
+) -> Result<
+    Result<amuseic_apple_auth::daap::DaapMutationResult, amuseic_apple_auth::AppleStoreError>,
+    tokio::task::JoinError,
+> {
+    let favorited = liked_state == 2;
+    let is_playlist = kind.contains("playlist") || id.starts_with("p.") || id.starts_with("pl.");
+    let is_artist = kind.contains("artist") || id.starts_with("r.");
+    if is_playlist {
+        let meta = resolve_playlist_collab_meta(id, lang);
+        let store_bg = Arc::clone(apple_store);
+        let gid = meta.global_id.clone();
+        let name = meta.playlist_name.clone();
+        let id_bg = id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            store_bg
+                .daap_set_playlist_liked_state(&gid, &name, liked_state)
+                .or_else(|err| {
+                    if favorited {
+                        store_bg.daap_add_favorite(&id_bg)
+                    } else {
+                        Err(err)
+                    }
+                })
+        })
+        .await
+    } else if is_artist {
+        let daap_hint = super::state::shared_library_store()
+            .find_daap_ids_for_ref(id)
+            .into_iter()
+            .next();
+        let store_bg = Arc::clone(apple_store);
+        let id_bg = id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            if let Some(artist_cloud_id) = daap_hint {
+                store_bg
+                    .daap_set_artist_liked_state(artist_cloud_id, liked_state)
+                    .or_else(|err| {
+                        if favorited {
+                            store_bg.daap_add_favorite(&id_bg)
+                        } else {
+                            Err(err)
+                        }
+                    })
+            } else if favorited {
+                store_bg.daap_add_favorite(&id_bg)
+            } else {
+                Err(amuseic_apple_auth::AppleStoreError::Store(format!(
+                    "DAAP artist cloud id not found for {id_bg}"
+                )))
+            }
+        })
+        .await
+    } else {
+        let daap_hint = super::state::shared_library_store()
+            .find_daap_ids_for_ref(id)
+            .into_iter()
+            .next();
+        let store_bg = Arc::clone(apple_store);
+        let id_bg = id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            if favorited && daap_hint.is_none() && id_bg.bytes().all(|b| b.is_ascii_digit()) {
+                store_bg.daap_add_favorite(&id_bg)
+            } else {
+                store_bg
+                    .daap_set_item_liked_state(&id_bg, daap_hint, liked_state)
+                    .or_else(|err| {
+                        if favorited {
+                            store_bg.daap_add_favorite(&id_bg)
+                        } else {
+                            Err(err)
+                        }
+                    })
+            }
+        })
+        .await
+    }
 }
 
 fn queue_library_mutated(qt_thread: cxx_qt::CxxQtThread<qobject::AuthBridge>, msg: String) {

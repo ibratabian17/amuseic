@@ -1639,7 +1639,7 @@ fn map_library_items(body: &Value) -> Vec<LockupItem> {
         .collect()
 }
 
-fn normalize_resource_type<'a>(resource_type: &'a str, id: &str) -> &'a str {
+pub(super) fn normalize_resource_type<'a>(resource_type: &'a str, id: &str) -> &'a str {
     match resource_type.trim() {
         "song" | "songs" => {
             if id.starts_with("i.") {

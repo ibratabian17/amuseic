@@ -471,6 +471,8 @@ ApplicationWindow {
         }
     }
 
+    // 1 favourite, 0 none, -1 suggest less; by item id, for this session.
+    property var itemRatings: ({})
     readonly property var parsedPins: safeJsonArray(authBridge.pins_json)
     readonly property var parsedPlaylists: safeJsonArray(authBridge.playlists_json)
 
@@ -626,8 +628,7 @@ ApplicationWindow {
                 authModal.open()
             } else if (playerBridge.track_id) {
                 const nextFav = !playerBridge.track_is_favorited
-                playerBridge.set_track_favorited(nextFav)
-                pageModel.set_track_item_favorited(playerBridge.track_id, nextFav)
+                root.setItemRating(playerBridge.track_id, nextFav ? 1 : 0)
                 authBridge.toggle_favorite(playerBridge.track_kind || "songs", playerBridge.track_id, nextFav)
                 if (nextFav && Theme.libraryAddFavoriteSongs) {
                     root.maybeAddToLibrary(playerBridge.track_kind || "songs", playerBridge.track_id, false)
@@ -1090,7 +1091,12 @@ ApplicationWindow {
     AuthBridge {
         id: authBridge
         Component.onCompleted: init_session()
+        onItem_rating_loaded: (id, rating) => {
+            if (root.itemRatings[id] === undefined) root.rememberItemRating(id, rating)
+        }
+        onSuggest_less_failed: (id) => root.rememberItemRating(id, undefined)
         onIs_authenticatedChanged: {
+            root.itemRatings = ({})
             if (is_authenticated) {
                 authModal.close()
                 if (!root._hasExplicitLaunchRoute && !root._initialHomeRedirected && Router.currentPath === "/new" && Router.backStack.length === 0) {
@@ -2838,8 +2844,7 @@ ApplicationWindow {
                     authModal.open()
                 } else if (playerBridge.track_id) {
                     const nextFav = !playerBridge.track_is_favorited
-                    playerBridge.set_track_favorited(nextFav)
-                    pageModel.set_track_item_favorited(playerBridge.track_id, nextFav)
+                    root.setItemRating(playerBridge.track_id, nextFav ? 1 : 0)
                     authBridge.toggle_favorite(playerBridge.track_kind || "songs", playerBridge.track_id, nextFav)
                     if (nextFav && Theme.libraryAddFavoriteSongs) {
                         root.maybeAddToLibrary(playerBridge.track_kind || "songs", playerBridge.track_id, false)
@@ -3189,6 +3194,8 @@ ApplicationWindow {
                 pinsList: root.parsedPins
                 downloadedIds: root.parsedOfflineStats.downloaded_ids || []
                 downloadingIds: root.parsedOfflineStats.downloading_ids || []
+                itemRatings: root.itemRatings
+                onRatingLookupRequested: (kind, id) => authBridge.load_item_rating(kind, id)
                 onVisibleChanged: {
                     root.syncMacMenuState()
                     if (!visible && root.miniPlayerWindow === miniPlayerInstance) {
@@ -3245,8 +3252,7 @@ ApplicationWindow {
                         authModal.open()
                     } else if (playerBridge.track_id) {
                         const nextFav = !playerBridge.track_is_favorited
-                        playerBridge.set_track_favorited(nextFav)
-                        pageModel.set_track_item_favorited(playerBridge.track_id, nextFav)
+                        root.setItemRating(playerBridge.track_id, nextFav ? 1 : 0)
                         authBridge.toggle_favorite(playerBridge.track_kind || "songs", playerBridge.track_id, nextFav)
                         if (nextFav && Theme.libraryAddFavoriteSongs) {
                             root.maybeAddToLibrary(playerBridge.track_kind || "songs", playerBridge.track_id, false)
@@ -3289,6 +3295,8 @@ ApplicationWindow {
                 pinsList: root.parsedPins
                 downloadedIds: root.parsedOfflineStats.downloaded_ids || []
                 downloadingIds: root.parsedOfflineStats.downloading_ids || []
+                itemRatings: root.itemRatings
+                onRatingLookupRequested: (kind, id) => authBridge.load_item_rating(kind, id)
                 onActionTriggered: (actionId, item, extra) => handleContextAction(actionId, item, extra)
             }
         }
@@ -4435,22 +4443,21 @@ ApplicationWindow {
             }
         }
         else if (actionId === "favorite" && id) {
-            if (id === pageModel.resource_id) pageModel.set_header_favorited(true)
-            if (id === playerBridge.track_id) playerBridge.set_track_favorited(true)
-            pageModel.set_track_item_favorited(id, true)
+            setItemRating(id, 1)
             authBridge.toggle_favorite(kind, id, true)
             if (Theme.libraryAddFavoriteSongs) {
                 root.maybeAddToLibrary(kind, id, Boolean(it.in_library))
             }
         }
         else if (actionId === "unfavorite" && id) {
-            if (id === pageModel.resource_id) pageModel.set_header_favorited(false)
-            if (id === playerBridge.track_id) playerBridge.set_track_favorited(false)
-            pageModel.set_track_item_favorited(id, false)
+            setItemRating(id, 0)
             authBridge.toggle_favorite(kind, id, false)
         }
-        else if (actionId === "suggest_less" && id) authBridge.suggest_less(kind, id)
-        else if (actionId === "undo_suggest_less" && id) authBridge.undo_suggest_less(kind, id)
+        else if ((actionId === "suggest_less" || actionId === "undo_suggest_less") && id) {
+            const suggestLess = actionId === "suggest_less"
+            setItemRating(id, suggestLess ? -1 : 0)
+            authBridge.set_suggest_less(kind, id, suggestLess)
+        }
         else if (actionId === "pin" && id) {
             authBridge.pin_item(id)
             if (Theme.downloadPinsEnabled) {
@@ -4562,14 +4569,25 @@ ApplicationWindow {
             for (let i = 0; i < tracks.length; i++) {
                 const id = tracks[i].id || ""
                 if (!id) continue
-                if (id === playerBridge.track_id) playerBridge.set_track_favorited(fav)
-                pageModel.set_track_item_favorited(id, fav)
+                setItemRating(id, fav ? 1 : 0)
                 authBridge.toggle_favorite(tracks[i].kind || "songs", id, fav)
             }
             if (fav && Theme.libraryAddFavoriteSongs) {
                 forEachIdBatch(tracks.filter(t => !t.in_library && t.id && !String(t.id).startsWith("i.")), (kind, ids) => authBridge.add_to_library(kind, ids))
             }
         }
+    }
+
+    function rememberItemRating(id, rating) {
+        root.itemRatings = Object.assign({}, root.itemRatings, { [id]: rating })
+    }
+
+    function setItemRating(id, rating) {
+        const favorited = rating === 1
+        if (id === pageModel.resource_id) pageModel.set_header_favorited(favorited)
+        if (id === playerBridge.track_id) playerBridge.set_track_favorited(favorited)
+        pageModel.set_track_item_favorited(id, favorited)
+        rememberItemRating(id, rating)
     }
 
     function promptExplicitRestriction(mode, retryFn) {

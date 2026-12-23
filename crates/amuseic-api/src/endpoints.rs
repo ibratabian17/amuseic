@@ -48,9 +48,7 @@ pub use library::{
 pub use lyrics::{
     LyricsSnippetPayload, SongLyricsPayload, fetch_lyrics_snippet, fetch_song_lyrics,
 };
-pub use mapping::{
-    fetch_track_favorite_state, hydrate_daap_playlist_collaboration, local_timezone_offset,
-};
+pub use mapping::{fetch_item_rating, hydrate_daap_playlist_collaboration, local_timezone_offset};
 pub use search::{
     SearchSuggestionItem, fetch_search_landing, fetch_search_results,
     fetch_search_suggestion_items, fetch_search_suggestions, fetch_track_artists_and_relations,

@@ -29,6 +29,7 @@ Window {
     property var pinsList: []
     property var downloadedIds: []
     property var downloadingIds: []
+    property var itemRatings: ({})
 
     function syncNativeBackdrop() {
         if (!visible || !appBridge || typeof appBridge.configure_window !== "function") return
@@ -58,6 +59,7 @@ Window {
 
     signal restoreMainRequested()
     signal contextActionTriggered(string actionId, var item, var extra)
+    signal ratingLookupRequested(string kind, string id)
 
     function openMiniContextMenu(payload, gx, gy) {
         const scrX = miniWin.screen ? miniWin.screen.virtualX : 0
@@ -817,6 +819,8 @@ Window {
             pinsList: miniWin.pinsList
             downloadedIds: miniWin.downloadedIds
             downloadingIds: miniWin.downloadingIds
+            itemRatings: miniWin.itemRatings
+            onRatingLookupRequested: (kind, id) => miniWin.ratingLookupRequested(kind, id)
             onActionTriggered: (actionId, item, extra) => {
                 miniContextWindow.visible = false
                 miniWin.contextActionTriggered(actionId, item, extra)
