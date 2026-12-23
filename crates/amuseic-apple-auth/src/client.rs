@@ -814,11 +814,8 @@ impl AppleMusicStore {
         if state.session.is_null() {
             return Err(AppleStoreError::NotSignedIn);
         }
-        let res = crate::daap::mutations::add_favorite(
-            state.client,
-            state.session,
-            store_or_global_id,
-        )?;
+        let res =
+            crate::daap::mutations::add_favorite(state.client, state.session, store_or_global_id)?;
         checkpoint_state(state.client, state.session, &self.state_path)?;
         Ok(res)
     }

@@ -206,7 +206,8 @@ fn resolve_item_daap_ids(
         let is_match = (!t.universal_library_id.is_empty() && t.universal_library_id == target)
             || (!t.cloud_album_id.is_empty() && t.cloud_album_id == target)
             || numeric.is_some_and(|n| {
-                n > 0 && (t.subscription_adam_id == n || t.adam_id == n || u64::from(t.daap_id) == n)
+                n > 0
+                    && (t.subscription_adam_id == n || t.adam_id == n || u64::from(t.daap_id) == n)
             });
         if is_match {
             matched.push(t.daap_id);
@@ -387,7 +388,11 @@ pub(crate) fn build_edit_pins_dmap(
                     dmap::push_atom(&mut ajna, b"ajli", pin_id.trim().as_bytes());
                 }
                 dmap::push_atom(&mut ajna, b"ajpt", &(*position_type as u32).to_be_bytes());
-                if let Some(after) = after_pin_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(after) = after_pin_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
                     dmap::push_atom(&mut ajna, b"ajlp", after.as_bytes());
                 }
                 dmap::push_atom(&mut ajna, b"mikd", &[entity.item_kind()]);
@@ -409,7 +414,11 @@ pub(crate) fn build_edit_pins_dmap(
                 entity.push_id_atom(&mut ajnm);
                 dmap::push_atom(&mut ajnm, b"ajpt", &(*position_type as u32).to_be_bytes());
                 dmap::push_atom(&mut ajnm, b"mikd", &[entity.item_kind()]);
-                if let Some(after) = after_pin_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Some(after) = after_pin_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
                     dmap::push_atom(&mut ajnm, b"ajlp", after.as_bytes());
                 }
                 dmap::push_atom(&mut mbcl, b"ajnm", &ajnm);
@@ -666,7 +675,9 @@ pub(crate) fn add_favorite(
 ) -> Result<DaapMutationResult, AppleStoreError> {
     let trimmed = store_or_global_id.trim();
     if trimmed.is_empty() {
-        return Err(AppleStoreError::Store("DAAP add-favorite requires an id".into()));
+        return Err(AppleStoreError::Store(
+            "DAAP add-favorite requires an id".into(),
+        ));
     }
     let (daap, db_id, revision) = open_session_and_db(client, session)?;
     let url = format!(
@@ -815,8 +826,7 @@ pub(crate) fn edit_pins(
         daap.base_url(),
         daap.session_id()
     );
-    let payload =
-        build_edit_pins_dmap(unix_timestamp_u32(), daap.session_id(), revision, commands);
+    let payload = build_edit_pins_dmap(unix_timestamp_u32(), daap.session_id(), revision, commands);
     let (status, body) = daap.post_dmap_raw(&url, &payload)?;
     parse_mutation_response(status, &body, "DAAP edit-pins")
 }
@@ -839,13 +849,8 @@ pub(crate) fn create_playlist_with_options(
         daap.base_url(),
         daap.session_id()
     );
-    let payload = build_create_playlist_dmap_with_options(
-        revision,
-        trimmed,
-        description,
-        adam_ids,
-        options,
-    );
+    let payload =
+        build_create_playlist_dmap_with_options(revision, trimmed, description, adam_ids, options);
     let (status, body) = daap.post_dmap_raw(&url, &payload)?;
     parse_mutation_response(status, &body, "DAAP bulk-add-playlist")
 }

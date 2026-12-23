@@ -148,10 +148,7 @@ impl DaapContainer {
     /// hides from the regular playlists list while preserving user folders,
     /// subscribed/curated playlists, and Favourite Songs.
     pub fn is_system_or_smart(&self) -> bool {
-        if self.is_folder
-            || self.is_favorite_songs()
-            || self.is_subscribed
-            || self.is_curator_owned
+        if self.is_folder || self.is_favorite_songs() || self.is_subscribed || self.is_curator_owned
         {
             return false;
         }
@@ -362,21 +359,23 @@ pub(crate) fn sync_library(
         }
     }
 
-    let (upserted_albums, deleted_album_cloud_ids) = match fetch_albums_all(&daap, db_id, server_revision, effective_delta) {
-        Ok(res) => res,
-        Err(err) => {
-            eprintln!("[amuseic-daap] albums group sync skipped: {err}");
-            (Vec::new(), Vec::new())
-        }
-    };
+    let (upserted_albums, deleted_album_cloud_ids) =
+        match fetch_albums_all(&daap, db_id, server_revision, effective_delta) {
+            Ok(res) => res,
+            Err(err) => {
+                eprintln!("[amuseic-daap] albums group sync skipped: {err}");
+                (Vec::new(), Vec::new())
+            }
+        };
 
-    let (upserted_artists, deleted_artist_cloud_ids) = match fetch_artists_all(&daap, db_id, server_revision, effective_delta) {
-        Ok(res) => res,
-        Err(err) => {
-            eprintln!("[amuseic-daap] artists group sync skipped: {err}");
-            (Vec::new(), Vec::new())
-        }
-    };
+    let (upserted_artists, deleted_artist_cloud_ids) =
+        match fetch_artists_all(&daap, db_id, server_revision, effective_delta) {
+            Ok(res) => res,
+            Err(err) => {
+                eprintln!("[amuseic-daap] artists group sync skipped: {err}");
+                (Vec::new(), Vec::new())
+            }
+        };
 
     let pins = match fetch_pins(&daap, db_id, server_revision, effective_delta) {
         Ok(res) => res,
@@ -657,9 +656,8 @@ fn build_containers_url(
     meta: &str,
     supported_features: bool,
 ) -> String {
-    let mut url = format!(
-        "{daap_base_url}/databases/{db_id}/containers?session-id={session_id}&meta={meta}"
-    );
+    let mut url =
+        format!("{daap_base_url}/databases/{db_id}/containers?session-id={session_id}&meta={meta}");
     if supported_features {
         url.push_str("&supportedFeatures=1");
     }
@@ -914,7 +912,9 @@ fn merge_subscribed_containers(
         if target.bg_color.trim().is_empty() && !sc.bg_color.trim().is_empty() {
             target.bg_color = sc.bg_color.clone();
         }
-        if target.cover_artwork_recipe.trim().is_empty() && !sc.cover_artwork_recipe.trim().is_empty() {
+        if target.cover_artwork_recipe.trim().is_empty()
+            && !sc.cover_artwork_recipe.trim().is_empty()
+        {
             target.cover_artwork_recipe = sc.cover_artwork_recipe.clone();
         }
         if target.global_id.trim().is_empty() && !sc.global_id.trim().is_empty() {
@@ -1269,7 +1269,8 @@ fn parse_social_profile_atoms(buf: &[u8], out: &mut DaapCollaborator) {
 fn parse_first_social_profile(buf: &[u8]) -> Option<DaapCollaborator> {
     let mut direct = DaapCollaborator::default();
     parse_social_profile_atoms(buf, &mut direct);
-    if !direct.social_profile_id.is_empty() || !direct.name.is_empty() || !direct.handle.is_empty() {
+    if !direct.social_profile_id.is_empty() || !direct.name.is_empty() || !direct.handle.is_empty()
+    {
         return Some(direct);
     }
     for (tag, val) in dmap::iter_atoms(buf) {
@@ -1718,11 +1719,11 @@ fn extract_artwork_url_and_bg(entries: &HashMap<String, String>) -> (String, Str
         "template-url-3x4",
         "full-url-3x4",
     ]
-        .iter()
-        .find_map(|k| entries.get(*k))
-        .map(|s| s.trim().to_owned())
-        .filter(|s| is_static_image_url(s))
-        .unwrap_or_default();
+    .iter()
+    .find_map(|k| entries.get(*k))
+    .map(|s| s.trim().to_owned())
+    .filter(|s| is_static_image_url(s))
+    .unwrap_or_default();
     if url.is_empty() {
         let mut keys: Vec<&String> = entries.keys().collect();
         keys.sort_unstable();
@@ -2334,8 +2335,7 @@ mod tests {
             full,
             "https://example.test/daap/databases/1/containers?session-id=99&meta=all&supportedFeatures=1"
         );
-        let delta =
-            build_containers_url("https://example.test/daap", 1, 99, 500, 490, "all", true);
+        let delta = build_containers_url("https://example.test/daap", 1, 99, 500, 490, "all", true);
         assert_eq!(
             delta,
             "https://example.test/daap/databases/1/containers?session-id=99&meta=all&supportedFeatures=1&revision-number=500&delta=490"
@@ -2400,7 +2400,15 @@ mod tests {
         assert_eq!(containers[0].item_tracks[0].daap_id, 501);
         assert_eq!(containers[0].item_tracks[0].adam_id, 1440857780);
 
-        let albums_url = build_groups_url("https://example.test/daap", 1, 9, "albums", 50, 40, Some("tok1"));
+        let albums_url = build_groups_url(
+            "https://example.test/daap",
+            1,
+            9,
+            "albums",
+            50,
+            40,
+            Some("tok1"),
+        );
         assert_eq!(
             albums_url,
             "https://example.test/daap/databases/1/groups?session-id=9&meta=all&groupType=albums&dmap.paginationtoken=tok1&revision-number=50&delta=40"
@@ -2424,7 +2432,8 @@ mod tests {
         art_mlit.extend_from_slice(&atom(b"arid", b"r.ART77"));
         art_mlit.extend_from_slice(&atom(b"minm", b"Daft Punk"));
         art_mlit.extend_from_slice(&atom(b"aels", &[2u8]));
-        let (artists, _) = parse_artists_response(&atom(b"agar", &atom(b"mlcl", &atom(b"mlit", &art_mlit))));
+        let (artists, _) =
+            parse_artists_response(&atom(b"agar", &atom(b"mlcl", &atom(b"mlit", &art_mlit))));
         assert_eq!(artists.len(), 1);
         assert_eq!(artists[0].cloud_artist_id, "r.ART77");
         assert_eq!(artists[0].liked_state, 2);
@@ -2451,7 +2460,9 @@ mod tests {
         aw_mlit.extend_from_slice(&atom(b"mdcl", &mdcl));
         let aw = parse_artwork_response(&atom(b"aeBR", &atom(b"mlcl", &atom(b"mlit", &aw_mlit))));
         assert_eq!(
-            aw.get("l.ALB99").and_then(|m| m.get("artwork_url")).map(String::as_str),
+            aw.get("l.ALB99")
+                .and_then(|m| m.get("artwork_url"))
+                .map(String::as_str),
             Some("https://example.test/art.jpg")
         );
     }
@@ -2488,7 +2499,10 @@ mod tests {
         assert_eq!(containers[0].bg_color, "#1a2b3c");
         assert_eq!(containers[1].description, "collab desc");
         assert!(!containers[1].is_collaborative);
-        assert_eq!(containers[1].collaboration_invite_url, "https://example.test/collab/123");
+        assert_eq!(
+            containers[1].collaboration_invite_url,
+            "https://example.test/collab/123"
+        );
 
         let mut aw_mlit = Vec::new();
         aw_mlit.extend_from_slice(&atom(b"miid", &88u32.to_be_bytes()));
@@ -2598,7 +2612,8 @@ mod tests {
         mv_mlit.extend_from_slice(&atom(b"miid", &700u32.to_be_bytes()));
         mv_mlit.extend_from_slice(&atom(b"minm", b"My Music Video"));
         mv_mlit.extend_from_slice(&atom(b"aeMk", &32u32.to_be_bytes()));
-        let (tracks, _) = parse_items_response(&atom(b"adbs", &atom(b"mlcl", &atom(b"mlit", &mv_mlit))));
+        let (tracks, _) =
+            parse_items_response(&atom(b"adbs", &atom(b"mlcl", &atom(b"mlit", &mv_mlit))));
         assert_eq!(tracks.len(), 1);
         assert_eq!(tracks[0].extended_media_kind, 32);
         assert!(tracks[0].is_music_video());
@@ -2630,12 +2645,18 @@ mod tests {
         let mut pending_spro = Vec::new();
         pending_spro.extend_from_slice(&atom(b"spid", b"@pending1"));
         pending_spro.extend_from_slice(&atom(b"spna", b"Pending User"));
-        let ajpl = atom(b"ajPl", &atom(b"mlcl", &atom(b"mlit", &atom(b"spro", &pending_spro))));
+        let ajpl = atom(
+            b"ajPl",
+            &atom(b"mlcl", &atom(b"mlit", &atom(b"spro", &pending_spro))),
+        );
 
         let mut track_mlit = Vec::new();
         track_mlit.extend_from_slice(&atom(b"miid", &800u32.to_be_bytes()));
         track_mlit.extend_from_slice(&atom(b"minm", b"Collab Song"));
-        track_mlit.extend_from_slice(&atom(b"spli", &atom(b"mlcl", &atom(b"mlit", &atom(b"spro", &host_spro)))));
+        track_mlit.extend_from_slice(&atom(
+            b"spli",
+            &atom(b"mlcl", &atom(b"mlit", &atom(b"spro", &host_spro))),
+        ));
         let mut react_mlit = Vec::new();
         react_mlit.extend_from_slice(&atom(b"spid", b"@guest1"));
         react_mlit.extend_from_slice(&atom(b"ajRU", "🔥".as_bytes()));
@@ -2657,12 +2678,18 @@ mod tests {
         assert!(c.is_collaborative);
         assert_eq!(c.is_collaborative_host, Some(false));
         assert_eq!(c.collaboration_invite_type, 2);
-        assert_eq!(c.collaboration_invite_url, "https://example.test/collab/invite");
+        assert_eq!(
+            c.collaboration_invite_url,
+            "https://example.test/collab/invite"
+        );
         assert_eq!(c.collaboration_invite_expiration, 1799999999);
         assert_eq!(c.collaborators.len(), 3);
         assert!(c.collaborators[0].is_host());
         assert_eq!(c.collaborators[0].name, "Host User");
-        assert_eq!(c.collaborators[0].artwork_url, "https://example.test/host.jpg");
+        assert_eq!(
+            c.collaborators[0].artwork_url,
+            "https://example.test/host.jpg"
+        );
         assert!(!c.collaborators[1].is_host());
         assert!(c.collaborators[1].is_current_user);
         assert!(c.collaborators[2].is_pending);
@@ -2700,10 +2727,7 @@ mod tests {
         let parsed = parse_artwork_response(&resp);
         let entries = parsed.get("501").expect("mlck-wrapped artwork entry");
         let (url, _) = extract_artwork_url_and_bg(entries);
-        assert_eq!(
-            url,
-            "https://example.test/image/thumb/Music/{w}x{h}bb.{f}"
-        );
+        assert_eq!(url, "https://example.test/image/thumb/Music/{w}x{h}bb.{f}");
 
         let mut avail_mlit = Vec::new();
         avail_mlit.extend_from_slice(&atom(b"miid", &10u32.to_be_bytes()));

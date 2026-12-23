@@ -771,10 +771,9 @@ pub(super) fn parse_search_results_page(body: &Value, term: &str) -> PageData {
                 .enumerate()
                 .map(|(idx, item)| {
                     let resolved = resolve_or_inline(&mapper, item);
-                    let mut tr =
-                        track_with_catalog_fallback(&mapper, resolved, (idx + 1) as u32);
-                    if let Some(s) = extract_lyric_highlight(item)
-                        .or_else(|| extract_lyric_highlight(resolved))
+                    let mut tr = track_with_catalog_fallback(&mapper, resolved, (idx + 1) as u32);
+                    if let Some(s) =
+                        extract_lyric_highlight(item).or_else(|| extract_lyric_highlight(resolved))
                     {
                         tr.lyrics_snippet = s;
                     }
@@ -803,8 +802,8 @@ pub(super) fn parse_search_results_page(body: &Value, term: &str) -> PageData {
                 if is_wide {
                     l.aspect_ratio = "wide".into();
                 }
-                if let Some(s) = extract_lyric_highlight(item)
-                    .or_else(|| extract_lyric_highlight(resolved))
+                if let Some(s) =
+                    extract_lyric_highlight(item).or_else(|| extract_lyric_highlight(resolved))
                 {
                     l.lyrics_snippet = s;
                 }
