@@ -283,6 +283,10 @@ impl<'a> Song<'a> {
         self.row.is_compilation
     }
 
+    pub fn is_unavailable(&self) -> bool {
+        self.row.is_unavailable
+    }
+
     pub fn date_added_unix(&self) -> u64 {
         self.row.date_added_unix
     }
@@ -489,6 +493,7 @@ mod tests {
             assert_eq!(song.is_explicit(), track.is_explicit);
             assert_eq!(song.is_favorited(), track.is_favorited);
             assert_eq!(song.is_compilation(), track.is_compilation);
+            assert_eq!(song.is_unavailable(), track.is_unavailable);
             assert_eq!(song.date_added_unix(), track.date_added_unix);
         }
     }

@@ -1396,32 +1396,104 @@ pub async fn fetch_catalog_song_artworks(
     out
 }
 
-/// Covers and colors of up to [`LIBRARY_ALBUM_ARTWORK_BATCH`] library albums, keyed by
-/// library album ID. Albums without a cover are left out.
+fn parse_library_artworks_response(
+    body: &Value,
+    resource_type: &str,
+) -> std::collections::HashMap<String, (String, Vec<String>)> {
+    let mut out = std::collections::HashMap::new();
+    let mapper = ResourceMapper::from_response(body);
+    let extract = |res: &Value| -> Option<(String, (String, Vec<String>))> {
+        let rid = res.get("id").and_then(Value::as_str)?.trim();
+        if rid.is_empty() {
+            return None;
+        }
+        let cat = mapper
+            .related(res, "catalog")
+            .into_iter()
+            .next()
+            .or_else(|| res.pointer("/relationships/catalog/data/0"));
+        let mut art = artwork_from_value(res, 600);
+        if art.is_empty()
+            && let Some(c) = cat
+        {
+            art = artwork_from_value(c, 600);
+        }
+        let mut colors = artwork_colors_from_value(res);
+        if colors.is_empty()
+            && let Some(c) = cat
+        {
+            colors = artwork_colors_from_value(c);
+        }
+        if art.is_empty() && colors.is_empty() {
+            return None;
+        }
+        Some((rid.to_owned(), (art, colors)))
+    };
+
+    for res in mapper.resources_for_type(resource_type) {
+        if let Some((rid, val)) = extract(res) {
+            out.insert(rid, val);
+        }
+    }
+    if let Some(arr) = body.get("data").and_then(Value::as_array) {
+        for item in arr {
+            let resolved = resolve_or_inline(&mapper, item);
+            if let Some((rid, val)) = extract(resolved) {
+                out.entry(rid).or_insert(val);
+            }
+        }
+    }
+    out
+}
+
+/// Fetches artwork URLs and colors for `library-albums` (`l.*`), including
+/// delisted catalog albums and signed upload covers (uncached so expiring URLs refresh).
 pub async fn fetch_library_album_artworks(
     client: &AmpClient,
     lang: &str,
     album_ids: &[String],
 ) -> Result<HashMap<String, (String, Vec<String>)>, ApiError> {
-    let q = AmpQuery::new(lang)
-        .param("ids", album_ids.join(","))
-        .param("fields[library-albums]", "artwork");
-    let body = client
-        .get_json_no_cache("/v1/me/library/albums", &q)
-        .await?;
-    let mapper = ResourceMapper::from_response(&body);
-    Ok(body
-        .get("data")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(|item| resolve_or_inline(&mapper, item))
-        .filter_map(|album| {
-            let id = album.get("id").and_then(Value::as_str)?;
-            let art = artwork_from_value(album, 600);
-            (!art.is_empty()).then(|| (id.to_owned(), (art, artwork_colors_from_value(album))))
-        })
-        .collect())
+    let mut out = HashMap::new();
+    for chunk in album_ids.chunks(LIBRARY_ALBUM_ARTWORK_BATCH) {
+        let q = AmpQuery::new(lang)
+            .param("ids", chunk.join(","))
+            .param("fields[library-albums]", "artwork")
+            .param("include[library-albums]", "catalog")
+            .param("fields[albums]", "artwork")
+            .param("omit[resource]", "autos");
+        let body = client
+            .get_json_no_cache("/v1/me/library/albums", &q)
+            .await?;
+        out.extend(parse_library_artworks_response(&body, "library-albums"));
+    }
+    Ok(out)
+}
+
+/// Fetches artwork URLs and colors for `library-songs` (`i.*`), including
+/// delisted or uploaded tracks whose artwork is served directly by AMP library.
+pub async fn fetch_library_song_artworks(
+    client: &AmpClient,
+    lang: &str,
+    song_ids: &[String],
+) -> std::collections::HashMap<String, (String, Vec<String>)> {
+    let mut out = std::collections::HashMap::new();
+    if song_ids.is_empty() {
+        return out;
+    }
+    for chunk in song_ids.chunks(25) {
+        let joined = chunk.join(",");
+        let q = AmpQuery::new(lang)
+            .param("ids", &joined)
+            .param("fields[library-songs]", "artwork")
+            .param("include[library-songs]", "catalog")
+            .param("fields[songs]", "artwork")
+            .param("omit[resource]", "autos");
+        let Ok(body) = client.get_json("/v1/me/library/songs", &q).await else {
+            continue;
+        };
+        out.extend(parse_library_artworks_response(&body, "library-songs"));
+    }
+    out
 }
 
 pub async fn fetch_catalog_songs_by_ids(
@@ -2162,6 +2234,60 @@ mod delete_tests {
         assert_eq!(parse_related_library_id(&body), Some("l.abc".to_owned()));
         let not_in_library = json!({ "data": [{ "id": "123", "type": "albums" }] });
         assert_eq!(parse_related_library_id(&not_in_library), None);
+    }
+
+    #[test]
+    fn parses_library_artworks_for_delisted_and_catalog_items() {
+        let album_body = json!({
+            "data": [
+                {
+                    "id": "l.delisted",
+                    "type": "library-albums",
+                    "attributes": {
+                        "artwork": {
+                            "url": "https://example.test/image/thumb/delisted/{w}x{h}bb.jpg",
+                            "bgColor": "1a2b3c"
+                        }
+                    }
+                }
+            ]
+        });
+        let parsed_albums = parse_library_artworks_response(&album_body, "library-albums");
+        assert_eq!(parsed_albums.len(), 1);
+        let (delisted_url, delisted_colors) =
+            parsed_albums.get("l.delisted").expect("delisted album");
+        assert!(delisted_url.contains("1200x1200"));
+        assert_eq!(delisted_colors, &vec!["#1a2b3c".to_owned()]);
+
+        let song_body = json!({
+            "data": [
+                {
+                    "id": "i.fallback",
+                    "type": "library-songs",
+                    "attributes": {},
+                    "relationships": {
+                        "catalog": {
+                            "data": [{
+                                "id": "999",
+                                "type": "songs",
+                                "attributes": {
+                                    "artwork": {
+                                        "url": "https://example.test/image/thumb/catalog/{w}x{h}bb.jpg",
+                                        "bgColor": "abcdef"
+                                    }
+                                }
+                            }]
+                        }
+                    }
+                }
+            ]
+        });
+        let parsed_songs = parse_library_artworks_response(&song_body, "library-songs");
+        assert_eq!(parsed_songs.len(), 1);
+        let (fallback_url, fallback_colors) =
+            parsed_songs.get("i.fallback").expect("catalog fallback");
+        assert!(fallback_url.contains("1200x1200"));
+        assert_eq!(fallback_colors, &vec!["#abcdef".to_owned()]);
     }
 }
 

@@ -13,6 +13,7 @@ use amuseic_api::client::AmpClient;
 use amuseic_api::endpoints;
 use amuseic_apple_auth::{AppleMusicStore, DaapCollaborator, DaapContainer, DaapTrack};
 use amuseic_core::models::{LockupItem, PageData, PlaylistCollaborator, TrackItem};
+use amuseic_musickit::library_db::{ContainerItemInput, StoredPin};
 use amuseic_musickit::library_store::{
     LibraryCollection, LibraryDetailKind, LibraryProbeSnapshot, LibraryStore, LibrarySyncProgress,
     RECENTLY_ADDED_PROBE_LIMIT, now_unix_secs,
@@ -603,6 +604,7 @@ pub(super) fn daap_track_to_track_item(t: &DaapTrack) -> TrackItem {
         genre_names,
         date_added_unix: t.date_added_unix,
         is_compilation: t.is_compilation,
+        is_unavailable: t.item_available == Some(false),
         contributor_id: t.contributor_id.clone(),
         contributor_name: t.contributor_name.clone(),
         contributor_handle: t.contributor_handle.clone(),
@@ -745,6 +747,7 @@ fn daap_container_to_lockup_item(c: &DaapContainer) -> LockupItem {
 
 fn spawn_daap_artwork_hydration(
     epoch: u64,
+    apple_store: Arc<AppleMusicStore>,
     client: Arc<AmpClient>,
     store: Arc<LibraryStore>,
     sf: String,
@@ -754,6 +757,45 @@ fn spawn_daap_artwork_hydration(
         return;
     }
     shared_runtime().spawn(async move {
+        let daap_missing = store.albums_missing_daap_artwork();
+        if !daap_missing.is_empty() && is_current_epoch(epoch) {
+            let mut daap_ids: Vec<u32> = daap_missing
+                .iter()
+                .filter_map(|(_, did, _)| (*did > 0).then_some(*did))
+                .collect();
+            daap_ids.sort_unstable();
+            daap_ids.dedup();
+            let mut cloud_album_ids: Vec<String> = daap_missing
+                .iter()
+                .filter_map(|(_, _, cid)| (!cid.is_empty()).then(|| cid.clone()))
+                .collect();
+            cloud_album_ids.sort_unstable();
+            cloud_album_ids.dedup();
+            let art_store = Arc::clone(&apple_store);
+            match tokio::task::spawn_blocking(move || {
+                art_store.daap_fetch_items_artwork(&daap_ids, &cloud_album_ids)
+            })
+            .await
+            {
+                Ok(Ok(fetched)) if !fetched.is_empty() && is_current_epoch(epoch) => {
+                    log_info(
+                        "library-sync",
+                        &format!("hydrated {} DAAP item/album artworks", fetched.len()),
+                    );
+                    if store.apply_daap_hydrated_artworks(&fetched) {
+                        publish_refresh(None);
+                    }
+                }
+                Ok(Ok(_)) => {}
+                Ok(Err(err)) => {
+                    log_error("library-sync", &format!("DAAP artwork hydration failed: {err}"));
+                }
+                Err(err) => {
+                    log_error("library-sync", &format!("DAAP artwork task failed: {err}"));
+                }
+            }
+        }
+
         let missing = store.albums_missing_artwork_or_bg();
         if !missing.is_empty() && is_current_epoch(epoch) {
             let mut song_ids: Vec<String> = missing.into_iter().map(|(_, sid)| sid).collect();
@@ -766,6 +808,50 @@ fn spawn_daap_artwork_hydration(
                 && store.apply_hydrated_album_artworks(&fetched)
             {
                 publish_refresh(None);
+            }
+        }
+
+        // Step 3: AMP Library fallback for albums still missing artwork after
+        // DAAP `cloud-artwork-info` and public catalog lookup (e.g. delisted
+        // catalog albums whose artwork is still returned by `/v1/me/library/*`).
+        if is_current_epoch(epoch) {
+            let (lib_album_ids, _) = store.albums_missing_library_artwork();
+            if !lib_album_ids.is_empty() {
+                match endpoints::fetch_library_album_artworks(&client, &lang, &lib_album_ids).await
+                {
+                    Ok(fetched) if is_current_epoch(epoch) && !fetched.is_empty() => {
+                        log_info(
+                            "library-sync",
+                            &format!("hydrated {} AMP library-album artworks", fetched.len()),
+                        );
+                        if store.apply_library_hydrated_artworks(&fetched) {
+                            publish_refresh(None);
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        log_error(
+                            "library-sync",
+                            &format!("AMP library-album artworks failed: {err}"),
+                        );
+                    }
+                }
+            }
+        }
+        if is_current_epoch(epoch) {
+            let (_, lib_song_ids) = store.albums_missing_library_artwork();
+            if !lib_song_ids.is_empty() {
+                let fetched =
+                    endpoints::fetch_library_song_artworks(&client, &lang, &lib_song_ids).await;
+                if is_current_epoch(epoch) && !fetched.is_empty() {
+                    log_info(
+                        "library-sync",
+                        &format!("hydrated {} AMP library-song artworks", fetched.len()),
+                    );
+                    if store.apply_library_hydrated_artworks(&fetched) {
+                        publish_refresh(None);
+                    }
+                }
             }
         }
         if is_current_epoch(epoch) {
@@ -863,6 +949,7 @@ async fn try_run_daap_sync(
         );
         spawn_daap_artwork_hydration(
             epoch,
+            Arc::clone(&apple_store),
             Arc::clone(client),
             Arc::clone(store),
             sf.to_owned(),
@@ -1101,6 +1188,33 @@ async fn try_run_daap_sync(
         }
         store.ensure_made_for_you_initialized();
 
+        if is_full || !daap_res.pins.is_empty() {
+            let pins: Vec<StoredPin> = daap_res
+                .pins
+                .iter()
+                .enumerate()
+                .map(|(idx, p)| {
+                    let cloud_id = if !p.playlist_global_id.is_empty() {
+                        p.playlist_global_id.clone()
+                    } else if !p.cloud_album_id.is_empty() {
+                        p.cloud_album_id.clone()
+                    } else {
+                        p.cloud_artist_id.clone()
+                    };
+                    StoredPin {
+                        item_pid: i64::from(p.daap_id),
+                        entity_type: i64::from(p.item_kind),
+                        position: idx as i64,
+                        position_uuid: p.location_uuid.clone(),
+                        action: 1,
+                        timestamp: now as i64,
+                        cloud_id,
+                    }
+                })
+                .collect();
+            store.save_daap_pins(&pins);
+        }
+
         if is_full || containers_changed {
             for c in &daap_res.upserted_containers {
                 if c.is_folder
@@ -1115,13 +1229,30 @@ async fn try_run_daap_sync(
                 }
                 let raw_tracks: Vec<TrackItem> =
                     c.item_tracks.iter().map(daap_track_to_track_item).collect();
-                let mut page = store.local_playlist_detail(&pl_id, raw_tracks);
-                if !c.collaborators.is_empty() {
-                    page.collaborators = c
-                        .collaborators
-                        .iter()
-                        .map(daap_collaborator_to_model)
-                        .collect();
+                let membership_items: Vec<ContainerItemInput> = c
+                    .item_tracks
+                    .iter()
+                    .zip(raw_tracks.iter())
+                    .map(|(dt, track)| ContainerItemInput {
+                        track: track.clone(),
+                        daap_id: dt.daap_id,
+                    })
+                    .collect();
+                let collabs: Vec<PlaylistCollaborator> = c
+                    .collaborators
+                    .iter()
+                    .map(daap_collaborator_to_model)
+                    .collect();
+                if c.daap_id > 0 {
+                    store.save_daap_container_membership(c.daap_id, &membership_items, &collabs);
+                }
+                let mut page = store.local_playlist_detail_with_extra(
+                    &pl_id,
+                    raw_tracks,
+                    &playlist_only_by_daap_id,
+                );
+                if !collabs.is_empty() {
+                    page.collaborators = collabs;
                 }
                 if page.share_url.is_empty() && !c.collaboration_invite_url.is_empty() {
                     page.share_url = c.collaboration_invite_url.clone();
@@ -1196,6 +1327,7 @@ async fn try_run_daap_sync(
     }
     spawn_daap_artwork_hydration(
         epoch,
+        Arc::clone(&apple_store),
         Arc::clone(client),
         Arc::clone(store),
         sf.to_owned(),
@@ -1284,6 +1416,8 @@ pub(super) async fn load_daap_playlist_detail(
         let mut dirty = false;
         if cached.tracks.iter().any(needs_catalog_details) {
             let had_artwork = !cached.artwork_url.is_empty();
+            let resolved = store.local_playlist_detail(id, std::mem::take(&mut cached.tracks));
+            cached.tracks = resolved.tracks;
             hydrate_daap_playlist_tracks(client, sf, lang, &mut cached.tracks).await;
             if cached.artwork_url.is_empty() {
                 if let Some(art) = cached
@@ -1308,21 +1442,27 @@ pub(super) async fn load_daap_playlist_detail(
             }
             dirty = true;
         }
-        if cached.has_collaboration && cached.collaborators.is_empty() {
-            endpoints::hydrate_daap_playlist_collaboration(client, sf, lang, id, &mut cached)
-                .await;
-            store.update_playlist_collaboration_meta(
-                id,
-                cached.has_collaboration,
-                cached.is_collaborative_host,
-                &cached.catalog_id,
-            );
-            dirty = true;
+        let has_unresolved_daap = cached
+            .tracks
+            .iter()
+            .any(|t| t.title.trim().is_empty() && t.id.starts_with("daap."));
+        if !has_unresolved_daap {
+            if cached.has_collaboration && cached.collaborators.is_empty() {
+                endpoints::hydrate_daap_playlist_collaboration(client, sf, lang, id, &mut cached)
+                    .await;
+                store.update_playlist_collaboration_meta(
+                    id,
+                    cached.has_collaboration,
+                    cached.is_collaborative_host,
+                    &cached.catalog_id,
+                );
+                dirty = true;
+            }
+            if dirty {
+                store.save_detail(LibraryDetailKind::Playlist, id, lang, cached.clone());
+            }
+            return Ok(cached);
         }
-        if dirty {
-            store.save_detail(LibraryDetailKind::Playlist, id, lang, cached.clone());
-        }
-        return Ok(cached);
     }
 
     let cid = store.find_daap_container_id(id).unwrap_or(0);

@@ -29,6 +29,8 @@ pub struct DaapTrack {
     pub is_explicit: bool,
     pub is_compilation: bool,
     pub is_playlist_only: bool,
+    /// Parsed from DAAP `mavl` (`dmap.itemavailable`); `Some(false)` means delisted/unavailable.
+    pub item_available: Option<bool>,
     pub extended_media_kind: u32,
     pub item_kind: u8,
     pub has_video: bool,
@@ -397,6 +399,75 @@ pub(crate) fn sync_library(
         deleted_container_ids,
         pins,
     })
+}
+
+pub(crate) fn fetch_items_artwork(
+    client: *mut aauth_client,
+    session: *mut aauth_store_session,
+    item_daap_ids: &[u32],
+    cloud_album_ids: &[String],
+) -> Result<HashMap<String, (String, String)>, AppleStoreError> {
+    let mut ids: Vec<u32> = item_daap_ids.iter().copied().filter(|&id| id > 0).collect();
+    ids.sort_unstable();
+    ids.dedup();
+
+    let mut album_ids: Vec<String> = cloud_album_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .collect();
+    album_ids.sort_unstable();
+    album_ids.dedup();
+
+    if ids.is_empty() && album_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let bag = resolve_cloud_bag_urls(client, session)?;
+    let daap = DaapSession::open(client, session, &bag.daap_base_url)?;
+    let server_revision = daap.update_revision()?;
+    let db_id = daap.database_id(server_revision)?;
+
+    let mut out: HashMap<String, (String, String)> = HashMap::new();
+
+    for chunk in ids.chunks(50) {
+        match fetch_cloud_artwork_info(&daap, db_id, 2, chunk, &[]) {
+            Ok(art_map) => {
+                for (key, entries) in art_map {
+                    let (url, bg) = extract_artwork_url_and_bg(&entries);
+                    if !url.is_empty() || !bg.is_empty() {
+                        out.insert(key, (url, bg));
+                    }
+                }
+            }
+            Err(err) => {
+                eprintln!("[amuseic-daap] item cloud-artwork-info batch failed: {err}");
+            }
+        }
+    }
+
+    let remaining_albums: Vec<String> = album_ids
+        .into_iter()
+        .filter(|cid| !out.contains_key(cid))
+        .collect();
+    for chunk in remaining_albums.chunks(50) {
+        match fetch_cloud_artwork_info(&daap, db_id, 7, &[], chunk) {
+            Ok(art_map) => {
+                for (key, entries) in art_map {
+                    let (url, bg) = extract_artwork_url_and_bg(&entries);
+                    if !url.is_empty() || !bg.is_empty() {
+                        out.entry(key).or_insert((url, bg));
+                    }
+                }
+            }
+            Err(err) => {
+                eprintln!("[amuseic-daap] album cloud-artwork-info batch failed: {err}");
+            }
+        }
+    }
+
+    Ok(out)
 }
 
 pub(crate) fn fetch_container_items(
@@ -955,6 +1026,11 @@ fn parse_track_mlit(buf: &[u8]) -> Option<DaapTrack> {
                     track.daap_id = v as u32;
                 }
             }
+            b"mavl" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.item_available = Some(v != 0);
+                }
+            }
             b"aeCI" => {
                 if let Some(v) = dmap::decode_uint(val) {
                     track.cloud_id = v as i64;
@@ -1509,26 +1585,47 @@ pub fn parse_pins_response(data: &[u8]) -> Vec<DaapPin> {
     pins
 }
 
+fn parse_artwork_mdcl(val: &[u8], entries: &mut HashMap<String, String>) {
+    let mut k = String::new();
+    let mut v = String::new();
+    for (dt, dv) in dmap::iter_atoms(val) {
+        if &dt == b"mdky" {
+            if let Some(s) = dmap::decode_str(dv) {
+                k = s;
+            }
+        } else if (&dt == b"mdvl" || &dt == b"mdvk")
+            && let Some(s) = dmap::decode_str(dv)
+        {
+            v = s;
+        }
+    }
+    if !k.is_empty() && !v.is_empty() {
+        entries.insert(k, v);
+    }
+}
+
 pub fn parse_artwork_response(data: &[u8]) -> HashMap<String, HashMap<String, String>> {
     let mut out = HashMap::new();
     fn walk(buf: &[u8], out: &mut HashMap<String, HashMap<String, String>>) {
         for (tag, payload) in dmap::iter_atoms(buf) {
             if &tag == b"mlit" {
-                let mut key = String::new();
+                let mut album_key = String::new();
+                let mut miid_key = String::new();
                 let mut entries = HashMap::new();
                 for (sub_tag, val) in dmap::iter_atoms(payload) {
                     match &sub_tag {
                         b"ajAi" => {
-                            if let Some(s) = dmap::decode_str(val) {
-                                key = s;
+                            if let Some(s) = dmap::decode_str(val)
+                                && !s.trim().is_empty()
+                            {
+                                album_key = s.trim().to_owned();
                             }
                         }
                         b"miid" => {
-                            if key.is_empty()
-                                && let Some(v) = dmap::decode_uint(val)
+                            if let Some(v) = dmap::decode_uint(val)
                                 && v > 0
                             {
-                                key = v.to_string();
+                                miid_key = v.to_string();
                             }
                         }
                         b"aeAU" | b"ajAU" => {
@@ -1538,29 +1635,28 @@ pub fn parse_artwork_response(data: &[u8]) -> HashMap<String, HashMap<String, St
                                 entries.insert("artwork_url".into(), s.trim().to_owned());
                             }
                         }
-                        b"mdcl" => {
-                            let mut k = String::new();
-                            let mut v = String::new();
-                            for (dt, dv) in dmap::iter_atoms(val) {
-                                if &dt == b"mdky" {
-                                    if let Some(s) = dmap::decode_str(dv) {
-                                        k = s;
-                                    }
-                                } else if (&dt == b"mdvl" || &dt == b"mdvk")
-                                    && let Some(s) = dmap::decode_str(dv)
-                                {
-                                    v = s;
+                        b"mdcl" => parse_artwork_mdcl(val, &mut entries),
+                        // Apple's DAAPArtworkResponse (`libmedialibrarycore.so`) wraps
+                        // `mdcl` key/value pairs inside `mlck` inside `mlit`.
+                        b"mlck" | b"mlcl" => {
+                            for (inner_tag, inner_val) in dmap::iter_atoms(val) {
+                                if &inner_tag == b"mdcl" {
+                                    parse_artwork_mdcl(inner_val, &mut entries);
                                 }
-                            }
-                            if !k.is_empty() && !v.is_empty() {
-                                entries.insert(k, v);
                             }
                         }
                         _ => {}
                     }
                 }
-                if !key.is_empty() && !entries.is_empty() {
-                    out.insert(key, entries);
+                if !entries.is_empty() {
+                    if !album_key.is_empty() && !miid_key.is_empty() {
+                        out.insert(album_key, entries.clone());
+                        out.insert(miid_key, entries);
+                    } else if !album_key.is_empty() {
+                        out.insert(album_key, entries);
+                    } else if !miid_key.is_empty() {
+                        out.insert(miid_key, entries);
+                    }
                 }
             } else if dmap::is_container(tag) {
                 walk(payload, out);
@@ -1611,7 +1707,17 @@ fn is_preferred_image_url(url: &str) -> bool {
 }
 
 fn extract_artwork_url_and_bg(entries: &HashMap<String, String>) -> (String, String) {
-    let mut url = ["artwork_url", "url", "aurl", "artwork-url", "artworkUrl"]
+    let mut url = [
+        "template-url",
+        "full-url",
+        "artwork_url",
+        "url",
+        "aurl",
+        "artwork-url",
+        "artworkUrl",
+        "template-url-3x4",
+        "full-url-3x4",
+    ]
         .iter()
         .find_map(|k| entries.get(*k))
         .map(|s| s.trim().to_owned())
@@ -2566,5 +2672,55 @@ mod tests {
         assert_eq!(c.item_tracks[0].contributor_name, "Host User");
         assert_eq!(c.item_tracks[0].contributor_handle, "hosthandle");
         assert_eq!(c.item_tracks[0].reactions, vec!["🔥"]);
+    }
+
+    #[test]
+    fn parses_mlck_wrapped_artwork_entries_and_mavl_availability() {
+        let mut mdcl_template = Vec::new();
+        mdcl_template.extend_from_slice(&atom(b"mdky", b"template-url"));
+        mdcl_template.extend_from_slice(&atom(
+            b"mdvl",
+            b"https://example.test/image/thumb/Music/{w}x{h}bb.{f}",
+        ));
+        let mut mdcl_full = Vec::new();
+        mdcl_full.extend_from_slice(&atom(b"mdky", b"full-url"));
+        mdcl_full.extend_from_slice(&atom(
+            b"mdvl",
+            b"https://example.test/image/thumb/Music/600x600bb.jpg",
+        ));
+        let mut mlck_body = Vec::new();
+        mlck_body.extend_from_slice(&atom(b"mdcl", &mdcl_template));
+        mlck_body.extend_from_slice(&atom(b"mdcl", &mdcl_full));
+
+        let mut aw_mlit = Vec::new();
+        aw_mlit.extend_from_slice(&atom(b"miid", &501u32.to_be_bytes()));
+        aw_mlit.extend_from_slice(&atom(b"mlck", &mlck_body));
+        let resp = atom(b"aeBR", &atom(b"mlcl", &atom(b"mlit", &aw_mlit)));
+
+        let parsed = parse_artwork_response(&resp);
+        let entries = parsed.get("501").expect("mlck-wrapped artwork entry");
+        let (url, _) = extract_artwork_url_and_bg(entries);
+        assert_eq!(
+            url,
+            "https://example.test/image/thumb/Music/{w}x{h}bb.{f}"
+        );
+
+        let mut avail_mlit = Vec::new();
+        avail_mlit.extend_from_slice(&atom(b"miid", &10u32.to_be_bytes()));
+        avail_mlit.extend_from_slice(&atom(b"mavl", &[1u8]));
+        avail_mlit.extend_from_slice(&atom(b"minm", b"Manshola"));
+
+        let mut delisted_mlit = Vec::new();
+        delisted_mlit.extend_from_slice(&atom(b"miid", &11u32.to_be_bytes()));
+        delisted_mlit.extend_from_slice(&atom(b"mavl", &[0u8]));
+        delisted_mlit.extend_from_slice(&atom(b"minm", b"Belajar Bahasa"));
+
+        let mut items_mlcl = Vec::new();
+        items_mlcl.extend_from_slice(&atom(b"mlit", &avail_mlit));
+        items_mlcl.extend_from_slice(&atom(b"mlit", &delisted_mlit));
+        let (tracks, _) = parse_items_response(&atom(b"adbs", &atom(b"mlcl", &items_mlcl)));
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].item_available, Some(true));
+        assert_eq!(tracks[1].item_available, Some(false));
     }
 }

@@ -42,6 +42,7 @@ url = "2.5"
 futures = "0.3"
 base64 = "0.22"
 keyring = "4.2"
+rusqlite = { version = "0.32", features = ["bundled"] }
 wry = "0.57"
 tao = "0.34"
 

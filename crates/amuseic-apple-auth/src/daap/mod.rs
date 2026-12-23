@@ -22,4 +22,6 @@ pub use mutations::{
     DaapAddTarget, DaapMutationResult, DaapPinEditCommand, DaapPinEntity, DaapPinPositionType,
     DaapPlaylistMetadataOptions, DaapPlaylistTrackRef,
 };
-pub(crate) use library::{check_revision, fetch_container_items, sync_library};
+pub(crate) use library::{
+    check_revision, fetch_container_items, fetch_items_artwork, sync_library,
+};

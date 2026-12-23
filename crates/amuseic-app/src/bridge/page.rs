@@ -400,6 +400,31 @@ impl qobject::PageModel {
             }
         }
 
+        if let Route::LibraryPlaylist { id } = &route {
+            let is_mock = *mock_auth_state().read().unwrap_or_else(|e| e.into_inner());
+            if !is_mock {
+                let (_, lang) = current_locale();
+                if let Some(cached) =
+                    shared_library_store().get_detail(LibraryDetailKind::Playlist, id, &lang)
+                    && !cached.tracks.iter().any(|t| t.title.trim().is_empty())
+                    && !(cached.has_collaboration && cached.collaborators.is_empty())
+                    && (!cached.bg_color.is_empty() || cached.artwork_url.is_empty())
+                {
+                    let shelves =
+                        serde_json::to_string(&cached.shelves).unwrap_or_else(|_| "[]".into());
+                    let tracks =
+                        serde_json::to_string(&cached.tracks).unwrap_or_else(|_| "[]".into());
+                    apply_page_data_to_qt(self.as_mut(), &cached, &shelves, &tracks);
+                    self.as_mut().set_library_more_available(false);
+                    self.as_mut().set_loading_more(false);
+                    self.as_mut().set_loading(false);
+                    super::debug_server::update_page(|page| page.path = path_str);
+                    mirror_page(self.as_ref());
+                    return;
+                }
+            }
+        }
+
         self.as_mut().set_loading(true);
         super::debug_server::update_page(|page| page.path = path_str);
         mirror_page(self.as_ref());
