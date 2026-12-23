@@ -97,8 +97,8 @@ cargo test -p amuseic-auth-helper
 ```
 
 In a linked git worktree on macOS or Linux, `build.sh` shares compiled
-dependencies with your other worktrees through the main checkout's
-`target/worktrees`. Plain `cargo` commands keep using the worktree's own
+dependencies with the main checkout and your other worktrees through the main
+checkout's `target`. Plain `cargo` commands keep using the worktree's own
 `target`. When editing `vendor/kotone-rs`, set `CARGO_BUILD_BUILD_DIR=target` to
 turn sharing off, because that crate would otherwise be shared too.
 
