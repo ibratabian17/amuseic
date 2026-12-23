@@ -1280,7 +1280,11 @@ public:
 
 private:
     QString filePathForUrl(const QString &urlStr) const {
-        const QByteArray hex = QCryptographicHash::hash(urlStr.toUtf8(), QCryptographicHash::Sha256).toHex();
+        // Presigned covers get a new query every day while the image stays the same.
+        const QString key = urlStr.contains(QLatin1String("X-Amz-Signature="))
+            ? urlStr.section(QLatin1Char('?'), 0, 0)
+            : urlStr;
+        const QByteArray hex = QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha256).toHex();
         return QDir(m_dirPath).filePath(QString::fromLatin1(hex) + QStringLiteral(".img"));
     }
 

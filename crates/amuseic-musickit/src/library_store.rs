@@ -1,3 +1,4 @@
+use amuseic_core::artwork::signed_artwork_expiry_unix;
 use amuseic_core::library_search::{LibraryQuery, SEARCH_RESULT_LIMIT};
 use amuseic_core::lockup_list::LockupList;
 use amuseic_core::models::{LockupItem, PageData, ShelfSection, TrackItem};
@@ -15,6 +16,8 @@ pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 12;
 pub const DETAIL_STORE_VERSION: u32 = 8;
 pub const FULL_RECONCILE_TTL_SECS: u64 = 24 * 3600;
 pub const RECENTLY_ADDED_PROBE_LIMIT: usize = 15;
+/// Longer than the periodic sync interval, so covers are renewed before they expire.
+const ARTWORK_RENEWAL_MARGIN_SECS: u64 = 3600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1826,8 +1829,29 @@ impl LibraryStore {
         out
     }
 
-    /// Applies hydrated catalog artwork URLs and `artwork_colors` (keyed by
-    /// numeric catalog song ID) onto cached songs, albums, and recently added.
+    /// IDs of cached library albums whose cover is missing or is a signed upload
+    /// cover about to expire.
+    pub fn uploaded_albums_needing_artwork(&self, now_unix: u64) -> Vec<String> {
+        self.load_from_disk_if_needed();
+        let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        let Some(albums) = guard.albums.as_ref() else {
+            return Vec::new();
+        };
+        albums
+            .iter()
+            .filter(|a| a.id().starts_with("l."))
+            .filter(|a| {
+                a.artwork_url().is_empty()
+                    || signed_artwork_expiry_unix(a.artwork_url())
+                        .is_some_and(|expiry| expiry <= now_unix + ARTWORK_RENEWAL_MARGIN_SECS)
+            })
+            .map(|a| a.id().to_owned())
+            .collect()
+    }
+
+    /// Applies hydrated artwork URLs and `artwork_colors` onto cached songs, albums,
+    /// and recently added. Keys are numeric catalog song IDs or library album IDs.
+    /// Only missing and signed (expiring) covers are replaced.
     pub fn apply_hydrated_album_artworks(
         &self,
         updates: &HashMap<String, (String, Vec<String>)>,
@@ -1835,19 +1859,33 @@ impl LibraryStore {
         if updates.is_empty() {
             return false;
         }
+        let replaces = |current: &str, art: &str| {
+            !art.is_empty()
+                && current != art
+                && (current.is_empty() || signed_artwork_expiry_unix(current).is_some())
+        };
+        let update_for = |catalog_id: &str, album_id: &str| {
+            updates.get(catalog_id).or_else(|| updates.get(album_id))
+        };
         let mut songs_to_write = None;
         let mut albums_to_write = None;
         let mut recent_to_write = None;
         {
             let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
-            let mut album_art_map: HashMap<String, (String, String)> = HashMap::new();
+            let mut album_art_map: HashMap<String, (String, String)> = updates
+                .iter()
+                .map(|(id, (art, colors))| {
+                    let bg = colors.first().cloned().unwrap_or_default();
+                    (id.clone(), (art.clone(), bg))
+                })
+                .collect();
             if let Some(songs) = guard.songs.as_mut() {
                 let mut songs_changed = false;
                 for t in songs.iter() {
-                    let Some((art, colors)) = updates.get(t.catalog_id()) else {
+                    let Some((art, colors)) = update_for(t.catalog_id(), t.album_id()) else {
                         continue;
                     };
-                    if (t.artwork_url().is_empty() && !art.is_empty())
+                    if replaces(t.artwork_url(), art)
                         || (t.artwork_colors().next().is_none() && !colors.is_empty())
                     {
                         songs_changed = true;
@@ -1867,8 +1905,9 @@ impl LibraryStore {
                     let mut builder = SongListBuilder::default();
                     for t in songs.iter() {
                         let mut track = t.to_track();
-                        if let Some((art, colors)) = updates.get(track.catalog_id.as_str()) {
-                            if track.artwork_url.is_empty() && !art.is_empty() {
+                        if let Some((art, colors)) = update_for(&track.catalog_id, &track.album_id)
+                        {
+                            if replaces(&track.artwork_url, art) {
                                 track.artwork_url = art.clone();
                             }
                             if track.artwork_colors.is_empty() && !colors.is_empty() {
@@ -1888,7 +1927,7 @@ impl LibraryStore {
                     let mut changed = false;
                     for a in albums.iter_mut() {
                         if let Some((art, bg)) = album_art_map.get(&a.id) {
-                            if a.artwork_url.is_empty() && !art.is_empty() {
+                            if replaces(&a.artwork_url, art) {
                                 a.artwork_url = art.clone();
                                 changed = true;
                             }
@@ -1907,7 +1946,7 @@ impl LibraryStore {
                     let mut changed = false;
                     for item in recent.iter_mut() {
                         if let Some((art, bg)) = album_art_map.get(&item.id) {
-                            if item.artwork_url.is_empty() && !art.is_empty() {
+                            if replaces(&item.artwork_url, art) {
                                 item.artwork_url = art.clone();
                                 changed = true;
                             }
@@ -3905,6 +3944,105 @@ mod tests {
             item.artwork_url,
             "https://store-033.blobstore.apple.com/eusa/image?X-Amz-Signature=x"
         );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn uploaded_album_covers_are_filled_and_renewed() {
+        let base = temp_base("upload-covers");
+        let store = LibraryStore::new(Some(base.clone()));
+        let signed = |name: &str, date: &str| {
+            format!("https://blob/{name}?X-Amz-Date={date}&X-Amz-Expires=86400&X-Amz-Signature=x")
+        };
+        let now = 1_798_024_441; // 2026-12-23T11:14:01Z
+        let covers = [
+            ("l.new", String::new()),
+            ("l.expired", signed("old", "20261222T111401Z")),
+            ("l.fresh", signed("fresh", "20261223T100000Z")),
+            (
+                "l.catalog",
+                "https://is1-ssl.mzstatic.com/a.webp".to_owned(),
+            ),
+        ];
+        let albums: Vec<LockupItem> = covers
+            .iter()
+            .map(|(id, art)| {
+                let mut album = sample_lockup(id, "library-albums");
+                album.artwork_url = art.clone();
+                album
+            })
+            .collect();
+        store.save_albums(albums.clone());
+        store.save_recently_added(albums);
+        let songs = [
+            ("i.1", "l.new", String::new()),
+            ("i.2", "l.new", String::new()),
+            ("i.3", "l.expired", signed("old", "20261222T111401Z")),
+            (
+                "i.4",
+                "l.catalog",
+                "https://is1-ssl.mzstatic.com/a.webp".to_owned(),
+            ),
+        ]
+        .map(|(id, album_id, art)| {
+            let mut track = sample_track(id);
+            track.album_id = album_id.into();
+            track.artwork_url = art;
+            track
+        });
+        store.save_songs_shared(Arc::new(songs.into_iter().collect()));
+
+        assert_eq!(
+            store.uploaded_albums_needing_artwork(now),
+            ["l.new", "l.expired"]
+        );
+
+        let updates = [
+            ("l.new", "new-album"),
+            ("l.expired", "renewed"),
+            ("l.catalog", "unwanted"),
+        ]
+        .map(|(id, art)| (id.to_owned(), (art.to_owned(), Vec::new())))
+        .into_iter()
+        .collect();
+        assert!(store.apply_hydrated_album_artworks(&updates));
+
+        let reloaded = LibraryStore::new(Some(base.clone()));
+        assert!(reloaded.load_from_disk_if_needed());
+        let song_art: Vec<String> = reloaded
+            .songs_all()
+            .unwrap()
+            .iter()
+            .map(|t| t.artwork_url().to_owned())
+            .collect();
+        assert_eq!(
+            song_art,
+            [
+                "new-album",
+                "new-album",
+                "renewed",
+                "https://is1-ssl.mzstatic.com/a.webp"
+            ]
+        );
+        let expected = [
+            "new-album".to_owned(),
+            "renewed".to_owned(),
+            signed("fresh", "20261223T100000Z"),
+            "https://is1-ssl.mzstatic.com/a.webp".to_owned(),
+        ];
+        for page in [
+            reloaded.albums_page().unwrap(),
+            reloaded.recently_added_page().unwrap(),
+        ] {
+            let art: Vec<&str> = page
+                .shelves
+                .iter()
+                .flat_map(|s| &s.items)
+                .map(|i| i.artwork_url.as_str())
+                .collect();
+            assert_eq!(art, expected);
+        }
 
         let _ = std::fs::remove_dir_all(&base);
     }

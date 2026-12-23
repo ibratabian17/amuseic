@@ -20,6 +20,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const LIBRARY_ALBUM_FIELDS: &str =
     "artistName,artistUrl,artwork,contentRating,editorialArtwork,name,playParams,releaseDate,url";
 
+pub const LIBRARY_ALBUM_ARTWORK_BATCH: usize = 100;
+
 /// Public Apple Music URL of a library or downloaded item, or `None` when the catalog lacks it.
 pub async fn fetch_library_share_url(
     client: &AmpClient,
@@ -317,14 +319,6 @@ pub async fn fetch_library_albums(
         shelves,
         ..Default::default()
     })
-}
-
-pub async fn fetch_library_album_detail(
-    client: &AmpClient,
-    lang: &str,
-    id: &str,
-) -> Result<PageData, ApiError> {
-    fetch_library_album_detail_for_storefront(client, "us", lang, id).await
 }
 
 pub async fn fetch_library_album_detail_for_storefront(
@@ -1400,6 +1394,34 @@ pub async fn fetch_catalog_song_artworks(
         }
     }
     out
+}
+
+/// Covers and colors of up to [`LIBRARY_ALBUM_ARTWORK_BATCH`] library albums, keyed by
+/// library album ID. Albums without a cover are left out.
+pub async fn fetch_library_album_artworks(
+    client: &AmpClient,
+    lang: &str,
+    album_ids: &[String],
+) -> Result<HashMap<String, (String, Vec<String>)>, ApiError> {
+    let q = AmpQuery::new(lang)
+        .param("ids", album_ids.join(","))
+        .param("fields[library-albums]", "artwork");
+    let body = client
+        .get_json_no_cache("/v1/me/library/albums", &q)
+        .await?;
+    let mapper = ResourceMapper::from_response(&body);
+    Ok(body
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|item| resolve_or_inline(&mapper, item))
+        .filter_map(|album| {
+            let id = album.get("id").and_then(Value::as_str)?;
+            let art = artwork_from_value(album, 600);
+            (!art.is_empty()).then(|| (id.to_owned(), (art, artwork_colors_from_value(album))))
+        })
+        .collect())
 }
 
 pub async fn fetch_catalog_songs_by_ids(

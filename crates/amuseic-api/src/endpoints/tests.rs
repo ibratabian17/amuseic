@@ -630,6 +630,35 @@ async fn serve_album_track_pages(
 }
 
 #[tokio::test]
+async fn library_album_artworks_skip_albums_without_a_cover() {
+    let signed = "https://store-033.blobstore.apple.com/a/image?X-Amz-Signature=a";
+    let body = serde_json::json!({
+        "data": [
+            { "id": "l.cover", "type": "library-albums" },
+            { "id": "l.none", "type": "library-albums" }
+        ],
+        "resources": {
+            "library-albums": {
+                "l.cover": {
+                    "id": "l.cover",
+                    "type": "library-albums",
+                    "attributes": { "artwork": { "url": signed } }
+                },
+                "l.none": { "id": "l.none", "type": "library-albums", "attributes": {} }
+            }
+        }
+    });
+    let client = serve_album_track_pages(body.clone(), body).await;
+    let ids = ["l.cover", "l.none"].map(String::from);
+    let got = fetch_library_album_artworks(&client, "en-GB", &ids)
+        .await
+        .unwrap();
+
+    assert_eq!(got.len(), 1);
+    assert_eq!(got["l.cover"].0, signed);
+}
+
+#[tokio::test]
 async fn fetch_album_follows_track_pagination_cursor() {
     let first = serde_json::json!({
         "data": [{ "id": "1", "type": "albums" }],

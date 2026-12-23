@@ -1,3 +1,5 @@
+use crate::civil_time::unix_secs_from_utc;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtworkFormat {
     Webp,
@@ -245,6 +247,29 @@ pub fn format_artwork_url(
     }
 }
 
+/// When a presigned upload cover (`X-Amz-Date` + `X-Amz-Expires`) stops loading.
+/// `None` for covers that never expire.
+pub fn signed_artwork_expiry_unix(url: &str) -> Option<u64> {
+    let (_, query) = url.split_once('?')?;
+    let param = |name: &str| {
+        query
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find_map(|(key, value)| (key == name).then_some(value))
+    };
+    let date = param("X-Amz-Date")?;
+    let num = |range: std::ops::Range<usize>| date.get(range)?.parse::<i64>().ok();
+    let signed_at = unix_secs_from_utc(
+        num(0..4)?,
+        num(4..6)?,
+        num(6..8)?,
+        num(9..11)?,
+        num(11..13)?,
+        num(13..15)?,
+    )?;
+    Some(signed_at + param("X-Amz-Expires")?.parse::<u64>().ok()?)
+}
+
 fn rewrite_concrete_segment(
     seg: &str,
     w: u32,
@@ -367,6 +392,17 @@ mod tests {
             ),
             "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/cover.jpg/300x300bb.webp"
         );
+    }
+
+    #[test]
+    fn reads_expiry_of_signed_upload_covers_only() {
+        let signed = "https://store-033.blobstore.apple.com/a/image?X-Amz-Date=20261222T111401Z&X-Amz-Expires=86400&X-Amz-Signature=x";
+        assert_eq!(signed_artwork_expiry_unix(signed), Some(1_798_024_441));
+        assert_eq!(
+            signed_artwork_expiry_unix("https://is1-ssl.mzstatic.com/image/thumb/a/632x632bb.webp"),
+            None
+        );
+        assert_eq!(signed_artwork_expiry_unix(""), None);
     }
 
     #[test]
