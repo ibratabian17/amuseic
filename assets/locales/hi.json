@@ -615,6 +615,10 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "इसे चालू नहीं किया जा सका: @@error@@"
   },
+  "Amuseic.Handoff.ShortcutLinkHint": {
+    "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
+    "value": "शॉर्टकट जोड़ने के लिए यह लिंक अपने iPhone पर खोलें। कॉपी करने के लिए क्लिक करें।"
+  },
   "Amuseic.Handoff.Subtitle": {
     "description": "Explains the Continue on iPhone switch in the cast picker.",
     "value": "क़तार को iPhone पर ले जाने के लिए वहाँ AMuseic शॉर्टकट चलाएँ। दोनों डिवाइस एक ही Wi-Fi पर होने चाहिए।"

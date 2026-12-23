@@ -615,6 +615,10 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "Nu s-a putut activa: @@error@@"
   },
+  "Amuseic.Handoff.ShortcutLinkHint": {
+    "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
+    "value": "Deschide acest link pe iPhone pentru a adăuga scurtătura. Fă clic pentru a copia."
+  },
   "Amuseic.Handoff.Subtitle": {
     "description": "Explains the Continue on iPhone switch in the cast picker.",
     "value": "Rulează scurtătura AMuseic pe iPhone pentru a muta coada acolo. Ambele dispozitive trebuie să fie în aceeași rețea Wi-Fi."

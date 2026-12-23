@@ -615,6 +615,10 @@
     "description": "Error shown when Continue on iPhone cannot be turned on.",
     "value": "Käyttöönotto epäonnistui: @@error@@"
   },
+  "Amuseic.Handoff.ShortcutLinkHint": {
+    "description": "Text above the iCloud link to the shortcut in the cast picker on Windows and Linux.",
+    "value": "Lisää pikakomento avaamalla tämä linkki iPhonessa. Kopioi klikkaamalla."
+  },
   "Amuseic.Handoff.Subtitle": {
     "description": "Explains the Continue on iPhone switch in the cast picker.",
     "value": "Siirrä jono iPhoneen suorittamalla siinä AMuseic-pikakomento. Laitteiden on oltava samassa Wi-Fi-verkossa."
