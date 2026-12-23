@@ -1,6 +1,6 @@
 # Source from the repo root before running cargo. In a linked git worktree on macOS or Linux,
-# shares compiled dependencies with the other worktrees through the main checkout's
-# target/worktrees. Does nothing in a main checkout, or when CARGO_BUILD_BUILD_DIR is set.
+# shares compiled dependencies with the main checkout and the other worktrees through the
+# main checkout's target. Does nothing in a main checkout, or when CARGO_BUILD_BUILD_DIR is set.
 # Never point cargo clippy at that directory: it replaces the wrapper, so worktrees would mix.
 # vendor/kotone-rs is outside the workspace, so set CARGO_BUILD_BUILD_DIR=target to edit it.
 share_worktree_build() {
@@ -15,7 +15,7 @@ share_worktree_build() {
     common_dir="$(git rev-parse --path-format=absolute --git-common-dir)"
     [[ "${git_dir}" != "${common_dir}" ]] || return 0
 
-    export CARGO_BUILD_BUILD_DIR="${common_dir%/*}/target/worktrees"
+    export CARGO_BUILD_BUILD_DIR="${common_dir%/*}/target"
     export CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER="${PWD}/scripts/rustc-workspace-wrapper.sh"
 }
 share_worktree_build
