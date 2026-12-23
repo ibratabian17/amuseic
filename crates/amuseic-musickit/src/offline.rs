@@ -1905,7 +1905,6 @@ mod tests {
                     default_constant_iv: Some(vec![0x33u8; 16]),
                     default_sample_description_index: 1,
                     default_sample_size: 0,
-                    encrypted_track_id: None,
                     extra_descriptions: Vec::new(),
                 }),
                 keys: vec![(kid, key)],
