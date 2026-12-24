@@ -507,6 +507,10 @@
     "description": "Action button on a concert detail page to export and open the event in the system calendar.",
     "value": "Add to Calendar"
   },
+  "Amuseic.Concert.PopularIn": {
+    "description": "Section heading on the Concerts hub page for popular concerts in a city; keep @@city@@ untranslated.",
+    "value": "Populárne v @@city@@"
+  },
   "Amuseic.ContextMenu.GoToArtist": {
     "description": "Context menu action to navigate to the track's artist page.",
     "value": "Prejsť na interpreta"

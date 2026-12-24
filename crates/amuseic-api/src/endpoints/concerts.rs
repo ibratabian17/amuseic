@@ -318,18 +318,19 @@ pub async fn fetch_concerts_page(
         .filter(|s| !s.is_empty() && *s != "all");
 
     if clean_geo.is_none() && date_filter.is_none() && clean_genre.is_none() {
+        let i18n = i18n_for_lang(lang);
         let cities = [
-            ("dr5r", "New York"),
-            ("9q5c", "Los Angeles"),
-            ("gcpv", "London"),
-            ("xn76", "Tokyo"),
-            ("u09t", "Paris"),
-            ("r3gx", "Sydney"),
-            ("u33d", "Berlin"),
-            ("dpz8", "Toronto"),
+            ("dr5r", "MusicUI.ConcertsHub.GlobalHub.CityName.NewYork"),
+            ("9q5c", "MusicUI.ConcertsHub.GlobalHub.CityName.LosAngeles"),
+            ("gcpv", "MusicUI.ConcertsHub.GlobalHub.CityName.London"),
+            ("xn76", "MusicUI.ConcertsHub.GlobalHub.CityName.Tokyo"),
+            ("u09t", "MusicUI.ConcertsHub.GlobalHub.CityName.Paris"),
+            ("r3gx", "MusicUI.ConcertsHub.GlobalHub.CityName.Sydney"),
+            ("u33d", "MusicUI.ConcertsHub.GlobalHub.CityName.Berlin"),
+            ("dpz8", "MusicUI.ConcertsHub.GlobalHub.CityName.Toronto"),
         ];
         let mut shelves = Vec::new();
-        for (gh, city_name) in cities {
+        for (gh, city_key) in cities {
             let opts = crate::extended_endpoints::ConcertsHubOptions {
                 geo_hash: Some(gh),
                 date_filter: None,
@@ -375,9 +376,18 @@ pub async fn fetch_concerts_page(
                         }
                     }
                     if !items.is_empty() {
+                        let city_label = i18n.t(city_key, &[]);
+                        let shelf_title = body
+                            .pointer("/results/containers/popular-concerts/title")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty() && s.contains(&city_label))
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| {
+                                i18n.t("Amuseic.Concert.PopularIn", &[("city", &city_label)])
+                            });
                         shelves.push(ShelfSection {
                             id: format!("concerts-city-{gh}"),
-                            title: format!("Popular in {city_name}"),
+                            title: shelf_title,
                             kind: "lockup".into(),
                             items,
                             ..Default::default()
@@ -387,7 +397,6 @@ pub async fn fetch_concerts_page(
             }
         }
         shelves.sort_by_key(|s| std::cmp::Reverse(s.items.len()));
-        let i18n = i18n_for_lang(lang);
         return Ok(PageData {
             title: i18n.t("Amuseic.Routes.Concerts", &[]),
             concert_geo_hash: String::new(),
