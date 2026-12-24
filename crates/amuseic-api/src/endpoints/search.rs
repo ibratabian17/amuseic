@@ -664,6 +664,7 @@ pub async fn fetch_search_results(
     Ok(parse_search_results_page_for_lang(&body, term, lang))
 }
 
+#[cfg(test)]
 pub(super) fn parse_search_results_page(body: &Value, term: &str) -> PageData {
     parse_search_results_page_for_lang(body, term, "en-GB")
 }

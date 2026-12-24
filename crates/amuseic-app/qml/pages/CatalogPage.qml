@@ -1,16 +1,20 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 import "../singletons"
 import "../components"
 
 // @slot CatalogPage routeKind=root.routeKind shelves=root.shelves tracks=root.tracks
 ColumnLayout {
     id: root
+    property var appBridge: null
     property string routeKind: ""
     property string replaySummaryJson: ""
     property string concertGeoHash: ""
+    property string concertLocationName: ""
     property string concertDatePreset: "all"
     property string concertGenreId: ""
+    property string concertGenresJson: "[]"
     property string chartKind: ""
     property string chartGenreId: ""
     readonly property var parsedReplaySummary: {
@@ -37,7 +41,7 @@ ColumnLayout {
     signal playTrackListRequested(var tracks, int startIndex)
     signal contextMenuRequested(var payload, real gx, real gy)
     signal seeAllRequested(var shelfPayload)
-    signal concertFilterChanged(string geoHash, string datePreset, string genreId)
+    signal concertFilterChanged(string geoHash, string locName, string datePreset, string genreId)
     signal chartFilterChanged(string chartKind, string genreId)
 
     TrackSelection {
@@ -45,27 +49,64 @@ ColumnLayout {
         tracks: root.tracks
     }
 
-    readonly property var concertCities: [
-        { hash: "", label: Strings.t("MusicUI.ConcertsHub.FacetItem.Location") },
-        { hash: "dr5r", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.NewYork") },
-        { hash: "9q5c", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.LosAngeles") },
-        { hash: "gcpv", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.London") },
-        { hash: "xn76", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.Tokyo") },
-        { hash: "u09t", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.Paris") },
-        { hash: "u33d", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.Berlin") },
-        { hash: "r3gx", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.Sydney") },
-        { hash: "dpz8", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.Toronto") },
-        { hash: "wydm", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.Seoul") },
-        { hash: "dn6m", label: Strings.t("MusicUI.ConcertsHub.GlobalHub.CityName.Nashville") },
-        { hash: "qqgu", label: "Jakarta" },
-        { hash: "w21z", label: "Singapore" }
-    ]
+    function tOr(key, fallback) {
+        const v = Strings.t(key)
+        return (!v || v === key) ? fallback : v
+    }
+
+    function formatConcertDate(iso, tz, mode) {
+        if (!iso || iso.length === 0) return mode === "badge" ? { month: "", day: "" } : ""
+        const d = new Date(iso)
+        if (isNaN(d.getTime())) return mode === "badge" ? { month: "", day: "" } : ""
+        const loc = (root.appBridge && root.appBridge.active_locale && root.appBridge.active_locale.length > 0)
+            ? root.appBridge.active_locale
+            : undefined
+        function fmt(opts) {
+            const o = Object.assign({}, opts)
+            if (tz && tz.length > 0) o.timeZone = tz
+            try {
+                return new Intl.DateTimeFormat(loc, o).format(d)
+            } catch (e) {
+                delete o.timeZone
+                try {
+                    return new Intl.DateTimeFormat(loc, o).format(d)
+                } catch (e2) {
+                    return ""
+                }
+            }
+        }
+        if (mode === "badge") {
+            return {
+                month: fmt({ month: "short" }),
+                day: fmt({ day: "numeric" })
+            }
+        }
+        const dayStr = fmt({ weekday: "long", day: "numeric", month: "short" })
+        const timeStr = fmt({ hour: "2-digit", minute: "2-digit", hour12: false })
+        if (dayStr && timeStr) return dayStr + " · " + timeStr
+        return dayStr || timeStr
+    }
+
+    function badgePartsFor(item) {
+        if (item && item.concert_start_iso && item.concert_start_iso.length > 0) {
+            const b = formatConcertDate(item.concert_start_iso, item.concert_timezone || "", "badge")
+            if (b.month || b.day) return b
+        }
+        const raw = (item && item.eyebrow) ? String(item.eyebrow) : ""
+        const parts = raw.split("|")
+        return {
+            month: parts.length > 0 ? parts[0] : "",
+            day: parts.length > 1 ? parts[1] : ""
+        }
+    }
+
 
     readonly property var concertDatePresets: [
-        { key: "all", label: Strings.t("MusicUI.ConcertsHub.FacetItem.Date") },
-        { key: "this-week", label: Strings.t("ASE.Web.Music.DatePicker.Preset.Today") },
-        { key: "this-weekend", label: Strings.t("ASE.Web.Music.DatePicker.Preset.ThisWeekend") },
-        { key: "this-month", label: Strings.t("ASE.Web.Music.DatePicker.Preset.ThisMonth") }
+        { key: "today", label: tOr("ASE.Web.Music.DatePicker.Preset.Today", "Today") },
+        { key: "tomorrow", label: tOr("ASE.Web.Music.DatePicker.Preset.Tomorrow", "Tomorrow") },
+        { key: "this-weekend", label: tOr("ASE.Web.Music.DatePicker.Preset.ThisWeekend", "This Weekend") },
+        { key: "next-weekend", label: tOr("ASE.Web.Music.DatePicker.Preset.NextWeekend", "Next Weekend") },
+        { key: "this-month", label: tOr("ASE.Web.Music.DatePicker.Preset.ThisMonth", "This Month") }
     ]
 
     readonly property var musicGenres: [
@@ -86,6 +127,25 @@ ColumnLayout {
         { id: "100020", label: "Indie" }
     ]
 
+    readonly property var parsedConcertGenres: {
+        const allLabel = tOr("ASE.Web.Music.Filter.All", "All")
+        try {
+            const arr = JSON.parse(root.concertGenresJson || "[]")
+            if (Array.isArray(arr) && arr.length > 0) {
+                const out = [{ id: "", label: allLabel }]
+                for (let i = 0; i < arr.length; i++) {
+                    if (arr[i] && arr[i].id && arr[i].name) {
+                        out.push({ id: String(arr[i].id), label: String(arr[i].name) })
+                    }
+                }
+                if (out.length > 1) return out
+            }
+        } catch (e) {}
+        const fallback = [{ id: "", label: allLabel }]
+        for (let i = 1; i < musicGenres.length; i++) fallback.push(musicGenres[i])
+        return fallback
+    }
+
     readonly property var chartKinds: [
         { key: "", label: "All Charts" },
         { key: "top-songs", label: Strings.t("Amuseic.Detail.TopSongs") },
@@ -103,29 +163,191 @@ ColumnLayout {
     property bool genreMenuOpen: false
     property bool chartGenreMenuOpen: false
 
-    function activeCityLabel() {
-        for (let i = 0; i < concertCities.length; i++) {
-            if (concertCities[i].hash === (root.concertGeoHash || "")) return concertCities[i].label
+    property var recentLocations: []
+    readonly property var liveLocationResults: {
+        if (!root.appBridge) return []
+        try {
+            const arr = JSON.parse(root.appBridge.concert_location_results_json || "[]")
+            return Array.isArray(arr) ? arr : []
+        } catch (e) {
+            return []
         }
-        return Strings.t("MusicUI.ConcertsHub.FacetItem.Location")
+    }
+
+    // Calendar date picker state
+    property int calYear: (new Date()).getFullYear()
+    property int calMonth: (new Date()).getMonth() // 0..11
+    property string pendingDatePreset: ""
+    property string pendingStartIso: ""
+    property string pendingEndIso: ""
+
+    Component.onCompleted: {
+        loadRecentLocations()
+        syncDatePickerFromActive()
+    }
+    onAppBridgeChanged: loadRecentLocations()
+    onConcertDatePresetChanged: syncDatePickerFromActive()
+
+    function loadRecentLocations() {
+        if (!root.appBridge) return
+        try {
+            const arr = JSON.parse(root.appBridge.load_concert_recent_locations_json() || "[]")
+            if (Array.isArray(arr)) root.recentLocations = arr
+        } catch (e) {
+            root.recentLocations = []
+        }
+    }
+
+    function selectConcertLocation(geohash, name, subtitle) {
+        if (geohash && geohash.length > 0 && name && name.length > 0 && root.appBridge) {
+            const next = [{ geohash: geohash, name: name, subtitle: subtitle || "" }]
+            for (let i = 0; i < root.recentLocations.length && next.length < 5; i++) {
+                const it = root.recentLocations[i]
+                if (it && it.geohash && it.geohash !== geohash) next.push(it)
+            }
+            root.recentLocations = next
+            root.appBridge.save_concert_recent_locations_json(JSON.stringify(next))
+        }
+        root.cityMenuOpen = false
+        root.concertFilterChanged(geohash || "", name || "", root.concertDatePreset, root.concertGenreId)
+    }
+
+    function clearRecentLocations() {
+        root.recentLocations = []
+        if (root.appBridge) root.appBridge.save_concert_recent_locations_json("[]")
+    }
+
+    function syncDatePickerFromActive() {
+        const cur = root.concertDatePreset || "all"
+        if (cur === "all") {
+            root.pendingDatePreset = ""
+            root.pendingStartIso = ""
+            root.pendingEndIso = ""
+        } else if (cur.indexOf("..") !== -1) {
+            const parts = cur.split("..")
+            root.pendingDatePreset = ""
+            root.pendingStartIso = parts[0] || ""
+            root.pendingEndIso = parts[1] || ""
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(cur)) {
+            root.pendingDatePreset = ""
+            root.pendingStartIso = cur
+            root.pendingEndIso = ""
+        } else {
+            root.pendingDatePreset = cur
+            root.pendingStartIso = ""
+            root.pendingEndIso = ""
+        }
+    }
+
+    function pad2(n) { return n < 10 ? ("0" + n) : String(n) }
+    function isoDateOf(y, m, d) { return y + "-" + pad2(m + 1) + "-" + pad2(d) }
+    function todayIso() {
+        const now = new Date()
+        return isoDateOf(now.getFullYear(), now.getMonth(), now.getDate())
+    }
+
+    function calMonthLabel(y, m) {
+        const d = new Date(y, m, 1)
+        const loc = (root.appBridge && root.appBridge.active_locale && root.appBridge.active_locale.length > 0)
+            ? root.appBridge.active_locale : undefined
+        try {
+            return new Intl.DateTimeFormat(loc, { month: "long", year: "numeric" }).format(d)
+        } catch (e) {
+            return d.toDateString()
+        }
+    }
+
+    function calWeekdayLabels() {
+        const loc = (root.appBridge && root.appBridge.active_locale && root.appBridge.active_locale.length > 0)
+            ? root.appBridge.active_locale : undefined
+        const out = []
+        // 2026-12-20 is a Sunday
+        for (let i = 0; i < 7; i++) {
+            const d = new Date(2026, 11, 20 + i)
+            try {
+                out.push(new Intl.DateTimeFormat(loc, { weekday: "short" }).format(d).toUpperCase())
+            } catch (e) {
+                out.push(["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][i])
+            }
+        }
+        return out
+    }
+
+    function calCells(y, m) {
+        const firstDow = (new Date(y, m, 1)).getDay() // 0=Sun
+        const daysInMonth = (new Date(y, m + 1, 0)).getDate()
+        const tIso = todayIso()
+        const cells = []
+        for (let i = 0; i < firstDow; i++) {
+            cells.push({ day: 0, iso: "", disabled: true, isToday: false })
+        }
+        for (let d = 1; d <= daysInMonth; d++) {
+            const iso = isoDateOf(y, m, d)
+            cells.push({
+                day: d,
+                iso: iso,
+                disabled: iso < tIso,
+                isToday: iso === tIso
+            })
+        }
+        return cells
+    }
+
+    function activeCityLabel() {
+        if (root.concertLocationName && root.concertLocationName.length > 0) return root.concertLocationName
+        const gh = root.concertGeoHash || ""
+        if (gh.length > 0) {
+            for (let i = 0; i < root.recentLocations.length; i++) {
+                if (root.recentLocations[i] && root.recentLocations[i].geohash === gh) return root.recentLocations[i].name
+            }
+        }
+        return tOr("MusicUI.ConcertsHub.FacetItem.Location", "Location")
     }
 
     function activeDateLabel() {
+        const cur = root.concertDatePreset || "all"
+        if (cur === "all") return tOr("MusicUI.ConcertsHub.FacetItem.Date", "Dates")
         for (let i = 0; i < concertDatePresets.length; i++) {
-            if (concertDatePresets[i].key === (root.concertDatePreset || "all")) {
-                return concertDatePresets[i].key === "all" ? Strings.t("MusicUI.ConcertsHub.FacetItem.Date") : concertDatePresets[i].label
+            if (concertDatePresets[i].key === cur) return concertDatePresets[i].label
+        }
+        if (cur === "this-week") return tOr("ASE.Web.Music.DatePicker.Preset.Today", "Today")
+        const loc = (root.appBridge && root.appBridge.active_locale && root.appBridge.active_locale.length > 0)
+            ? root.appBridge.active_locale : undefined
+        function fmtShort(iso) {
+            const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+            if (!m) return iso
+            const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+            try {
+                return new Intl.DateTimeFormat(loc, { day: "numeric", month: "short" }).format(d)
+            } catch (e) {
+                return iso
             }
         }
-        return Strings.t("MusicUI.ConcertsHub.FacetItem.Date")
+        if (cur.indexOf("..") !== -1) {
+            const p = cur.split("..")
+            return fmtShort(p[0]) + " – " + fmtShort(p[1])
+        }
+        return fmtShort(cur)
     }
 
     function genreLabelFor(gid, fallback) {
-        for (let i = 0; i < musicGenres.length; i++) {
-            if (musicGenres[i].id === (gid || "")) {
-                return musicGenres[i].id === "" ? fallback : musicGenres[i].label
+        const list = root.routeKind === "concerts" ? root.parsedConcertGenres : root.musicGenres
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === (gid || "")) {
+                return list[i].id === "" ? fallback : list[i].label
             }
         }
         return fallback
+    }
+
+    Timer {
+        id: locSearchTimer
+        interval: 300
+        repeat: false
+        property string pendingQuery: ""
+        onTriggered: {
+            if (root.appBridge) root.appBridge.search_concert_locations(pendingQuery)
+        }
     }
 
     Rectangle {
@@ -395,22 +617,28 @@ ColumnLayout {
         }
     }
 
+    // Concerts Filter Bar (Apple Music Web style)
     ColumnLayout {
         visible: root.routeKind === "concerts"
         Layout.fillWidth: true
         Layout.leftMargin: root.gutter
         Layout.rightMargin: root.gutter
-        spacing: 8
+        spacing: 10
 
         Row {
             spacing: 8
 
+            // Location pill
             Rectangle {
                 readonly property bool isFiltered: (root.concertGeoHash || "").length > 0
-                width: locChipRow.implicitWidth + 24
-                height: 32
-                radius: 16
-                color: isFiltered ? Theme.systemRed : (locChipM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
+                width: locChipRow.implicitWidth + 28
+                height: 34
+                radius: 17
+                color: isFiltered
+                    ? "#007AFF"
+                    : (locChipM.containsMouse ? Theme.systemQuinary : Theme.pageBg)
+                border.width: isFiltered ? 0 : 1
+                border.color: root.cityMenuOpen ? Theme.systemPrimary : Theme.navigationBorderColor
 
                 Row {
                     id: locChipRow
@@ -419,10 +647,10 @@ ColumnLayout {
 
                     SvgIcon {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 12
-                        height: 12
-                        iconWidth: 12
-                        iconHeight: 12
+                        width: 13
+                        height: 13
+                        iconWidth: 13
+                        iconHeight: 13
                         source: "qrc:/icons/actions/pin.svg"
                         iconColor: parent.parent.isFiltered ? "#ffffff" : Theme.systemPrimary
                     }
@@ -432,19 +660,8 @@ ColumnLayout {
                         text: root.activeCityLabel()
                         font.family: Typography.fontFamily
                         font.pixelSize: Typography.calloutSize
-                        font.weight: Font.Medium
+                        font.weight: Font.DemiBold
                         color: parent.parent.isFiltered ? "#ffffff" : Theme.systemPrimary
-                    }
-
-                    SvgIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 9
-                        height: 9
-                        iconWidth: 9
-                        iconHeight: 9
-                        rotation: root.cityMenuOpen ? 180 : 0
-                        source: "qrc:/icons/ui/chevron-down.svg"
-                        iconColor: parent.parent.isFiltered ? "#ffffff" : Theme.systemSecondary
                     }
                 }
 
@@ -452,20 +669,30 @@ ColumnLayout {
                     id: locChipM
                     anchors.fill: parent
                     hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         root.dateMenuOpen = false
                         root.genreMenuOpen = false
                         root.cityMenuOpen = !root.cityMenuOpen
+                        if (root.cityMenuOpen) {
+                            root.loadRecentLocations()
+                            Qt.callLater(() => locSearchInput.forceActiveFocus())
+                        }
                     }
                 }
             }
 
+            // Dates pill
             Rectangle {
                 readonly property bool isFiltered: (root.concertDatePreset || "all") !== "all"
-                width: dateChipRow.implicitWidth + 24
-                height: 32
-                radius: 16
-                color: isFiltered ? Theme.systemRed : (dateChipM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
+                width: dateChipRow.implicitWidth + 28
+                height: 34
+                radius: 17
+                color: isFiltered
+                    ? "#007AFF"
+                    : (dateChipM.containsMouse ? Theme.systemQuinary : Theme.pageBg)
+                border.width: isFiltered ? 0 : 1
+                border.color: root.dateMenuOpen ? Theme.systemPrimary : Theme.navigationBorderColor
 
                 Row {
                     id: dateChipRow
@@ -477,19 +704,8 @@ ColumnLayout {
                         text: root.activeDateLabel()
                         font.family: Typography.fontFamily
                         font.pixelSize: Typography.calloutSize
-                        font.weight: Font.Medium
+                        font.weight: Font.DemiBold
                         color: parent.parent.isFiltered ? "#ffffff" : Theme.systemPrimary
-                    }
-
-                    SvgIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 9
-                        height: 9
-                        iconWidth: 9
-                        iconHeight: 9
-                        rotation: root.dateMenuOpen ? 180 : 0
-                        source: "qrc:/icons/ui/chevron-down.svg"
-                        iconColor: parent.parent.isFiltered ? "#ffffff" : Theme.systemSecondary
                     }
                 }
 
@@ -497,20 +713,27 @@ ColumnLayout {
                     id: dateChipM
                     anchors.fill: parent
                     hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         root.cityMenuOpen = false
                         root.genreMenuOpen = false
                         root.dateMenuOpen = !root.dateMenuOpen
+                        if (root.dateMenuOpen) root.syncDatePickerFromActive()
                     }
                 }
             }
 
+            // Genres pill
             Rectangle {
                 readonly property bool isFiltered: (root.concertGenreId || "").length > 0
-                width: genreChipRow.implicitWidth + 24
-                height: 32
-                radius: 16
-                color: isFiltered ? Theme.systemRed : (genreChipM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
+                width: genreChipRow.implicitWidth + 28
+                height: 34
+                radius: 17
+                color: isFiltered
+                    ? "#007AFF"
+                    : (genreChipM.containsMouse ? Theme.systemQuinary : Theme.pageBg)
+                border.width: isFiltered ? 0 : 1
+                border.color: root.genreMenuOpen ? Theme.systemPrimary : Theme.navigationBorderColor
 
                 Row {
                     id: genreChipRow
@@ -519,22 +742,11 @@ ColumnLayout {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.genreLabelFor(root.concertGenreId, Strings.t("Amuseic.Library.Genres"))
+                        text: root.genreLabelFor(root.concertGenreId, root.tOr("MusicUI.ConcertsHub.FacetItem.Genre", Strings.t("Amuseic.Library.Genres")))
                         font.family: Typography.fontFamily
                         font.pixelSize: Typography.calloutSize
-                        font.weight: Font.Medium
+                        font.weight: Font.DemiBold
                         color: parent.parent.isFiltered ? "#ffffff" : Theme.systemPrimary
-                    }
-
-                    SvgIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 9
-                        height: 9
-                        iconWidth: 9
-                        iconHeight: 9
-                        rotation: root.genreMenuOpen ? 180 : 0
-                        source: "qrc:/icons/ui/chevron-down.svg"
-                        iconColor: parent.parent.isFiltered ? "#ffffff" : Theme.systemSecondary
                     }
                 }
 
@@ -542,6 +754,7 @@ ColumnLayout {
                     id: genreChipM
                     anchors.fill: parent
                     hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         root.cityMenuOpen = false
                         root.dateMenuOpen = false
@@ -551,97 +764,625 @@ ColumnLayout {
             }
         }
 
+        // Location Search + Recents Popover
         Rectangle {
             visible: root.cityMenuOpen
-            Layout.maximumWidth: 520
+            Layout.maximumWidth: 340
             Layout.fillWidth: true
-            implicitHeight: cityFlow.implicitHeight + 16
-            radius: 12
-            color: Theme.isDark ? "#f2242428" : "#f7ffffff"
+            implicitHeight: locPopoverCol.implicitHeight + 24
+            radius: 14
+            color: Theme.isDark ? "#f5242428" : "#fcffffff"
             border.width: 1
-            border.color: Theme.glassMaterialInnerStroke
+            border.color: Theme.navigationBorderColor
 
-            Flow {
-                id: cityFlow
-                anchors.fill: parent
-                anchors.margins: 8
-                spacing: 6
+            ColumnLayout {
+                id: locPopoverCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 12
+                spacing: 10
 
-                Repeater {
-                    model: root.concertCities
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool active: (root.concertGeoHash || "") === modelData.hash
-                        width: cfTxt.implicitWidth + 20
-                        height: 28
-                        radius: 14
-                        color: active ? Theme.systemRed : (cfM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
+                // Search input
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 34
+                    radius: 10
+                    color: Theme.systemQuinary
+                    border.width: locSearchInput.activeFocus ? 1.5 : 1
+                    border.color: locSearchInput.activeFocus ? "#007AFF" : Theme.navigationBorderColor
 
-                        Text {
-                            id: cfTxt
-                            anchors.centerIn: parent
-                            text: modelData.label
-                            font.family: Typography.fontFamily
-                            font.pixelSize: Typography.subheadSize
-                            font.weight: active ? Font.DemiBold : Font.Medium
-                            color: active ? "#ffffff" : Theme.systemPrimary
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 8
+                        spacing: 6
+
+                        SvgIcon {
+                            Layout.preferredWidth: 13
+                            Layout.preferredHeight: 13
+                            iconWidth: 13
+                            iconHeight: 13
+                            source: "qrc:/icons/actions/pin.svg"
+                            iconColor: Theme.systemSecondary
                         }
 
-                        MouseArea {
-                            id: cfM
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                root.cityMenuOpen = false
-                                root.concertFilterChanged(modelData.hash, root.concertDatePreset, root.concertGenreId)
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+
+                            Text {
+                                visible: locSearchInput.text.length === 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.tOr("MusicUI.ConcertsHub.LocationPicker.Placeholder", "Search city...")
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.calloutSize
+                                color: Theme.systemTertiary
                             }
+
+                            TextInput {
+                                id: locSearchInput
+                                anchors.fill: parent
+                                verticalAlignment: TextInput.AlignVCenter
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.calloutSize
+                                color: Theme.systemPrimary
+                                clip: true
+                                selectByMouse: true
+                                onTextChanged: {
+                                    const q = text.trim()
+                                    if (q.length >= 2) {
+                                        locSearchTimer.pendingQuery = q
+                                        locSearchTimer.restart()
+                                    } else {
+                                        locSearchTimer.stop()
+                                    }
+                                }
+                            }
+                        }
+
+                        Spinner {
+                            visible: root.appBridge && root.appBridge.concert_location_busy
+                            running: visible
+                            Layout.preferredWidth: 16
+                            Layout.preferredHeight: 16
+                        }
+
+                        Rectangle {
+                            visible: locSearchInput.text.length > 0 && !(root.appBridge && root.appBridge.concert_location_busy)
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
+                            radius: 9
+                            color: Theme.systemQuaternary
+
+                            SvgIcon {
+                                anchors.centerIn: parent
+                                width: 8
+                                height: 8
+                                iconWidth: 8
+                                iconHeight: 8
+                                source: "qrc:/icons/ui/close.svg"
+                                iconColor: Theme.systemPrimary
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: locSearchInput.text = ""
+                            }
+                        }
+                    }
+                }
+
+                // Live geocoding results
+                ColumnLayout {
+                    visible: locSearchInput.text.trim().length >= 2
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    Text {
+                        visible: !(root.appBridge && root.appBridge.concert_location_busy) && root.liveLocationResults.length === 0
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        Layout.bottomMargin: 4
+                        text: root.tOr("ASE.Web.Music.Search.NoResults", "No results")
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.subheadSize
+                        color: Theme.systemSecondary
+                    }
+
+                    Repeater {
+                        model: root.liveLocationResults
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: 44
+                            radius: 8
+                            color: liveLocM.containsMouse ? Theme.systemQuinary : "transparent"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                spacing: 10
+
+                                SvgIcon {
+                                    Layout.preferredWidth: 13
+                                    Layout.preferredHeight: 13
+                                    iconWidth: 13
+                                    iconHeight: 13
+                                    source: "qrc:/icons/actions/pin.svg"
+                                    iconColor: Theme.systemSecondary
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: modelData.name || ""
+                                        elide: Text.ElideRight
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: Typography.calloutSize
+                                        font.weight: Font.DemiBold
+                                        color: Theme.systemPrimary
+                                    }
+
+                                    Text {
+                                        visible: (modelData.subtitle || "").length > 0
+                                        Layout.fillWidth: true
+                                        text: modelData.subtitle || ""
+                                        elide: Text.ElideRight
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: Typography.caption1Size
+                                        color: Theme.systemSecondary
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: liveLocM
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    locSearchInput.text = ""
+                                    root.selectConcertLocation(modelData.geohash, modelData.name, modelData.subtitle)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Recents section (when search is empty)
+                ColumnLayout {
+                    visible: locSearchInput.text.trim().length < 2 && root.recentLocations.length > 0
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 4
+                        Layout.rightMargin: 4
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.tOr("ASE.Web.Music.Search.Recents", "Recents")
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.caption1Size
+                            font.weight: Font.DemiBold
+                            color: Theme.systemSecondary
+                        }
+
+                        Text {
+                            text: root.tOr("FUSE.Search.Clear", "Clear")
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.caption1Size
+                            font.weight: Font.Medium
+                            color: clearRecM.containsMouse ? Theme.systemPrimary : Theme.systemSecondary
+
+                            MouseArea {
+                                id: clearRecM
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.clearRecentLocations()
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: root.recentLocations
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: 42
+                            radius: 8
+                            color: recLocM.containsMouse ? Theme.systemQuinary : "transparent"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                spacing: 10
+
+                                SvgIcon {
+                                    Layout.preferredWidth: 13
+                                    Layout.preferredHeight: 13
+                                    iconWidth: 13
+                                    iconHeight: 13
+                                    source: "qrc:/icons/actions/pin.svg"
+                                    iconColor: Theme.systemSecondary
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: modelData.name || ""
+                                        elide: Text.ElideRight
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: Typography.calloutSize
+                                        font.weight: Font.DemiBold
+                                        color: Theme.systemPrimary
+                                    }
+
+                                    Text {
+                                        visible: (modelData.subtitle || "").length > 0
+                                        Layout.fillWidth: true
+                                        text: modelData.subtitle || ""
+                                        elide: Text.ElideRight
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: Typography.caption1Size
+                                        color: Theme.systemSecondary
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: recLocM
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.selectConcertLocation(modelData.geohash, modelData.name, modelData.subtitle)
+                            }
+                        }
+                    }
+                }
+
+                // Clear active location filter option
+                Rectangle {
+                    visible: locSearchInput.text.trim().length < 2 && (root.concertGeoHash || "").length > 0
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    radius: 8
+                    color: allCitiesM.containsMouse ? Theme.systemQuinary : "transparent"
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        text: root.tOr("MusicUI.ConcertsHub.GlobalHub.AllCities", "All Cities (Global)")
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.subheadSize
+                        font.weight: Font.Medium
+                        color: "#007AFF"
+                    }
+
+                    MouseArea {
+                        id: allCitiesM
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.cityMenuOpen = false
+                            root.concertFilterChanged("global", "", root.concertDatePreset, root.concertGenreId)
                         }
                     }
                 }
             }
         }
 
+        // Dates Popover (Presets + Interactive Monthly Calendar)
         Rectangle {
             visible: root.dateMenuOpen
-            implicitWidth: dateFlow.implicitWidth + 16
-            implicitHeight: dateFlow.implicitHeight + 16
-            radius: 12
-            color: Theme.isDark ? "#f2242428" : "#f7ffffff"
+            Layout.maximumWidth: 340
+            Layout.fillWidth: true
+            implicitHeight: datePopoverCol.implicitHeight + 28
+            radius: 16
+            color: Theme.isDark ? "#f5242428" : "#fcffffff"
             border.width: 1
-            border.color: Theme.glassMaterialInnerStroke
+            border.color: Theme.navigationBorderColor
 
-            Row {
-                id: dateFlow
-                anchors.centerIn: parent
-                spacing: 6
+            ColumnLayout {
+                id: datePopoverCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 12
 
-                Repeater {
-                    model: root.concertDatePresets
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool active: (root.concertDatePreset || "all") === modelData.key
-                        width: dfTxt.implicitWidth + 20
+                // Preset pills
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        model: root.concertDatePresets
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool active: root.pendingDatePreset === modelData.key
+                            width: dpPresetTxt.implicitWidth + 22
+                            height: 30
+                            radius: 15
+                            color: active ? "#007AFF" : (dpPresetM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
+
+                            Text {
+                                id: dpPresetTxt
+                                anchors.centerIn: parent
+                                text: modelData.label
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.subheadSize
+                                font.weight: active ? Font.DemiBold : Font.Medium
+                                color: active ? "#ffffff" : Theme.systemPrimary
+                            }
+
+                            MouseArea {
+                                id: dpPresetM
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.pendingDatePreset = modelData.key
+                                    root.pendingStartIso = ""
+                                    root.pendingEndIso = ""
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Month navigation header
+                RowLayout {
+                    Layout.fillWidth: true
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.calMonthLabel(root.calYear, root.calMonth)
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.calloutSize
+                        font.weight: Font.Bold
+                        color: Theme.systemPrimary
+                    }
+
+                    Rectangle {
+                        width: 28
                         height: 28
                         radius: 14
-                        color: active ? Theme.systemRed : (dfM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
+                        color: prevMonM.containsMouse ? Theme.systemQuinary : "transparent"
 
-                        Text {
-                            id: dfTxt
+                        SvgIcon {
                             anchors.centerIn: parent
-                            text: modelData.label
-                            font.family: Typography.fontFamily
-                            font.pixelSize: Typography.subheadSize
-                            font.weight: active ? Font.DemiBold : Font.Medium
-                            color: active ? "#ffffff" : Theme.systemPrimary
+                            width: 10
+                            height: 10
+                            iconWidth: 10
+                            iconHeight: 10
+                            rotation: 90
+                            source: "qrc:/icons/ui/chevron-down.svg"
+                            iconColor: Theme.systemPrimary
                         }
 
                         MouseArea {
-                            id: dfM
+                            id: prevMonM
                             anchors.fill: parent
                             hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: {
+                                if (root.calMonth === 0) {
+                                    root.calMonth = 11
+                                    root.calYear -= 1
+                                } else {
+                                    root.calMonth -= 1
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 28
+                        height: 28
+                        radius: 14
+                        color: nextMonM.containsMouse ? Theme.systemQuinary : "transparent"
+
+                        SvgIcon {
+                            anchors.centerIn: parent
+                            width: 10
+                            height: 10
+                            iconWidth: 10
+                            iconHeight: 10
+                            rotation: -90
+                            source: "qrc:/icons/ui/chevron-down.svg"
+                            iconColor: Theme.systemPrimary
+                        }
+
+                        MouseArea {
+                            id: nextMonM
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (root.calMonth === 11) {
+                                    root.calMonth = 0
+                                    root.calYear += 1
+                                } else {
+                                    root.calMonth += 1
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Weekday labels
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 7
+                    columnSpacing: 2
+
+                    Repeater {
+                        model: root.calWeekdayLabels()
+                        delegate: Text {
+                            required property string modelData
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: modelData
+                            font.family: Typography.fontFamily
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                            color: Theme.systemTertiary
+                        }
+                    }
+                }
+
+                // Calendar days grid
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 7
+                    columnSpacing: 2
+                    rowSpacing: 4
+
+                    Repeater {
+                        model: root.calCells(root.calYear, root.calMonth)
+                        delegate: Item {
+                            required property var modelData
+                            readonly property bool isStart: modelData.iso.length > 0 && modelData.iso === root.pendingStartIso
+                            readonly property bool isEnd: modelData.iso.length > 0 && modelData.iso === root.pendingEndIso
+                            readonly property bool inRange: modelData.iso.length > 0 && root.pendingStartIso.length > 0 && root.pendingEndIso.length > 0
+                                && modelData.iso > root.pendingStartIso && modelData.iso < root.pendingEndIso
+                            Layout.fillWidth: true
+                            implicitHeight: 32
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 30
+                                height: 30
+                                radius: 15
+                                color: (isStart || isEnd)
+                                    ? "#007AFF"
+                                    : (inRange ? "#33007AFF" : (calDayM.containsMouse && !modelData.disabled ? Theme.systemQuinary : "transparent"))
+                                border.width: (modelData.isToday && !isStart && !isEnd) ? 1 : 0
+                                border.color: Theme.systemSecondary
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                visible: modelData.day > 0
+                                text: modelData.day > 0 ? String(modelData.day) : ""
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.subheadSize
+                                font.weight: (isStart || isEnd || modelData.isToday) ? Font.DemiBold : Font.Normal
+                                color: (isStart || isEnd)
+                                    ? "#ffffff"
+                                    : (modelData.disabled ? Theme.systemQuaternary : Theme.systemPrimary)
+                            }
+
+                            MouseArea {
+                                id: calDayM
+                                anchors.fill: parent
+                                enabled: modelData.day > 0 && !modelData.disabled
+                                hoverEnabled: enabled
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: {
+                                    root.pendingDatePreset = ""
+                                    if (!root.pendingStartIso || (root.pendingStartIso && root.pendingEndIso)) {
+                                        root.pendingStartIso = modelData.iso
+                                        root.pendingEndIso = ""
+                                    } else if (modelData.iso < root.pendingStartIso) {
+                                        root.pendingStartIso = modelData.iso
+                                    } else if (modelData.iso === root.pendingStartIso) {
+                                        root.pendingEndIso = ""
+                                    } else {
+                                        root.pendingEndIso = modelData.iso
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Action buttons
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Rectangle {
+                        visible: root.pendingDatePreset.length > 0 || root.pendingStartIso.length > 0 || (root.concertDatePreset || "all") !== "all"
+                        Layout.preferredWidth: clearDateTxt.implicitWidth + 24
+                        Layout.preferredHeight: 36
+                        radius: 18
+                        color: clearDateM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary
+
+                        Text {
+                            id: clearDateTxt
+                            anchors.centerIn: parent
+                            text: root.tOr("FUSE.Search.Clear", "Clear")
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.calloutSize
+                            font.weight: Font.Medium
+                            color: Theme.systemPrimary
+                        }
+
+                        MouseArea {
+                            id: clearDateM
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.pendingDatePreset = ""
+                                root.pendingStartIso = ""
+                                root.pendingEndIso = ""
                                 root.dateMenuOpen = false
-                                root.concertFilterChanged(root.concertGeoHash, modelData.key, root.concertGenreId)
+                                root.concertFilterChanged(root.concertGeoHash, root.concertLocationName, "all", root.concertGenreId)
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 36
+                        radius: 18
+                        readonly property bool hasSelection: root.pendingDatePreset.length > 0 || root.pendingStartIso.length > 0
+                        color: hasSelection
+                            ? (applyDateM.containsMouse ? "#0066D6" : "#007AFF")
+                            : Theme.systemQuaternary
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: root.tOr("MusicUI.ConcertsHub.Filter.Sheet.Submit", "Show Concerts")
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.calloutSize
+                            font.weight: Font.DemiBold
+                            color: "#ffffff"
+                        }
+
+                        MouseArea {
+                            id: applyDateM
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                let target = "all"
+                                if (root.pendingDatePreset.length > 0) {
+                                    target = root.pendingDatePreset
+                                } else if (root.pendingStartIso.length > 0 && root.pendingEndIso.length > 0) {
+                                    target = root.pendingStartIso + ".." + root.pendingEndIso
+                                } else if (root.pendingStartIso.length > 0) {
+                                    target = root.pendingStartIso
+                                }
+                                root.dateMenuOpen = false
+                                root.concertFilterChanged(root.concertGeoHash, root.concertLocationName, target, root.concertGenreId)
                             }
                         }
                     }
@@ -649,50 +1390,73 @@ ColumnLayout {
             }
         }
 
+        // Genres Scrollable Dropdown Popover
         Rectangle {
             visible: root.genreMenuOpen
-            Layout.maximumWidth: 560
-            Layout.fillWidth: true
-            implicitHeight: concertGenreFlow.implicitHeight + 16
-            radius: 12
-            color: Theme.isDark ? "#f2242428" : "#f7ffffff"
+            Layout.preferredWidth: 220
+            implicitHeight: Math.min(360, genreListView.contentHeight + 16)
+            radius: 14
+            color: Theme.isDark ? "#f5242428" : "#fcffffff"
             border.width: 1
-            border.color: Theme.glassMaterialInnerStroke
+            border.color: Theme.navigationBorderColor
+            clip: true
 
-            Flow {
-                id: concertGenreFlow
+            ListView {
+                id: genreListView
                 anchors.fill: parent
                 anchors.margins: 8
-                spacing: 6
+                clip: true
+                spacing: 2
+                model: root.parsedConcertGenres
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool active: (root.concertGenreId || "") === modelData.id
+                    width: genreListView.width
+                    height: 32
+                    radius: 8
+                    color: gfM.containsMouse ? Theme.systemQuinary : "transparent"
 
-                Repeater {
-                    model: root.musicGenres
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool active: (root.concertGenreId || "") === modelData.id
-                        width: gfTxt.implicitWidth + 20
-                        height: 28
-                        radius: 14
-                        color: active ? Theme.systemRed : (gfM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 8
+                        spacing: 8
 
-                        Text {
-                            id: gfTxt
-                            anchors.centerIn: parent
-                            text: modelData.label
-                            font.family: Typography.fontFamily
-                            font.pixelSize: Typography.subheadSize
-                            font.weight: active ? Font.DemiBold : Font.Medium
-                            color: active ? "#ffffff" : Theme.systemPrimary
+                        Item {
+                            Layout.preferredWidth: 14
+                            Layout.preferredHeight: 14
+
+                            SvgIcon {
+                                visible: active
+                                anchors.centerIn: parent
+                                width: 12
+                                height: 12
+                                iconWidth: 12
+                                iconHeight: 12
+                                source: "qrc:/icons/status/checkmark.svg"
+                                iconColor: Theme.systemPrimary
+                            }
                         }
 
-                        MouseArea {
-                            id: gfM
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                root.genreMenuOpen = false
-                                root.concertFilterChanged(root.concertGeoHash, root.concertDatePreset, modelData.id)
-                            }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.label
+                            elide: Text.ElideRight
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.calloutSize
+                            font.weight: active ? Font.DemiBold : Font.Normal
+                            color: Theme.systemPrimary
+                        }
+                    }
+
+                    MouseArea {
+                        id: gfM
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.genreMenuOpen = false
+                            root.concertFilterChanged(root.concertGeoHash, root.concertLocationName, root.concertDatePreset, modelData.id)
                         }
                     }
                 }
@@ -759,6 +1523,7 @@ ColumnLayout {
                 if (k === "song_grid") return songGridComp
                 if (k === "link_list") return linkListComp
                 if (k === "grid") return gridComp
+                if (k === "concert_poster") return concertPosterComp
                 if (k === "concert_list") return concertListComp
                 return lockupComp
             }
@@ -779,23 +1544,283 @@ ColumnLayout {
             }
 
             Component {
+                id: concertPosterComp
+                ColumnLayout {
+                    id: posterShelfRoot
+                    width: shelfLoader.width
+                    spacing: 12
+                    readonly property var shelfItems: modelData.items || []
+                    readonly property bool hasHeaderAction: (modelData.see_all_route || "").length > 0
+
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: root.gutter
+                        Layout.rightMargin: root.gutter
+                        implicitHeight: posterHdrRow.implicitHeight
+
+                        Row {
+                            id: posterHdrRow
+                            spacing: 6
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.title || Strings.t("MusicUI.ConcertsHub.Page.Title")
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.title2Size
+                                font.weight: Font.Bold
+                                font.underline: posterHdrM.containsMouse && posterShelfRoot.hasHeaderAction
+                                color: Theme.systemPrimary
+                            }
+
+                            SvgIcon {
+                                visible: !(modelData.hide_chevron === true) && posterShelfRoot.hasHeaderAction
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 11
+                                height: 11
+                                iconWidth: 11
+                                iconHeight: 11
+                                rotation: -90
+                                source: "qrc:/icons/ui/chevron-down.svg"
+                                iconColor: posterHdrM.containsMouse ? Theme.systemPrimary : Theme.systemSecondary
+                            }
+                        }
+
+                        MouseArea {
+                            id: posterHdrM
+                            anchors.fill: posterHdrRow
+                            enabled: posterShelfRoot.hasHeaderAction && !(modelData.hide_chevron === true)
+                            hoverEnabled: enabled
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: {
+                                if (modelData.see_all_route && modelData.see_all_route.length > 0) {
+                                    root.itemActivated(modelData.see_all_route)
+                                } else {
+                                    root.seeAllRequested(modelData)
+                                }
+                            }
+                        }
+                    }
+
+                    ListView {
+                        id: posterList
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 314
+                        orientation: ListView.Horizontal
+                        spacing: 14
+                        leftMargin: root.gutter
+                        rightMargin: root.gutter
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: posterShelfRoot.shelfItems
+                        delegate: Item {
+                            required property var modelData
+                            readonly property var badge: root.badgePartsFor(modelData)
+                            readonly property string dateLine: root.formatConcertDate(modelData.concert_start_iso || "", modelData.concert_timezone || "", "card")
+                            width: 230
+                            height: 310
+
+                            Rectangle {
+                                id: posterCard
+                                anchors.fill: parent
+                                radius: 14
+                                clip: true
+                                color: (modelData.bg_color && modelData.bg_color.length > 0) ? ("#" + modelData.bg_color.replace(/^#/, "")) : "#1c1c1e"
+                                scale: posterCardM.pressed ? 0.98 : 1.0
+                                Behavior on scale {
+                                    enabled: !Theme.reducedMotion
+                                    NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+                                }
+
+                                ArtworkImage {
+                                    id: posterArt
+                                    anchors.fill: parent
+                                    cornerRadius: 14
+                                    artistPictures: true
+                                    sourceUrl: (modelData.hero_artwork_url && modelData.hero_artwork_url.length > 0)
+                                        ? modelData.hero_artwork_url
+                                        : (modelData.artwork_url || "")
+                                    bgColor: modelData.bg_color || ""
+                                }
+
+                                // Progressive bottom blur matching Apple Music Web concert posters
+                                Item {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: Math.round(parent.height * 0.44)
+                                    clip: true
+
+                                    MultiEffect {
+                                        x: 0
+                                        y: -(posterCard.height - parent.height)
+                                        width: posterCard.width
+                                        height: posterCard.height
+                                        source: posterArt
+                                        blurEnabled: true
+                                        blur: 0.85
+                                        blurMax: 32
+                                        autoPaddingEnabled: false
+                                        opacity: 0.92
+                                    }
+                                }
+
+                                // Bottom legibility gradient
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: Math.round(parent.height * 0.56)
+                                    radius: 14
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0; color: "#00000000" }
+                                        GradientStop { position: 0.45; color: Qt.rgba(posterCard.color.r * 0.45, posterCard.color.g * 0.45, posterCard.color.b * 0.45, 0.72) }
+                                        GradientStop { position: 1.0; color: Qt.rgba(posterCard.color.r * 0.25, posterCard.color.g * 0.25, posterCard.color.b * 0.25, 0.94) }
+                                    }
+                                }
+
+                                // Subtle hover brighten
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 14
+                                    color: posterCardM.containsMouse ? "#12ffffff" : "transparent"
+                                }
+
+                                // Top-left white calendar badge
+                                Rectangle {
+                                    visible: (badge.month || "").length > 0 || (badge.day || "").length > 0
+                                    x: 12
+                                    y: 12
+                                    width: 38
+                                    height: 40
+                                    radius: 8
+                                    color: "#f5ffffff"
+
+                                    Column {
+                                        anchors.centerIn: parent
+                                        spacing: -2
+
+                                        Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: badge.month || ""
+                                            font.family: Typography.fontFamily
+                                            font.pixelSize: 10
+                                            font.weight: Font.Bold
+                                            color: Theme.systemRed
+                                        }
+
+                                        Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: badge.day || ""
+                                            font.family: Typography.fontFamily
+                                            font.pixelSize: 18
+                                            font.weight: Font.Bold
+                                            color: "#1c1c1e"
+                                        }
+                                    }
+                                }
+
+                                // Bottom text overlay
+                                ColumnLayout {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.leftMargin: 14
+                                    anchors.rightMargin: 14
+                                    anchors.bottomMargin: 14
+                                    spacing: 2
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: modelData.title || ""
+                                        elide: Text.ElideRight
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: 15
+                                        font.weight: Font.Bold
+                                        color: "#ffffff"
+                                    }
+
+                                    Text {
+                                        visible: (modelData.subtitle || "").length > 0
+                                        Layout.fillWidth: true
+                                        text: modelData.subtitle || ""
+                                        elide: Text.ElideRight
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: 12
+                                        color: "#d9ffffff"
+                                    }
+
+                                    Text {
+                                        visible: dateLine.length > 0
+                                        Layout.fillWidth: true
+                                        text: dateLine
+                                        elide: Text.ElideRight
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: 12
+                                        color: "#b8ffffff"
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: posterCardM
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (modelData.route_path) root.itemActivated(modelData.route_path)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Component {
                 id: concertListComp
                 ColumnLayout {
                     width: shelfLoader.width
                     spacing: 10
 
-                    RowLayout {
+                    Item {
                         Layout.fillWidth: true
                         Layout.leftMargin: root.gutter
                         Layout.rightMargin: root.gutter
+                        implicitHeight: clHdrRow.implicitHeight
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: modelData.title || Strings.t("MusicUI.ConcertsHub.Page.Title")
-                            font.family: Typography.fontFamily
-                            font.pixelSize: Typography.title2Size
-                            font.weight: Font.Bold
-                            color: Theme.systemPrimary
+                        Row {
+                            id: clHdrRow
+                            spacing: 6
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.title || Strings.t("MusicUI.ConcertsHub.Page.Title")
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.title2Size
+                                font.weight: Font.Bold
+                                font.underline: clHdrM.containsMouse && (modelData.see_all_route || "").length > 0
+                                color: Theme.systemPrimary
+                            }
+
+                            SvgIcon {
+                                visible: (modelData.see_all_route || "").length > 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 11
+                                height: 11
+                                iconWidth: 11
+                                iconHeight: 11
+                                rotation: -90
+                                source: "qrc:/icons/ui/chevron-down.svg"
+                                iconColor: clHdrM.containsMouse ? Theme.systemPrimary : Theme.systemSecondary
+                            }
+                        }
+
+                        MouseArea {
+                            id: clHdrM
+                            anchors.fill: clHdrRow
+                            enabled: (modelData.see_all_route || "").length > 0
+                            hoverEnabled: enabled
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: root.itemActivated(modelData.see_all_route)
                         }
                     }
 
@@ -813,10 +1838,11 @@ ColumnLayout {
                             model: modelData.items || []
                             delegate: Rectangle {
                                 required property var modelData
-                                readonly property var dateParts: (modelData.eyebrow || "").split("|")
+                                readonly property var badge: root.badgePartsFor(modelData)
+                                readonly property string dateLine: root.formatConcertDate(modelData.concert_start_iso || "", modelData.concert_timezone || "", "card")
                                 readonly property bool hasArt: (modelData.artwork_url || "").length > 0
                                 width: Math.floor((concertGrid.width - concertGrid.columnSpacing * (concertGrid.colCount - 1)) / concertGrid.colCount)
-                                height: 60
+                                height: 72
                                 radius: 10
                                 color: concRowM.containsMouse ? Theme.systemQuinary : "transparent"
 
@@ -834,49 +1860,65 @@ ColumnLayout {
                                     anchors.rightMargin: 8
                                     spacing: 12
 
-                                    ArtworkImage {
-                                        visible: hasArt
-                                        Layout.preferredWidth: 44
-                                        Layout.preferredHeight: 44
-                                        circular: true
-                                        artistPictures: true
-                                        sourceUrl: modelData.artwork_url || ""
-                                    }
+                                    // Circular artist avatar + bottom-right mini calendar badge
+                                    Item {
+                                        Layout.preferredWidth: 54
+                                        Layout.preferredHeight: 54
 
-                                    Rectangle {
-                                        visible: !hasArt
-                                        Layout.preferredWidth: 44
-                                        Layout.preferredHeight: 44
-                                        radius: 8
-                                        color: Theme.systemQuinary
+                                        ArtworkImage {
+                                            visible: hasArt
+                                            anchors.fill: parent
+                                            circular: true
+                                            artistPictures: true
+                                            sourceUrl: modelData.artwork_url || ""
+                                        }
 
-                                        Column {
-                                            anchors.centerIn: parent
-                                            spacing: 0
+                                        Rectangle {
+                                            visible: !hasArt
+                                            anchors.fill: parent
+                                            radius: 27
+                                            color: Theme.systemQuinary
+                                        }
 
-                                            Text {
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                text: dateParts.length > 0 && dateParts[0] ? dateParts[0] : ""
-                                                font.family: Typography.fontFamily
-                                                font.pixelSize: 9
-                                                font.weight: Font.Bold
-                                                color: Theme.systemRed
-                                            }
+                                        Rectangle {
+                                            visible: (badge.month || "").length > 0 || (badge.day || "").length > 0
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            width: 24
+                                            height: 24
+                                            radius: 5
+                                            color: "#ffffff"
+                                            border.width: 1
+                                            border.color: Theme.isDark ? "#22000000" : "#18000000"
 
-                                            Text {
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                text: dateParts.length > 1 && dateParts[1] ? dateParts[1] : ""
-                                                font.family: Typography.fontFamily
-                                                font.pixelSize: 16
-                                                font.weight: Font.Bold
-                                                color: Theme.systemPrimary
+                                            Column {
+                                                anchors.centerIn: parent
+                                                spacing: -2
+
+                                                Text {
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    text: badge.month || ""
+                                                    font.family: Typography.fontFamily
+                                                    font.pixelSize: 7
+                                                    font.weight: Font.Bold
+                                                    color: Theme.systemRed
+                                                }
+
+                                                Text {
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    text: badge.day || ""
+                                                    font.family: Typography.fontFamily
+                                                    font.pixelSize: 11
+                                                    font.weight: Font.Bold
+                                                    color: "#1c1c1e"
+                                                }
                                             }
                                         }
                                     }
 
                                     ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 2
+                                        spacing: 1
 
                                         Text {
                                             Layout.fillWidth: true
@@ -897,6 +1939,16 @@ ColumnLayout {
                                             font.pixelSize: Typography.subheadSize
                                             color: Theme.systemSecondary
                                         }
+
+                                        Text {
+                                            visible: dateLine.length > 0
+                                            Layout.fillWidth: true
+                                            text: dateLine
+                                            elide: Text.ElideRight
+                                            font.family: Typography.fontFamily
+                                            font.pixelSize: Typography.caption1Size
+                                            color: Theme.systemTertiary
+                                        }
                                     }
 
                                     SvgIcon {
@@ -914,6 +1966,7 @@ ColumnLayout {
                                     id: concRowM
                                     anchors.fill: parent
                                     hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         if (modelData.route_path) {
                                             root.itemActivated(modelData.route_path)

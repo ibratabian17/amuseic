@@ -48,6 +48,8 @@ struct Row {
     lyrics_snippet: u32,
     collaboration_invite_url: u32,
     collaboration_invite_type: u32,
+    concert_start_iso: u32,
+    concert_timezone: u32,
     children: u32,
     is_explicit: bool,
     hide_title: bool,
@@ -151,6 +153,8 @@ impl<'a> Lockup<'a> {
             classical_url: text(row.classical_url),
             lyrics_snippet: text(row.lyrics_snippet),
             date_added_unix: row.date_added_unix,
+            concert_start_iso: text(row.concert_start_iso),
+            concert_timezone: text(row.concert_timezone),
             children: if children.is_empty() {
                 Vec::new()
             } else {
@@ -213,6 +217,8 @@ impl From<&[LockupItem]> for LockupList {
                     classical_url,
                     lyrics_snippet,
                     date_added_unix,
+                    concert_start_iso,
+                    concert_timezone,
                     children,
                 } = item;
                 let mut text = |text: &str| texts.add(text.as_bytes());
@@ -241,6 +247,8 @@ impl From<&[LockupItem]> for LockupList {
                     lyrics_snippet: text(lyrics_snippet),
                     collaboration_invite_url: text(collaboration_invite_url),
                     collaboration_invite_type: *collaboration_invite_type,
+                    concert_start_iso: text(concert_start_iso),
+                    concert_timezone: text(concert_timezone),
                     children: if children.is_empty() {
                         text("")
                     } else {
@@ -315,6 +323,8 @@ mod tests {
             classical_url: text("classical_url"),
             lyrics_snippet: text("lyrics_snippet"),
             date_added_unix: n as u64 + 3,
+            concert_start_iso: text("concert_start_iso"),
+            concert_timezone: text("concert_timezone"),
             children: vec![LockupItem {
                 id: text("child"),
                 ..Default::default()

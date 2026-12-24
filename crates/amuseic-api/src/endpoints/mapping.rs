@@ -628,6 +628,8 @@ pub(super) fn lockup_from_value(v: &Value) -> LockupItem {
         lyrics_snippet: String::new(),
         children: Vec::new(),
         date_added_unix: date_added_unix_from_value(v, &kind),
+        concert_start_iso: String::new(),
+        concert_timezone: String::new(),
     }
 }
 

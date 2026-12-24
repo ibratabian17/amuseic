@@ -61,8 +61,10 @@ pub enum Route {
     },
     Concerts {
         geo_hash: Option<String>,
+        loc_name: Option<String>,
         date_preset: Option<String>,
         genre_id: Option<String>,
+        container: Option<String>,
     },
     ConcertDetail {
         id: String,
@@ -397,8 +399,10 @@ impl Route {
             },
             ["concerts"] => Self::Concerts {
                 geo_hash: query.get("geo").filter(|s| !s.is_empty()).cloned(),
+                loc_name: query.get("loc").filter(|s| !s.is_empty()).cloned(),
                 date_preset: query.get("date").filter(|s| !s.is_empty()).cloned(),
                 genre_id: query.get("genre").filter(|s| !s.is_empty()).cloned(),
+                container: query.get("container").filter(|s| !s.is_empty()).cloned(),
             },
             ["concerts", "artist", id] => Self::ArtistConcerts {
                 id: (*id).to_owned(),
@@ -507,18 +511,26 @@ impl Route {
             Self::LyricsSnippet { id, .. } => format!("/lyrics/{id}"),
             Self::Concerts {
                 geo_hash,
+                loc_name,
                 date_preset,
                 genre_id,
+                container,
             } => {
                 let mut params = Vec::new();
                 if let Some(g) = geo_hash.as_deref().filter(|s| !s.is_empty()) {
                     params.push(format!("geo={}", percent_encode_component(g)));
+                }
+                if let Some(loc) = loc_name.as_deref().filter(|s| !s.is_empty()) {
+                    params.push(format!("loc={}", percent_encode_component(loc)));
                 }
                 if let Some(d) = date_preset.as_deref().filter(|s| !s.is_empty()) {
                     params.push(format!("date={}", percent_encode_component(d)));
                 }
                 if let Some(gn) = genre_id.as_deref().filter(|s| !s.is_empty()) {
                     params.push(format!("genre={}", percent_encode_component(gn)));
+                }
+                if let Some(c) = container.as_deref().filter(|s| !s.is_empty()) {
+                    params.push(format!("container={}", percent_encode_component(c)));
                 }
                 if params.is_empty() {
                     "/concerts".into()
@@ -916,22 +928,26 @@ mod tests {
 
     #[test]
     fn concert_filters_round_trip_and_ignore_empty_values() {
-        let concerts =
-            |geo: Option<&str>, date: Option<&str>, genre: Option<&str>| Route::Concerts {
-                geo_hash: geo.map(Into::into),
-                date_preset: date.map(Into::into),
-                genre_id: genre.map(Into::into),
-            };
-        let filtered = concerts(Some("u3q"), Some("this-week"), Some("20"));
-        let path = "/concerts?geo=u3q&date=this-week&genre=20";
+        let concerts = |geo: Option<&str>,
+                        loc: Option<&str>,
+                        date: Option<&str>,
+                        genre: Option<&str>| Route::Concerts {
+            geo_hash: geo.map(Into::into),
+            loc_name: loc.map(Into::into),
+            date_preset: date.map(Into::into),
+            genre_id: genre.map(Into::into),
+            container: None,
+        };
+        let filtered = concerts(Some("u3q"), Some("Jakarta"), Some("this-week"), Some("20"));
+        let path = "/concerts?geo=u3q&loc=Jakarta&date=this-week&genre=20";
         assert_eq!(filtered.canonical_path(), path);
         assert_eq!(
-            concerts(Some(""), Some(""), Some("")).canonical_path(),
+            concerts(Some(""), Some(""), Some(""), Some("")).canonical_path(),
             "/concerts"
         );
         assert_routes(&[
             (path, filtered),
-            ("/concerts?geo=&date=&genre=", concerts(None, None, None)),
+            ("/concerts?geo=&loc=&date=&genre=", concerts(None, None, None, None)),
             ("/concerts/55", Route::ConcertDetail { id: "55".into() }),
             (
                 "/concerts/artist/55",

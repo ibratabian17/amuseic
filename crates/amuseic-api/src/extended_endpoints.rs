@@ -184,6 +184,7 @@ pub struct ConcertsHubOptions<'a> {
     pub geo_hash: Option<&'a str>,
     pub date_filter: Option<&'a str>,
     pub genre_ids: &'a [&'a str],
+    pub container_limit: Option<usize>,
 }
 
 pub async fn fetch_concerts_hub(
@@ -209,13 +210,30 @@ pub async fn fetch_concerts_hub_with_options(
     containers: &[&str],
     opts: ConcertsHubOptions<'_>,
 ) -> Result<Value, ApiError> {
+    let is_popular_only = containers.len() == 1 && containers[0] == "popular-concerts";
     let mut q = AmpQuery::new(lang)
         .param("include[concerts]", "venues,artists")
         .param("omit[resource]", "autos")
-        .param("art[artists:url]", "c")
-        .param("limit[concerts-this-week]", "12")
-        .param("limit[concerts-next-week]", "12")
-        .add_to_set("extend", &["editorialArtwork", "hero"]);
+        .param("art[artists:url]", "c");
+    if let Some(lim) = opts.container_limit
+        && containers.len() == 1
+    {
+        q = q
+            .param(format!("limit[{}]", containers[0]), lim.to_string())
+            .add_to_set("extend", &["editorialArtwork", "hero"]);
+    } else if is_popular_only {
+        q = q
+            .param("limit[popular-concerts]", "15")
+            .add_to_set("extend", &["editorialArtwork", "hero"]);
+    } else {
+        if containers.is_empty() || containers.contains(&"concerts-this-week") {
+            q = q.param("limit[concerts-this-week]", "12");
+        }
+        if containers.is_empty() || containers.contains(&"concerts-next-week") {
+            q = q.param("limit[concerts-next-week]", "12");
+        }
+        q = q.add_to_set("extend", &["editorialArtwork", "hero"]);
+    }
     if !containers.is_empty() {
         q = q.param("containers", containers.join(","));
     }
@@ -228,20 +246,9 @@ pub async fn fetch_concerts_hub_with_options(
     if !opts.genre_ids.is_empty() {
         q = q.param("filter[genre]", opts.genre_ids.join(","));
     }
-    let body = client
+    client
         .get_json(&format!("/v1/concerts/{hub_id}/hub"), &q)
-        .await?;
-    let is_empty = body
-        .get("data")
-        .and_then(Value::as_array)
-        .is_some_and(Vec::is_empty);
-    if is_empty
-        && hub_id != "global"
-        && let Ok(global_body) = client.get_json("/v1/concerts/global/hub", &q).await
-    {
-        return Ok(global_body);
-    }
-    Ok(body)
+        .await
 }
 
 pub async fn fetch_concert_detail(

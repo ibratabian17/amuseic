@@ -65,7 +65,9 @@ pub struct PageModelRust {
     pub(super) concert_ticket_provider: QString,
     pub(super) concert_tickets_json: QString,
     pub(super) concert_geo_hash: QString,
+    pub(super) concert_location_name: QString,
     pub(super) concert_date_preset: QString,
+    pub(super) concert_genres_json: QString,
     pub(super) shelves_json: QString,
     pub(super) tracks_json: QString,
     pub(super) suggestions_json: QString,
@@ -130,7 +132,9 @@ impl Default for PageModelRust {
             concert_ticket_provider: QString::default(),
             concert_tickets_json: QString::from("[]"),
             concert_geo_hash: QString::default(),
+            concert_location_name: QString::default(),
             concert_date_preset: QString::from("all"),
+            concert_genres_json: QString::from("[]"),
             shelves_json: QString::from("[]"),
             tracks_json: QString::from("[]"),
             suggestions_json: QString::from("[]"),
@@ -236,11 +240,20 @@ fn apply_page_data_to_qt(
     qobj.as_mut()
         .set_concert_geo_hash(QString::from(&data.concert_geo_hash));
     qobj.as_mut()
+        .set_concert_location_name(QString::from(&data.concert_location_name));
+    qobj.as_mut()
         .set_concert_date_preset(QString::from(if data.concert_date_preset.is_empty() {
             "all"
         } else {
             &data.concert_date_preset
         }));
+    qobj.as_mut().set_concert_genres_json(QString::from(
+        if data.concert_genres_json.is_empty() {
+            "[]"
+        } else {
+            &data.concert_genres_json
+        },
+    ));
     qobj.as_mut().set_shelves_json(QString::from(shelves));
     qobj.as_mut().set_tracks_json(QString::from(tracks));
     mirror_page(qobj.as_ref());
@@ -281,6 +294,49 @@ fn append_json_array(target: &mut QString, more: &QString) {
     let body = QString::from(&format!(",{}", &more[1..more.len() - 1]));
     let end = target.len() - 1;
     target.insert(end, &body);
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedConcertLocation {
+    geohash: String,
+    name: String,
+}
+
+fn concert_active_location_path() -> Option<std::path::PathBuf> {
+    super::state::settings_dir_path().map(|dir| dir.join("concert_active_location.json"))
+}
+
+fn load_saved_concert_location() -> Option<(String, String)> {
+    let path = concert_active_location_path()?;
+    let raw = std::fs::read_to_string(path).ok()?;
+    let saved: SavedConcertLocation = serde_json::from_str(&raw).ok()?;
+    let gh = saved.geohash.trim();
+    if gh.is_empty() {
+        return None;
+    }
+    Some((gh.to_owned(), saved.name.trim().to_owned()))
+}
+
+fn save_concert_location(geohash: &str, name: &str) {
+    let gh = geohash.trim();
+    if gh.is_empty() {
+        return;
+    }
+    let payload = SavedConcertLocation {
+        geohash: gh.to_owned(),
+        name: name.trim().to_owned(),
+    };
+    if let Some(path) = concert_active_location_path() {
+        if let Ok(json) = serde_json::to_string(&payload) {
+            let _ = crate::external_lyrics::atomic_write(&path, json.as_bytes());
+        }
+    }
+}
+
+fn clear_saved_concert_location() {
+    if let Some(path) = concert_active_location_path() {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// Mirrors the page for the debug channel.
@@ -491,18 +547,42 @@ impl qobject::PageModel {
                 }
                 Route::Concerts {
                     geo_hash,
+                    loc_name,
                     date_preset,
                     genre_id,
-                } => endpoints::fetch_concerts_page(
-                    &client,
-                    &sf,
-                    &lang,
-                    geo_hash.as_deref(),
-                    date_preset.as_deref(),
-                    genre_id.as_deref(),
-                )
-                .await
-                .map_err(|e| e.to_string()),
+                    container,
+                } => {
+                    let (eff_geo, eff_loc) = match geo_hash.as_deref().map(str::trim) {
+                        Some("global") => {
+                            clear_saved_concert_location();
+                            (None, None)
+                        }
+                        Some(gh) if !gh.is_empty() => {
+                            let name = loc_name.as_deref().unwrap_or("").trim().to_owned();
+                            save_concert_location(gh, &name);
+                            (
+                                Some(gh.to_owned()),
+                                (!name.is_empty()).then_some(name),
+                            )
+                        }
+                        _ => match load_saved_concert_location() {
+                            Some((gh, name)) => (Some(gh), (!name.is_empty()).then_some(name)),
+                            None => (None, None),
+                        },
+                    };
+                    endpoints::fetch_concerts_page(
+                        &client,
+                        &sf,
+                        &lang,
+                        eff_geo.as_deref(),
+                        eff_loc.as_deref(),
+                        date_preset.as_deref(),
+                        genre_id.as_deref(),
+                        container.as_deref(),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())
+                }
                 Route::ConcertDetail { id } => {
                     endpoints::fetch_concert_detail_page(&client, &sf, &lang, &id)
                         .await

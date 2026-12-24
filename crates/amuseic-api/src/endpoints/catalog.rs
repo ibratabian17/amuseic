@@ -399,6 +399,7 @@ pub async fn fetch_artist(
     Ok(page)
 }
 
+#[cfg(test)]
 pub(super) fn parse_artist_response(body: &Value, id: &str) -> Result<PageData, ApiError> {
     parse_artist_response_for_lang(body, id, "en-GB")
 }
@@ -1153,6 +1154,33 @@ pub async fn fetch_container_tracks(
     }
 }
 
+pub async fn fetch_artist_station_id(
+    client: &AmpClient,
+    sf: &str,
+    lang: &str,
+    artist_id: &str,
+) -> Result<Option<String>, ApiError> {
+    let q = AmpQuery::new(lang);
+    let body = client
+        .get_json(&format!("/v1/catalog/{sf}/artists/{artist_id}/station"), &q)
+        .await?;
+    let mapper = ResourceMapper::from_response(&body);
+    let id = body
+        .pointer("/data/0/id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            mapper
+                .resources_for_type("stations")
+                .first()
+                .and_then(|s| s.get("id").and_then(Value::as_str))
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+        });
+    Ok(id)
+}
+
 pub async fn create_continuous_station(
     client: &AmpClient,
     lang: &str,
@@ -1162,8 +1190,7 @@ pub async fn create_continuous_station(
         .iter()
         .map(|(id, kind, container_id)| {
             let item_type = match kind.as_str() {
-                "library-artists" | "library-artist" => "library-artists",
-                "artists" | "artist" => "artists",
+                "music-videos" => "music-videos",
                 k if k.starts_with("library-") => "library-songs",
                 _ => "songs",
             };

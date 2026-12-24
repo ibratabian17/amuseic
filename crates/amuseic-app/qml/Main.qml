@@ -1841,6 +1841,53 @@ ApplicationWindow {
                 }
             }
 
+            Loader {
+                id: concertBackdropLoader
+                anchors.fill: parent
+                active: pageModel.route_kind === "concert" && !pageModel.loading && pageModel.error_message.length === 0 && pageModel.artwork_url.length > 0 && root.activeSeeAllShelf === null
+                visible: active
+                sourceComponent: Component {
+                    Item {
+                        anchors.fill: parent
+                        clip: true
+
+                        Image {
+                            id: concertBgSrc
+                            anchors.fill: parent
+                            visible: false
+                            source: pageModel.artwork_url
+                            sourceSize: Qt.size(256, 256)
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                        }
+
+                        MultiEffect {
+                            anchors.fill: parent
+                            source: concertBgSrc
+                            blurEnabled: true
+                            blur: 1.0
+                            blurMax: 64
+                            saturation: 0.25
+                            autoPaddingEnabled: false
+                            opacity: concertBgSrc.status === Image.Ready ? (entryHost.effectiveDarkAmbient ? 0.72 : 0.58) : 0.0
+                            Behavior on opacity {
+                                enabled: !Theme.reducedMotion
+                                NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: entryHost.effectiveDarkAmbient ? "#45000000" : "#26ffffff" }
+                                GradientStop { position: 0.55; color: entryHost.effectiveDarkAmbient ? "#66000000" : "#42ffffff" }
+                                GradientStop { position: 1.0; color: entryHost.effectiveDarkAmbient ? "#b8000000" : "#68ffffff" }
+                            }
+                        }
+                    }
+                }
+            }
+
             Flickable {
                 id: pageFlickable
                 readonly property real quantizedScrollY: Math.floor(contentY / 160) * 160
@@ -2002,7 +2049,7 @@ ApplicationWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                visible: pageModel.route_kind !== "album" && pageModel.route_kind !== "playlist" && pageModel.route_kind !== "artist" && pageModel.route_kind !== "search" && pageModel.route_kind !== "music-video" && !entryHost.isLibraryRoute
+                                visible: pageModel.route_kind !== "album" && pageModel.route_kind !== "playlist" && pageModel.route_kind !== "artist" && pageModel.route_kind !== "search" && pageModel.route_kind !== "music-video" && pageModel.route_kind !== "concert" && !entryHost.isLibraryRoute
                                 text: pageModel.title.length > 0 ? pageModel.title : routeTitleFor(entryHost.routePath)
                                 font.family: Typography.fontFamily
                                 font.pixelSize: Typography.largeTitleSize
@@ -2114,8 +2161,11 @@ ApplicationWindow {
                                 replaySummaryJson: pageModel.replay_summary_json
                                 shareUrl: pageModel.share_url
                                 subtitle: pageModel.subtitle
+                                appBridge: bridge
                                 concertGeoHash: pageModel.concert_geo_hash
+                                concertLocationName: pageModel.concert_location_name
                                 concertDatePreset: pageModel.concert_date_preset
+                                concertGenresJson: pageModel.concert_genres_json
                                 concertGenreId: {
                                     const m = (entryHost.routePath || "").match(/[?&]genre=([^&]+)/)
                                     return m ? decodeURIComponent(m[1]) : ""
@@ -2134,9 +2184,10 @@ ApplicationWindow {
                                     const m = raw.match(/[?&]genre=([^&]+)/)
                                     return m ? decodeURIComponent(m[1]) : ""
                                 }
-                                onConcertFilterChanged: (geoHash, datePreset, genreId) => {
+                                onConcertFilterChanged: (geoHash, locName, datePreset, genreId) => {
                                     const parts = []
                                     if (geoHash && geoHash.length > 0) parts.push("geo=" + encodeURIComponent(geoHash))
+                                    if (locName && locName.length > 0) parts.push("loc=" + encodeURIComponent(locName))
                                     if (datePreset && datePreset.length > 0 && datePreset !== "all") parts.push("date=" + encodeURIComponent(datePreset))
                                     if (genreId && genreId.length > 0) parts.push("genre=" + encodeURIComponent(genreId))
                                     const target = parts.length > 0 ? ("/concerts?" + parts.join("&")) : "/concerts"
@@ -2313,8 +2364,12 @@ ApplicationWindow {
                         scrollY: pageFlickable.quantizedScrollY
                         viewportHeight: pageFlickable.height
                         onItemActivated: (path) => Router.navigate(path, pageFlickable.contentY)
+                        appBridge: bridge
                         onAddConcertToCalendarRequested: (title, venue, address, startIso, shareUrl) => {
-                            appBridge.add_concert_to_calendar(title, venue, address, startIso, shareUrl)
+                            bridge.add_concert_to_calendar(title, venue, address, startIso, shareUrl)
+                        }
+                        onArtistStationRequested: (aid) => {
+                            if (aid && aid.length > 0) playerBridge.create_station(aid, "artists")
                         }
                         onReactionSelected: (pid, tid, emo) => {
                             if (authBridge.is_authenticated) authBridge.react_to_playlist_track(pid, tid, emo)

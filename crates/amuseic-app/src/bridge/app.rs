@@ -71,6 +71,9 @@ pub struct AppBridgeRust {
     pub(super) theme_browser_busy: bool,
     pub(super) theme_browser_results_json: QString,
     pub(super) theme_browser_error: QString,
+    pub(super) concert_location_busy: bool,
+    pub(super) concert_location_results_json: QString,
+    pub(super) active_concert_loc_req_id: u64,
     pub(super) i18n: I18nCatalog,
 }
 
@@ -99,6 +102,9 @@ impl Default for AppBridgeRust {
             theme_browser_busy: false,
             theme_browser_results_json: QString::from("[]"),
             theme_browser_error: QString::from(""),
+            concert_location_busy: false,
+            concert_location_results_json: QString::from("[]"),
+            active_concert_loc_req_id: 0,
             i18n,
         }
     }
@@ -585,6 +591,130 @@ impl qobject::AppBridge {
         res.is_ok()
     }
 
+    pub fn load_concert_recent_locations_json(&self) -> QString {
+        let Some(dir) = super::state::settings_dir_path() else {
+            return QString::from("[]");
+        };
+        let path = dir.join("concert_locations.json");
+        match std::fs::read_to_string(&path) {
+            Ok(content) if !content.trim().is_empty() => QString::from(&content),
+            _ => QString::from("[]"),
+        }
+    }
+
+    pub fn save_concert_recent_locations_json(&self, json: &QString) {
+        let Some(dir) = super::state::settings_dir_path() else {
+            return;
+        };
+        let path = dir.join("concert_locations.json");
+        let _ = crate::external_lyrics::atomic_write(&path, json.to_string().as_bytes());
+    }
+
+    pub fn search_concert_locations(mut self: Pin<&mut Self>, query: &QString) {
+        use cxx_qt::Threading;
+        let q = query.to_string().trim().to_owned();
+        let req_id = self.active_concert_loc_req_id.wrapping_add(1);
+        self.as_mut().rust_mut().active_concert_loc_req_id = req_id;
+        if q.len() < 2 {
+            self.as_mut().set_concert_location_busy(false);
+            self.as_mut()
+                .set_concert_location_results_json(QString::from("[]"));
+            return;
+        }
+        self.as_mut().set_concert_location_busy(true);
+        let qt_thread = self.qt_thread();
+        let http = shared_client().http().clone();
+        let (_, lang) = current_locale();
+        shared_runtime().spawn(async move {
+            let mut results: Vec<serde_json::Value> = Vec::new();
+            let url = "https://nominatim.openstreetmap.org/search";
+            let resp = http
+                .get(url)
+                .header("User-Agent", "AMuseic/1.0 (Apple Music Desktop Client)")
+                .header("Accept-Language", &lang)
+                .query(&[
+                    ("format", "json"),
+                    ("addressdetails", "1"),
+                    ("limit", "6"),
+                    ("q", q.as_str()),
+                ])
+                .send()
+                .await;
+            if let Ok(r) = resp
+                && let Ok(arr) = r.json::<Vec<serde_json::Value>>().await
+            {
+                let mut seen = std::collections::HashSet::new();
+                for item in arr {
+                    let lat = item
+                        .get("lat")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| s.parse::<f64>().ok());
+                    let lon = item
+                        .get("lon")
+                        .and_then(|v| v.as_str())
+                        .and_then(|s| s.parse::<f64>().ok());
+                    let (Some(lat), Some(lon)) = (lat, lon) else {
+                        continue;
+                    };
+                    let geohash = encode_geohash(lat, lon, 4);
+                    let addr = item.get("address");
+                    let name = addr
+                        .and_then(|a| {
+                            a.get("city")
+                                .or_else(|| a.get("town"))
+                                .or_else(|| a.get("municipality"))
+                                .or_else(|| a.get("county"))
+                                .or_else(|| a.get("state"))
+                        })
+                        .and_then(|v| v.as_str())
+                        .or_else(|| item.get("name").and_then(|v| v.as_str()))
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let state = addr
+                        .and_then(|a| a.get("state").or_else(|| a.get("region")))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    let country = addr
+                        .and_then(|a| a.get("country"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    let subtitle = match (
+                        !state.is_empty() && state != name,
+                        !country.is_empty() && country != name,
+                    ) {
+                        (true, true) => format!("{state}, {country}"),
+                        (true, false) => state.to_owned(),
+                        (false, true) => country.to_owned(),
+                        (false, false) => String::new(),
+                    };
+                    let dedup_key = format!("{}|{}", name.to_lowercase(), geohash);
+                    if seen.insert(dedup_key) {
+                        results.push(serde_json::json!({
+                            "name": name,
+                            "subtitle": subtitle,
+                            "geohash": geohash,
+                        }));
+                    }
+                }
+            }
+            let json = serde_json::to_string(&results).unwrap_or_else(|_| "[]".into());
+            let _ = qt_thread.queue(move |mut qobj| {
+                if qobj.as_ref().active_concert_loc_req_id != req_id {
+                    return;
+                }
+                qobj.as_mut()
+                    .set_concert_location_results_json(QString::from(&json));
+                qobj.as_mut().set_concert_location_busy(false);
+            });
+        });
+    }
+
     pub fn hash_restrictions_pin(&self, pin: &QString) -> QString {
         let raw = pin.to_string();
         let trimmed = raw.trim();
@@ -640,6 +770,47 @@ impl qobject::AppBridge {
         #[cfg(all(unix, not(target_os = "macos")))]
         let _ = std::process::Command::new("xdg-open").arg(&u).spawn();
     }
+}
+
+fn encode_geohash(lat: f64, lon: f64, precision: usize) -> String {
+    const BASE32: &[u8] = b"0123456789bcdefghjkmnpqrstuvwxyz";
+    let mut lat_min = -90.0_f64;
+    let mut lat_max = 90.0_f64;
+    let mut lon_min = -180.0_f64;
+    let mut lon_max = 180.0_f64;
+    let mut is_lon = true;
+    let mut bit = 0u8;
+    let mut ch = 0usize;
+    let mut out = String::with_capacity(precision);
+    while out.len() < precision {
+        if is_lon {
+            let mid = (lon_min + lon_max) * 0.5;
+            if lon >= mid {
+                ch = (ch << 1) | 1;
+                lon_min = mid;
+            } else {
+                ch <<= 1;
+                lon_max = mid;
+            }
+        } else {
+            let mid = (lat_min + lat_max) * 0.5;
+            if lat >= mid {
+                ch = (ch << 1) | 1;
+                lat_min = mid;
+            } else {
+                ch <<= 1;
+                lat_max = mid;
+            }
+        }
+        is_lon = !is_lon;
+        bit += 1;
+        if bit == 5 {
+            out.push(BASE32[ch] as char);
+            bit = 0;
+            ch = 0;
+        }
+    }
+    out
 }
 
 #[cfg(test)]

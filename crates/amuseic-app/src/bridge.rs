@@ -50,6 +50,8 @@ pub mod qobject {
         #[qproperty(bool, theme_browser_busy)]
         #[qproperty(QString, theme_browser_results_json)]
         #[qproperty(QString, theme_browser_error)]
+        #[qproperty(bool, concert_location_busy)]
+        #[qproperty(QString, concert_location_results_json)]
         type AppBridge = super::AppBridgeRust;
 
         #[qinvokable]
@@ -177,6 +179,15 @@ pub mod qobject {
             start_iso: &QString,
             share_url: &QString,
         ) -> bool;
+
+        #[qinvokable]
+        fn search_concert_locations(self: Pin<&mut AppBridge>, query: &QString);
+
+        #[qinvokable]
+        fn load_concert_recent_locations_json(self: &AppBridge) -> QString;
+
+        #[qinvokable]
+        fn save_concert_recent_locations_json(self: &AppBridge, json: &QString);
 
         #[qinvokable]
         fn hash_restrictions_pin(self: &AppBridge, pin: &QString) -> QString;
@@ -630,7 +641,9 @@ pub mod qobject {
         #[qproperty(QString, concert_ticket_provider)]
         #[qproperty(QString, concert_tickets_json)]
         #[qproperty(QString, concert_geo_hash)]
+        #[qproperty(QString, concert_location_name)]
         #[qproperty(QString, concert_date_preset)]
+        #[qproperty(QString, concert_genres_json)]
         #[qproperty(QString, shelves_json)]
         #[qproperty(QString, tracks_json)]
         #[qproperty(QString, suggestions_json)]

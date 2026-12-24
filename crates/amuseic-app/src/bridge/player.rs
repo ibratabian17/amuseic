@@ -1422,8 +1422,67 @@ impl qobject::PlayerBridge {
             let (sf, lang) = current_locale();
             ctrl.set_locale(&sf, &lang).await;
             let switch_seq = ctrl.begin_switch().await;
-            let seeds = vec![(sid.clone(), skind.clone(), None)];
-            match endpoints::create_continuous_station(&client, &lang, &seeds).await {
+            let station_result: Result<(Option<String>, Vec<TrackItem>), String> =
+                if matches!(skind.as_str(), "artists" | "artist") {
+                    let st_id = endpoints::fetch_artist_station_id(&client, &sf, &lang, &sid)
+                        .await
+                        .ok()
+                        .flatten()
+                        .unwrap_or_else(|| format!("ra.{sid}"));
+                    match endpoints::fetch_station_next_tracks(&client, &lang, &st_id).await {
+                        Ok(tracks) if !tracks.is_empty() => Ok((Some(st_id), tracks)),
+                        _ => match endpoints::fetch_container_tracks(
+                            &client, &sf, &lang, "artists", &sid,
+                        )
+                        .await
+                        {
+                            Ok(top_tracks) if !top_tracks.is_empty() => {
+                                let first = &top_tracks[0];
+                                let (seed_id, seed_kind) = if !first.catalog_id.is_empty() {
+                                    (first.catalog_id.clone(), "songs".to_owned())
+                                } else {
+                                    (first.id.clone(), first.kind.clone())
+                                };
+                                endpoints::create_continuous_station(
+                                    &client,
+                                    &lang,
+                                    &[(seed_id, seed_kind, None)],
+                                )
+                                .await
+                                .map_err(|e| e.to_string())
+                            }
+                            Ok(_) => Err(format!("No tracks available for artist/{sid}")),
+                            Err(e) => Err(e.to_string()),
+                        },
+                    }
+                } else if !matches!(skind.as_str(), "songs" | "library-songs" | "music-videos") {
+                    match endpoints::fetch_container_tracks(&client, &sf, &lang, &skind, &sid).await
+                    {
+                        Ok(container_tracks) if !container_tracks.is_empty() => {
+                            let first = &container_tracks[0];
+                            let (seed_id, seed_kind) = if !first.catalog_id.is_empty() {
+                                (first.catalog_id.clone(), "songs".to_owned())
+                            } else {
+                                (first.id.clone(), first.kind.clone())
+                            };
+                            endpoints::create_continuous_station(
+                                &client,
+                                &lang,
+                                &[(seed_id, seed_kind, None)],
+                            )
+                            .await
+                            .map_err(|e| e.to_string())
+                        }
+                        Ok(_) => Err(format!("No tracks available for {skind}/{sid}")),
+                        Err(e) => Err(e.to_string()),
+                    }
+                } else {
+                    let seeds = vec![(sid.clone(), skind.clone(), None)];
+                    endpoints::create_continuous_station(&client, &lang, &seeds)
+                        .await
+                        .map_err(|e| e.to_string())
+                };
+            match station_result {
                 Ok((station_id, mut tracks)) => {
                     if tracks.is_empty()
                         && let Some(ref st_id) = station_id

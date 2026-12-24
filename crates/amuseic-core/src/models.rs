@@ -66,6 +66,10 @@ pub struct LockupItem {
     #[serde(default)]
     pub date_added_unix: u64,
     #[serde(default)]
+    pub concert_start_iso: String,
+    #[serde(default)]
+    pub concert_timezone: String,
+    #[serde(default)]
     pub children: Vec<LockupItem>,
 }
 
@@ -289,7 +293,11 @@ pub struct PageData {
     #[serde(default)]
     pub concert_geo_hash: String,
     #[serde(default)]
+    pub concert_location_name: String,
+    #[serde(default)]
     pub concert_date_preset: String,
+    #[serde(default)]
+    pub concert_genres_json: String,
     #[serde(default)]
     pub classical_url: String,
     #[serde(default)]
