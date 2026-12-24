@@ -745,6 +745,8 @@ pub mod qobject {
         #[qproperty(QString, track_artwork_url)]
         #[qproperty(QString, track_bg_color)]
         #[qproperty(QString, track_artwork_video_url)]
+        #[qproperty(QString, track_artwork_video_url_mobile)]
+        #[qproperty(QString, track_hero_artwork_url)]
         #[qproperty(QString, track_artist_id)]
         #[qproperty(QString, track_artists_json)]
         #[qproperty(QString, track_album_id)]

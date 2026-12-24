@@ -322,6 +322,39 @@ pub(super) fn detail_static_artwork(v: &Value, size: u32) -> String {
     format_artwork_url_js(raw, size, size, Some(crop), None, ArtworkFormat::Webp, 2.0)
 }
 
+fn is_tall_artwork_node(node: &Value) -> bool {
+    let w = node.get("width").and_then(Value::as_u64).unwrap_or(0);
+    let h = node.get("height").and_then(Value::as_u64).unwrap_or(0);
+    w > 0 && h > 0 && h * 100 >= w * 115
+}
+
+pub(super) fn detail_tall_artwork(v: &Value, w: u32, h: u32) -> String {
+    let kind = v.get("type").and_then(Value::as_str).unwrap_or("");
+    let static_crop = match kind {
+        "albums" | "library-albums" => "bb",
+        _ => "sr",
+    };
+    if let Some(node) = v.pointer("/attributes/editorialArtwork/staticDetailTall")
+        && is_tall_artwork_node(node)
+        && let Some(raw) = node
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    {
+        return format_artwork_url_js(raw, w, h, Some(static_crop), None, ArtworkFormat::Webp, 2.0);
+    }
+    if let Some(node) = v.pointer("/attributes/editorialVideo/motionDetailTall/previewFrame")
+        && is_tall_artwork_node(node)
+        && let Some(raw) = node
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    {
+        return format_artwork_url_js(raw, w, h, Some("sr"), None, ArtworkFormat::Webp, 2.0);
+    }
+    String::new()
+}
+
 pub(super) fn editorial_artwork_from_value(v: &Value, w: u32, h: u32) -> Option<String> {
     for key in [
         "superHeroWide",
@@ -2400,5 +2433,107 @@ mod tests {
         apply_playlist_collaboration_from_body(&body, &mut page);
         assert_eq!(page.bg_color, "#123456");
         assert!(page.is_dark_ambient);
+    }
+
+    #[test]
+    fn detail_tall_artwork_rejects_square_and_editorial_card_and_accepts_3x4() {
+        let rejected_keys = json!({
+            "attributes": {
+                "editorialArtwork": {
+                    "staticDetailTall": {
+                        "url": "https://example.test/{w}x{h}sr.jpg",
+                        "width": 1000,
+                        "height": 1000
+                    },
+                    "editorialCard": {
+                        "url": "https://example.test/card/{w}x{h}sr.jpg",
+                        "width": 600,
+                        "height": 800
+                    },
+                    "superHeroTall": {
+                        "url": "https://example.test/hero/{w}x{h}sr.jpg",
+                        "width": 600,
+                        "height": 800
+                    }
+                },
+                "editorialVideo": {
+                    "motionTallVideo3x4": {
+                        "previewFrame": {
+                            "url": "https://example.test/video3x4/{w}x{h}sr.jpg",
+                            "width": 600,
+                            "height": 800
+                        }
+                    }
+                }
+            }
+        });
+        assert_eq!(detail_tall_artwork(&rejected_keys, 600, 800), "");
+
+        let missing_dims = json!({
+            "attributes": {
+                "editorialArtwork": {
+                    "staticDetailTall": {
+                        "url": "https://example.test/{w}x{h}sr.jpg"
+                    }
+                }
+            }
+        });
+        assert_eq!(detail_tall_artwork(&missing_dims, 600, 800), "");
+
+        let genuine_tall_playlist = json!({
+            "type": "playlists",
+            "attributes": {
+                "editorialArtwork": {
+                    "staticDetailTall": {
+                        "url": "https://example.test/tall/{w}x{h}sr.jpg",
+                        "width": 1800,
+                        "height": 2400
+                    }
+                }
+            }
+        });
+        let url = detail_tall_artwork(&genuine_tall_playlist, 600, 800);
+        assert!(
+            url.contains("1200x1600sr.webp"),
+            "unexpected playlist tall url: {url}"
+        );
+
+        let genuine_tall_album = json!({
+            "type": "albums",
+            "attributes": {
+                "editorialArtwork": {
+                    "staticDetailTall": {
+                        "url": "https://example.test/album/{w}x{h}bb.jpg",
+                        "width": 1800,
+                        "height": 2400
+                    }
+                }
+            }
+        });
+        let album_url = detail_tall_artwork(&genuine_tall_album, 600, 800);
+        assert!(
+            album_url.contains("1200x1600bb.webp"),
+            "unexpected album tall url: {album_url}"
+        );
+
+        let motion_preview_fallback = json!({
+            "type": "albums",
+            "attributes": {
+                "editorialVideo": {
+                    "motionDetailTall": {
+                        "previewFrame": {
+                            "url": "https://example.test/motion/{w}x{h}sr.jpg",
+                            "width": 1080,
+                            "height": 1440
+                        }
+                    }
+                }
+            }
+        });
+        let preview_url = detail_tall_artwork(&motion_preview_fallback, 600, 800);
+        assert!(
+            preview_url.contains("1200x1600sr.webp"),
+            "unexpected motion preview url: {preview_url}"
+        );
     }
 }

@@ -325,10 +325,10 @@ fn save_concert_location(geohash: &str, name: &str) {
         geohash: gh.to_owned(),
         name: name.trim().to_owned(),
     };
-    if let Some(path) = concert_active_location_path() {
-        if let Ok(json) = serde_json::to_string(&payload) {
-            let _ = crate::external_lyrics::atomic_write(&path, json.as_bytes());
-        }
+    if let Some(path) = concert_active_location_path()
+        && let Ok(json) = serde_json::to_string(&payload)
+    {
+        let _ = crate::external_lyrics::atomic_write(&path, json.as_bytes());
     }
 }
 
@@ -778,6 +778,39 @@ impl qobject::PageModel {
                 Route::MusicVideo { id } => endpoints::fetch_music_video(&client, &sf, &lang, &id)
                     .await
                     .map_err(|e| e.to_string()),
+                Route::Library => {
+                    let title = i18n.t("ASE.Web.Music.SideBar.Library", &[]);
+                    if is_mock {
+                        Ok(mock_library_page(&title))
+                    } else if has_user {
+                        if let Some(mut cached) = shared_library_store().recently_added_page() {
+                            cached.title = title;
+                            Ok(cached)
+                        } else if is_daap_session {
+                            super::library_sync::spawn_library_sync(false);
+                            Ok(PageData {
+                                title,
+                                ..Default::default()
+                            })
+                        } else {
+                            match endpoints::fetch_library_recently_added(&client, &lang).await {
+                                Ok(mut page) => {
+                                    let items: Vec<LockupItem> = page
+                                        .shelves
+                                        .iter()
+                                        .flat_map(|s| s.items.clone())
+                                        .collect();
+                                    shared_library_store().save_recently_added(items);
+                                    page.title = title;
+                                    Ok(page)
+                                }
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
+                    } else {
+                        Ok(unauthenticated_library_page(&title))
+                    }
+                }
                 Route::LibraryRecentlyAdded => {
                     let title = i18n.t("ASE.Web.Music.SideBar.RecentlyAdded", &[]);
                     if is_mock {
@@ -2301,6 +2334,9 @@ fn merge_catalog_album_metadata(local: &mut PageData, cat: &PageData) {
     }
     if !cat.artwork_url.is_empty() {
         local.artwork_url = cat.artwork_url.clone();
+    }
+    if !cat.hero_artwork_url.is_empty() {
+        local.hero_artwork_url = cat.hero_artwork_url.clone();
     }
     if !cat.video_url.is_empty() {
         local.video_url = cat.video_url.clone();

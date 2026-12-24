@@ -148,21 +148,22 @@ Rectangle {
     readonly property color rowHover: effDark ? "#14ffffff" : "#0f000000"
     readonly property color rowHighlight: effDark ? "#1cffffff" : "#12000000"
 
+    readonly property bool compactMode: width > 0 && width < 520
     // Fixed column metrics so every row (and header) aligns to the exact same pixel columns
-    readonly property int rowPaddingLeft: 8
-    readonly property int rowPaddingRight: 12
-    readonly property int colSpacing: 12
-    readonly property int dotColW: (showNumber || isPlaylist) ? 12 : 0
-    readonly property int numColW: showNumber ? 24 : 0
-    readonly property int artColW: showArtwork ? 40 : 0
-    readonly property int timeColW: 40
-    readonly property int dlColW: 18
-    readonly property int favColW: 22
-    readonly property int moreColW: 22
-    readonly property int actionsGap: 2
+    readonly property int rowPaddingLeft: compactMode ? 2 : 8
+    readonly property int rowPaddingRight: compactMode ? 4 : 12
+    readonly property int colSpacing: compactMode ? 10 : 12
+    readonly property int dotColW: compactMode ? 14 : ((showNumber || isPlaylist) ? 12 : 0)
+    readonly property int numColW: (showNumber && !compactMode) ? 24 : 0
+    readonly property int artColW: showArtwork ? (compactMode ? 44 : 40) : 0
+    readonly property int timeColW: compactMode ? 0 : 40
+    readonly property int dlColW: compactMode ? 0 : 18
+    readonly property int favColW: compactMode ? 0 : 22
+    readonly property int moreColW: compactMode ? 28 : 22
+    readonly property int actionsGap: compactMode ? 0 : 2
     readonly property int actionsGroupW: dlColW + favColW + moreColW + (2 * actionsGap)
 
-    readonly property bool showCollabCols: root.isPlaylist && root.isCollaborative
+    readonly property bool showCollabCols: root.isPlaylist && root.isCollaborative && !root.compactMode
     readonly property int addedByColW: showCollabCols ? (root.width < 880 ? 116 : 152) : 0
     readonly property int reactionsColW: showCollabCols ? 72 : 0
     readonly property int playlistFixedWidth: {
@@ -290,17 +291,29 @@ Rectangle {
 
             Rectangle {
                 anchors.centerIn: parent
-                visible: !root.showPointerDot && root.showNumber && !root.isPlaylist && !!root.trackData.is_popular
+                visible: !root.showPointerDot && !root.compactMode && root.showNumber && !root.isPlaylist && !!root.trackData.is_popular
                 width: 5
                 height: 5
                 radius: 2.5
                 color: root.fgSecondary
                 opacity: 0.7
             }
+
+            SvgIcon {
+                anchors.centerIn: parent
+                visible: !root.showPointerDot && root.compactMode && !!root.trackData.is_favorited
+                width: 10
+                height: 10
+                iconWidth: 10
+                iconHeight: 10
+                source: "qrc:/icons/actions/favorite-filled.svg"
+                iconColor: root.fgPrimary
+                opacity: 0.85
+            }
         }
 
         Item {
-            visible: root.showNumber
+            visible: root.showNumber && !root.compactMode
             Layout.preferredWidth: root.numColW
             Layout.minimumWidth: root.numColW
             Layout.maximumWidth: root.numColW
@@ -341,13 +354,13 @@ Rectangle {
             Layout.preferredWidth: root.artColW
             Layout.minimumWidth: root.artColW
             Layout.maximumWidth: root.artColW
-            Layout.preferredHeight: 40
+            Layout.preferredHeight: root.artColW
             Layout.alignment: Qt.AlignVCenter
             opacity: root.isUnavailable ? 0.42 : 1.0
 
             ArtworkImage {
                 anchors.fill: parent
-                cornerRadius: 4
+                cornerRadius: root.compactMode ? 6 : 4
                 lazyLoad: false
                 sourceUrl: root.trackData.artwork_url || ""
             }
@@ -377,10 +390,10 @@ Rectangle {
         }
 
         ColumnLayout {
-            Layout.fillWidth: !root.isPlaylist
-            Layout.preferredWidth: root.isPlaylist ? root.titleColW : 1
+            Layout.fillWidth: !root.isPlaylist || root.compactMode
+            Layout.preferredWidth: (root.isPlaylist && !root.compactMode) ? root.titleColW : 1
             Layout.minimumWidth: 0
-            Layout.maximumWidth: root.isPlaylist ? root.titleColW : 100000
+            Layout.maximumWidth: (root.isPlaylist && !root.compactMode) ? root.titleColW : 100000
             Layout.alignment: Qt.AlignVCenter
             spacing: 2
             opacity: root.isUnavailable ? 0.42 : 1.0
@@ -429,7 +442,7 @@ Rectangle {
             }
 
             Item {
-                visible: !root.isPlaylist && root.artistSegments.length > 0
+                visible: (!root.isPlaylist || root.compactMode) && root.artistSegments.length > 0
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredHeight: Math.max(16, subArtistRow.implicitHeight)
@@ -442,7 +455,7 @@ Rectangle {
                     spacing: 0
 
                     Repeater {
-                        model: !root.isPlaylist ? root.artistSegments : []
+                        model: (!root.isPlaylist || root.compactMode) ? root.artistSegments : []
                         delegate: Text {
                             required property var modelData
                             required property int index
@@ -495,7 +508,7 @@ Rectangle {
         }
 
         Item {
-            visible: root.isPlaylist
+            visible: root.isPlaylist && !root.compactMode
             Layout.fillWidth: false
             Layout.preferredWidth: root.artistColW
             Layout.minimumWidth: 0
@@ -512,7 +525,7 @@ Rectangle {
                 spacing: 0
 
                 Repeater {
-                    model: root.isPlaylist ? root.artistSegments : []
+                    model: (root.isPlaylist && !root.compactMode) ? root.artistSegments : []
                     delegate: Text {
                         required property var modelData
                         required property int index
@@ -539,7 +552,7 @@ Rectangle {
         }
 
         Item {
-            visible: root.isPlaylist
+            visible: root.isPlaylist && !root.compactMode
             Layout.fillWidth: false
             Layout.preferredWidth: root.albumColW
             Layout.minimumWidth: 0
@@ -725,6 +738,7 @@ Rectangle {
         }
 
         Text {
+            visible: !root.compactMode
             Layout.preferredWidth: root.timeColW
             Layout.minimumWidth: root.timeColW
             Layout.maximumWidth: root.timeColW
@@ -748,6 +762,7 @@ Rectangle {
 
             Item {
                 id: trackDlBadge
+                visible: !root.compactMode
                 Layout.preferredWidth: root.dlColW
                 Layout.minimumWidth: root.dlColW
                 Layout.maximumWidth: root.dlColW
@@ -769,6 +784,7 @@ Rectangle {
 
             Rectangle {
                 id: trackFavBtn
+                visible: !root.compactMode
                 Layout.preferredWidth: root.favColW
                 Layout.minimumWidth: root.favColW
                 Layout.maximumWidth: root.favColW
@@ -803,21 +819,21 @@ Rectangle {
                 Layout.preferredWidth: root.moreColW
                 Layout.minimumWidth: root.moreColW
                 Layout.maximumWidth: root.moreColW
-                Layout.preferredHeight: 22
+                Layout.preferredHeight: root.compactMode ? 28 : 22
                 Layout.alignment: Qt.AlignVCenter
-                radius: 11
+                radius: root.compactMode ? 14 : 11
                 color: trackMoreMouse.containsMouse ? Theme.systemQuaternary : "transparent"
-                opacity: root.rowHovered ? 1.0 : 0.0
+                opacity: (root.rowHovered || root.compactMode) ? 1.0 : 0.0
                 Behavior on opacity { NumberAnimation { duration: 100 } }
 
                 SvgIcon {
                     anchors.centerIn: parent
-                    width: 13
-                    height: 13
-                    iconWidth: 13
-                    iconHeight: 13
+                    width: root.compactMode ? 15 : 13
+                    height: root.compactMode ? 15 : 13
+                    iconWidth: root.compactMode ? 15 : 13
+                    iconHeight: root.compactMode ? 15 : 13
                     source: "qrc:/icons/actions/more.svg"
-                    iconColor: Theme.systemRed
+                    iconColor: root.compactMode ? root.fgSecondary : Theme.systemRed
                 }
 
                 MouseArea {

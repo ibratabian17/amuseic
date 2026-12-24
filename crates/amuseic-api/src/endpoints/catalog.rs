@@ -6,9 +6,10 @@ use super::library::{
 use super::mapping::{
     apply_playlist_collaboration_from_body, artist_hero_bg_color_and_dark, artwork_from_value,
     attr_str, audio_traits_from_album_or_tracks, bg_color_and_dark, detail_static_artwork,
-    editorial_video_from_value, extract_resource_artists, hydrate_artist_credits_names,
-    hydrate_catalog_detail_user_states, hydrate_tracks_artists, i18n_for_lang, lockup_from_value,
-    resolve_or_inline, track_with_catalog_fallback, view_lockups, view_title, view_values,
+    detail_tall_artwork, editorial_video_from_value, extract_resource_artists,
+    hydrate_artist_credits_names, hydrate_catalog_detail_user_states, hydrate_tracks_artists,
+    i18n_for_lang, lockup_from_value, resolve_or_inline, track_with_catalog_fallback, view_lockups,
+    view_title, view_values,
 };
 use crate::client::{AmpClient, ApiError};
 use crate::query::AmpQuery;
@@ -144,8 +145,7 @@ pub async fn fetch_album(
 
     let video_url = editorial_video_from_value(album, &["motionDetailSquare"]).unwrap_or_default();
     let video_url_mobile =
-        editorial_video_from_value(album, &["motionDetailTall", "motionDetailSquare"])
-            .unwrap_or_default();
+        editorial_video_from_value(album, &["motionDetailTall"]).unwrap_or_default();
 
     let mut page = PageData {
         title: attr_str(album, "name"),
@@ -153,6 +153,7 @@ pub async fn fetch_album(
         artist_id: album_artist_id,
         artists: album_artists,
         artwork_url: detail_static_artwork(album, 600),
+        hero_artwork_url: detail_tall_artwork(album, 600, 800),
         video_url,
         video_url_mobile,
         bg_color,
@@ -312,13 +313,13 @@ pub async fn fetch_playlist(
     let video_url =
         editorial_video_from_value(playlist, &["motionDetailSquare"]).unwrap_or_default();
     let video_url_mobile =
-        editorial_video_from_value(playlist, &["motionDetailTall", "motionDetailSquare"])
-            .unwrap_or_default();
+        editorial_video_from_value(playlist, &["motionDetailTall"]).unwrap_or_default();
 
     let mut page = PageData {
         title: attr_str(playlist, "name"),
         subtitle: attr_str(playlist, "curatorName"),
         artwork_url: detail_static_artwork(playlist, 600),
+        hero_artwork_url: detail_tall_artwork(playlist, 600, 800),
         video_url,
         video_url_mobile,
         bg_color,
@@ -1242,21 +1243,28 @@ pub async fn fetch_station_next_tracks(
     Ok(parse_station_tracks(&body))
 }
 
-pub async fn fetch_track_editorial_video(
+pub async fn fetch_track_editorial_media(
     client: &AmpClient,
     sf: &str,
     lang: &str,
     track_id: &str,
     album_id: &str,
     kind: &str,
-) -> String {
-    let keys = &[
+) -> (String, String, String) {
+    let sq_keys = &[
         "motionDetailSquare",
         "motionDetailTall",
         "motionSquareVideo1x1",
     ];
+    let tall_keys = &["motionDetailTall"];
+    let extract = |alb: &Value| -> (String, String, String) {
+        let sq = editorial_video_from_value(alb, sq_keys).unwrap_or_default();
+        let tall = editorial_video_from_value(alb, tall_keys).unwrap_or_default();
+        let art = detail_tall_artwork(alb, 600, 800);
+        (sq, tall, art)
+    };
     if !album_id.is_empty() && !album_id.starts_with("l.") {
-        let q = AmpQuery::new(lang).add_to_set("extend", &["editorialVideo"]);
+        let q = AmpQuery::new(lang).add_to_set("extend", &["editorialVideo", "editorialArtwork"]);
         if let Ok(body) = client
             .get_json(&format!("/v1/catalog/{sf}/albums/{album_id}"), &q)
             .await
@@ -1266,24 +1274,27 @@ pub async fn fetch_track_editorial_video(
                 .first()
                 .and_then(|d| mapper.resource(&d.id, &d.resource_type))
                 .or_else(|| body.pointer("/data/0"))
-                && let Some(v) = editorial_video_from_value(alb, keys)
             {
-                return v;
+                let media = extract(alb);
+                if !media.0.is_empty() || !media.1.is_empty() || !media.2.is_empty() {
+                    return media;
+                }
             }
         }
     }
     if album_id.starts_with("l.") {
         let q = AmpQuery::new(lang)
             .param("include", "catalog")
-            .add_to_set("extend[albums]", &["editorialVideo"]);
+            .add_to_set("extend[albums]", &["editorialVideo", "editorialArtwork"]);
         if let Ok(body) = client
             .get_json(&format!("/v1/me/library/albums/{album_id}"), &q)
             .await
         {
             let mapper = ResourceMapper::from_response(&body);
             for alb in mapper.resources_for_type("albums") {
-                if let Some(v) = editorial_video_from_value(alb, keys) {
-                    return v;
+                let media = extract(alb);
+                if !media.0.is_empty() || !media.1.is_empty() || !media.2.is_empty() {
+                    return media;
                 }
             }
         }
@@ -1295,26 +1306,40 @@ pub async fn fetch_track_editorial_video(
                 AmpQuery::new(lang)
                     .param("include", "catalog,albums")
                     .param("include[songs]", "albums")
-                    .add_to_set("extend[albums]", &["editorialVideo"]),
+                    .add_to_set("extend[albums]", &["editorialVideo", "editorialArtwork"]),
             )
         } else {
             (
                 format!("/v1/catalog/{sf}/songs/{track_id}"),
                 AmpQuery::new(lang)
                     .param("include", "albums")
-                    .add_to_set("extend[albums]", &["editorialVideo"]),
+                    .add_to_set("extend[albums]", &["editorialVideo", "editorialArtwork"]),
             )
         };
         if let Ok(body) = client.get_json(&path, &q).await {
             let mapper = ResourceMapper::from_response(&body);
             for alb in mapper.resources_for_type("albums") {
-                if let Some(v) = editorial_video_from_value(alb, keys) {
-                    return v;
+                let media = extract(alb);
+                if !media.0.is_empty() || !media.1.is_empty() || !media.2.is_empty() {
+                    return media;
                 }
             }
         }
     }
-    String::new()
+    (String::new(), String::new(), String::new())
+}
+
+pub async fn fetch_track_editorial_video(
+    client: &AmpClient,
+    sf: &str,
+    lang: &str,
+    track_id: &str,
+    album_id: &str,
+    kind: &str,
+) -> String {
+    fetch_track_editorial_media(client, sf, lang, track_id, album_id, kind)
+        .await
+        .0
 }
 
 fn parse_station_tracks(body: &Value) -> Vec<TrackItem> {

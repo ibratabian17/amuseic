@@ -6,8 +6,11 @@ import "../components"
 // @slot LibraryPage currentPath=root.currentPath shelves=root.shelves tracks=root.tracks
 ColumnLayout {
     id: root
+    property bool isPortrait: false
+    property var pinsList: []
     property bool isAuthenticated: false
     property string currentPath: ""
+    signal newPlaylistRequested()
     property string title: ""
     property string subtitle: ""
     property var shelves: []
@@ -40,7 +43,8 @@ ColumnLayout {
     property bool selectedArtistLoading: false
     property string selectedArtistId: ""
     property bool artistsSortAsc: true
-    readonly property bool isArtistsSplitView: currentPath === "/library/artist/all" || currentPath === "/library/artists" || currentPath === "/library/artists/"
+    readonly property bool isLibraryHub: currentPath === "/library" || currentPath === "/library/"
+    readonly property bool isArtistsSplitView: !root.isPortrait && (currentPath === "/library/artist/all" || currentPath === "/library/artists" || currentPath === "/library/artists/")
 
     readonly property var parsedSelectedArtist: {
         if (!selectedArtistJson || selectedArtistJson.length === 0) return null
@@ -60,7 +64,8 @@ ColumnLayout {
     readonly property bool isMusicVideosView: currentPath === "/library/music-videos" || currentPath === "/library/music-videos/"
     readonly property bool canShuffleLibrary: (isAlbumsView && rawPrimaryItems.length > 0) || (isSongsView && tracks.length > 0)
     readonly property string displayTitle: {
-        if (isArtistsSplitView) return Strings.t("ASE.Web.Music.SideBar.Artists")
+        if (isLibraryHub) return Strings.t("ASE.Web.Music.Your.Library")
+        if (isArtistsSplitView || currentPath === "/library/artist/all" || currentPath === "/library/artists" || currentPath === "/library/artists/") return Strings.t("ASE.Web.Music.SideBar.Artists")
         if (isRecentlyAddedView) return Strings.t("ASE.Web.Music.SideBar.RecentlyAdded")
         if (isAlbumsView) return Strings.t("ASE.Web.Music.SideBar.Album")
         if (isSongsView) return Strings.t("ASE.Web.Music.SideBar.Songs")
@@ -377,11 +382,11 @@ ColumnLayout {
 
     Item {
         id: libraryHeaderBar
-        visible: !root.isArtistsSplitView
+        visible: !root.isArtistsSplitView && !root.isLibraryHub
         Layout.fillWidth: true
         Layout.leftMargin: root.gutter
         Layout.rightMargin: root.gutter
-        Layout.topMargin: 14
+        Layout.topMargin: root.isPortrait ? (Theme.mobileHeaderHeight + 4) : 14
         Layout.preferredHeight: 42
 
         RowLayout {
@@ -391,7 +396,7 @@ ColumnLayout {
             // @style "LibraryPage > .title"
             Text {
                 Layout.fillWidth: true
-                Layout.rightMargin: root.hasFilterControls ? (Math.min(240, Math.max(150, root.width * 0.24)) + 54) : 0
+                Layout.rightMargin: root.isPortrait ? 0 : (root.hasFilterControls ? (Math.min(240, Math.max(150, root.width * 0.24)) + 54) : 0)
                 text: root.displayTitle
                 font.family: Typography.fontFamily
                 font.pixelSize: Typography.largeTitleSize
@@ -399,6 +404,192 @@ ColumnLayout {
                 color: Theme.systemPrimary
                 elide: Text.ElideRight
             }
+        }
+    }
+
+    ColumnLayout {
+        id: libraryHubSection
+        visible: root.isLibraryHub
+        Layout.fillWidth: true
+        Layout.leftMargin: root.gutter
+        Layout.rightMargin: root.gutter
+        Layout.topMargin: root.isPortrait ? (Theme.mobileHeaderHeight + 4) : 10
+        spacing: 18
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.rightMargin: 0
+            spacing: 10
+
+            Text {
+                Layout.fillWidth: true
+                text: Strings.t("ASE.Web.Music.Your.Library")
+                font.family: Typography.fontFamily
+                font.pixelSize: Typography.largeTitleSize
+                font.weight: Font.Bold
+                color: Theme.systemPrimary
+                elide: Text.ElideRight
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 38
+                Layout.preferredHeight: 38
+                radius: 19
+                color: newPlBtnM.pressed || newPlBtnM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary
+                border.width: 1
+                border.color: Theme.navigationBorderColor
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    width: 18
+                    height: 18
+                    iconWidth: 18
+                    iconHeight: 18
+                    source: "qrc:/icons/actions/new-playlist.svg"
+                    iconColor: Theme.systemPrimary
+                }
+
+                MouseArea {
+                    id: newPlBtnM
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.newPlaylistRequested()
+                }
+            }
+        }
+
+        GridLayout {
+            visible: root.pinsList && root.pinsList.length > 0
+            Layout.fillWidth: true
+            columns: 2
+            columnSpacing: 14
+            rowSpacing: 14
+
+            Repeater {
+                model: (root.pinsList || []).slice(0, 4)
+                delegate: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    spacing: 6
+
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: width
+
+                        ArtworkImage {
+                            anchors.fill: parent
+                            cornerRadius: 12
+                            sourceUrl: modelData.artwork_url || ""
+                            bgColor: modelData.bg_color || ""
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (modelData.route_path) root.itemActivated(modelData.route_path)
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: modelData.title || ""
+                        elide: Text.ElideRight
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.calloutSize
+                        font.weight: Font.Medium
+                        color: Theme.systemPrimary
+                    }
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+
+            Repeater {
+                model: [
+                    { path: "/library/all-playlists", icon: "qrc:/icons/library/playlists.svg", label: Strings.t("ASE.Web.Music.Library.Playlists") },
+                    { path: "/library/artist/all", icon: "qrc:/icons/library/artists.svg", label: Strings.t("ASE.Web.Music.SideBar.Artists") },
+                    { path: "/library/albums", icon: "qrc:/icons/library/albums.svg", label: Strings.t("ASE.Web.Music.SideBar.Album") },
+                    { path: "/library/songs", icon: "qrc:/icons/library/songs.svg", label: Strings.t("ASE.Web.Music.SideBar.Songs") },
+                    { path: "/library/made-for-you", icon: "qrc:/icons/library/made-for-you.svg", label: Strings.t("ASE.Web.Music.MadeForYou") },
+                    { path: "/library/downloaded", icon: "qrc:/icons/library/downloads.svg", label: Strings.t("Amuseic.Offline.Downloaded") },
+                    { path: "/library/music-videos", icon: "qrc:/icons/library/music-videos.svg", label: Strings.t("ASE.Web.Music.SideBar.MusicVideos") },
+                    { path: "/library/tv-and-movies", icon: "qrc:/icons/library/tv-movies.svg", label: Strings.t("Amuseic.Library.TvAndMovies") }
+                ]
+                delegate: Item {
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 50
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 10
+                        color: hubCatM.pressed ? Theme.systemQuaternary : (hubCatM.containsMouse ? Theme.systemQuinary : "transparent")
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 4
+                        anchors.rightMargin: 4
+                        spacing: 14
+
+                        SvgIcon {
+                            Layout.preferredWidth: 22
+                            Layout.preferredHeight: 22
+                            iconWidth: 22
+                            iconHeight: 22
+                            source: modelData.icon
+                            iconColor: Theme.systemPrimary
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.label
+                            elide: Text.ElideRight
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.title3Size
+                            font.weight: Font.Normal
+                            color: Theme.systemPrimary
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 40
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: Theme.navigationBorderColor
+                    }
+
+                    MouseArea {
+                        id: hubCatM
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.itemActivated(modelData.path)
+                    }
+                }
+            }
+        }
+
+        Text {
+            visible: root.primaryItems.length > 0
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            text: Strings.t("ASE.Web.Music.SideBar.RecentlyAdded")
+            font.family: Typography.fontFamily
+            font.pixelSize: Typography.title2Size
+            font.weight: Font.Bold
+            color: Theme.systemPrimary
         }
     }
 
@@ -1155,8 +1346,9 @@ ColumnLayout {
 
         sourceComponent: Item {
             id: libraryGridHost
-            readonly property int spacing: 20
+            readonly property int spacing: root.isPortrait ? 14 : 20
             readonly property int cols: {
+                if (root.isPortrait) return 2
                 const w = Math.max(300, width)
                 if (w >= 1100) return 6
                 if (w >= 860) return 5
@@ -1233,9 +1425,10 @@ ColumnLayout {
 
             Item {
                 id: libSongsHeader
+                visible: !root.isPortrait
                 Layout.fillWidth: true
-                Layout.preferredHeight: 24
-                Layout.bottomMargin: 4
+                Layout.preferredHeight: visible ? 24 : 0
+                Layout.bottomMargin: visible ? 4 : 0
 
                 readonly property real flexW: Math.max(120, width - (8 + 12 + 12 + 40 + 40 + 66 + 6 * 12))
                 readonly property real titleW: Math.floor(flexW * 0.44)

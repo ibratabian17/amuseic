@@ -1509,6 +1509,8 @@ QtObject {
     readonly property int chromePlayerHeight: playerBarHeight
     readonly property int chromePlayerMaxWidth: Math.max(520, Math.min(1600, Math.round(Number(_layoutVal("playerBarMaxWidth", _intToken("chromePlayerMaxWidth", 780))))))
     readonly property int mobileHeaderHeight: 56
+    readonly property int mobileTabBarHeight: 62
+    readonly property int mobileMiniPlayerHeight: 54
     readonly property int lcdHeight: 50
     readonly property int volumeWidth: 112
     readonly property int radiusSm: _intToken("radiusSm", 6)
@@ -1537,14 +1539,15 @@ QtObject {
     readonly property var bezierLegacy: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
 
     function isXSmall(w) { return w < 484 }
+    function isPortraitLayout(w, h) { return w < 540 || (h > w && w < 680) }
     function isSmall(w) { return w >= 1000 && w < 1260 }
     function isMedium(w) { return w >= 1260 && w < 1580 }
     function isLarge(w) { return w >= 1580 && w < 1940 }
     function isXLarge(w) { return w >= 1940 }
 
-    function sidebarWidthFor(w) {
+    function sidebarWidthFor(w, h) {
         if (layoutSidebarDock === "hidden") return 0
-        if (w < 484) return 0
+        if (w < 484 || (h !== undefined && isPortraitLayout(w, h))) return 0
         if (w < 767.32) return Math.max(180, Math.round(w * 0.33))
         return Math.max(180, Math.min(360, layoutSidebarWidth))
     }
@@ -1552,6 +1555,7 @@ QtObject {
     function bodyGutterFor(w) {
         const customPad = styleInt("Window", "padding", -1)
         if (customPad >= 8 && customPad <= 96) return customPad
+        if (w < 540) return 16
         return w >= 1000 ? 40 : 24
     }
 

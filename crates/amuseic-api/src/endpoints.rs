@@ -27,7 +27,7 @@ pub use catalog::{
     create_continuous_station, fetch_album, fetch_artist, fetch_artist_station_id,
     fetch_container_tracks, fetch_music_video, fetch_playlist, fetch_song_credits,
     fetch_song_songwriters, fetch_song_to_album_page, fetch_station_next_tracks,
-    fetch_track_editorial_video,
+    fetch_track_editorial_media, fetch_track_editorial_video,
 };
 pub use concerts::{fetch_artist_concerts_page, fetch_concert_detail_page, fetch_concerts_page};
 pub use library::{

@@ -8,7 +8,9 @@ import "../components"
 // @slot DetailPage routeKind=root.routeKind title=root.title tracks=root.tracks
 ColumnLayout {
     id: root
+    property bool isPortrait: false
     property string routeKind: "album"
+    readonly property bool hasTallEditorialArt: root.videoUrlMobile.length > 0 || root.heroArtworkUrl.length > 0
     property string title: ""
     property string subtitle: ""
     property string artistId: ""
@@ -590,6 +592,7 @@ ColumnLayout {
 
         Rectangle {
             id: artistTopMoreBtn
+            visible: !root.isPortrait
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.topMargin: 14
@@ -1330,8 +1333,403 @@ ColumnLayout {
         }
     }
 
+    ColumnLayout {
+        id: portraitDetailHeader
+        visible: root.isPortrait && !root.isArtist && !root.isConcert && !(root.isCurator && root.subtitle === "Genre")
+        Layout.fillWidth: true
+        spacing: 14
+
+        readonly property bool useTallHero: root.hasTallEditorialArt && (root.isPlaylist || root.isAlbum)
+
+        Item {
+            visible: portraitDetailHeader.useTallHero
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.round(Math.min(540, Math.max(360, root.width * 1.15)))
+            clip: true
+
+            ArtworkImage {
+                anchors.fill: parent
+                cornerRadius: 0
+                videoCover: true
+                verticalAlign: 0.0
+                bgColor: root.bgColor || ""
+                sourceUrl: root.heroArtworkUrl.length > 0 ? root.heroArtworkUrl : root.artworkUrl
+                videoUrl: root.videoUrlMobile.length > 0 ? root.videoUrlMobile : root.videoUrl
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#24000000" }
+                    GradientStop { position: 0.45; color: "transparent" }
+                    GradientStop { position: 0.78; color: Qt.rgba(root.adaptedBg.r, root.adaptedBg.g, root.adaptedBg.b, 0.72) }
+                    GradientStop { position: 1.0; color: Qt.rgba(root.adaptedBg.r, root.adaptedBg.g, root.adaptedBg.b, 1.0) }
+                }
+            }
+
+            Rectangle {
+                visible: root.isPlaylist && root.tracks.length > 0
+                anchors.top: parent.top
+                anchors.topMargin: Theme.mobileHeaderHeight + 6
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: root.gutter
+                anchors.rightMargin: root.gutter
+                height: 38
+                radius: 19
+                color: root.effectiveDark ? "#48000000" : "#33000000"
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 12
+                    spacing: 8
+
+                    SvgIcon {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        iconWidth: 14
+                        iconHeight: 14
+                        source: "qrc:/icons/nav/search.svg"
+                        iconColor: "#d9ffffff"
+                    }
+
+                    TextInput {
+                        id: tallPlaylistSearchInput
+                        Layout.fillWidth: true
+                        verticalAlignment: TextInput.AlignVCenter
+                        text: root.playlistSearchQuery
+                        onTextEdited: root.playlistSearchQuery = text
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.bodySize
+                        color: "#ffffff"
+                        clip: true
+                        selectByMouse: true
+
+                        Text {
+                            anchors.fill: parent
+                            verticalAlignment: Text.AlignVCenter
+                            visible: tallPlaylistSearchInput.text.length === 0
+                            text: Strings.t("ASE.Web.Music.Search.Pageheader")
+                            font: tallPlaylistSearchInput.font
+                            color: "#b3ffffff"
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+
+            ColumnLayout {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: root.gutter
+                anchors.rightMargin: root.gutter
+                anchors.bottomMargin: 8
+                spacing: 4
+
+                Text {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.title
+                    wrapMode: Text.Wrap
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 24
+                    font.weight: Font.Bold
+                    color: root.fgPrimary
+                }
+
+                Text {
+                    visible: root.subtitle.length > 0 && !(root.isPlaylist && root.subtitle.toLowerCase() === "playlist")
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.subtitle
+                    wrapMode: Text.Wrap
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 17
+                    font.weight: Font.Medium
+                    color: root.fgPrimary
+                    opacity: 0.85
+                }
+
+                Text {
+                    visible: root.releaseDate.length > 0
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.isPlaylist
+                        ? Strings.t("Amuseic.Detail.UpdatedDate", { date: root.releaseDate.slice(0, 10) })
+                        : [root.genre.toUpperCase(), root.releaseDate.slice(0, 4)].filter(s => s.length > 0).join(" · ")
+                    font.family: Typography.fontFamily
+                    font.pixelSize: Typography.caption1Size
+                    font.weight: Font.Medium
+                    color: root.fgSecondary
+                }
+            }
+        }
+
+        ColumnLayout {
+            visible: !portraitDetailHeader.useTallHero
+            Layout.fillWidth: true
+            Layout.leftMargin: root.gutter
+            Layout.rightMargin: root.gutter
+            Layout.topMargin: Theme.mobileHeaderHeight + 8
+            spacing: 14
+
+            Rectangle {
+                visible: root.isPlaylist && root.tracks.length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: 38
+                radius: 19
+                color: root.subtleBg
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 12
+                    spacing: 8
+
+                    SvgIcon {
+                        Layout.preferredWidth: 14
+                        Layout.preferredHeight: 14
+                        iconWidth: 14
+                        iconHeight: 14
+                        source: "qrc:/icons/nav/search.svg"
+                        iconColor: root.fgSecondary
+                    }
+
+                    TextInput {
+                        id: squarePlaylistSearchInput
+                        Layout.fillWidth: true
+                        verticalAlignment: TextInput.AlignVCenter
+                        text: root.playlistSearchQuery
+                        onTextEdited: root.playlistSearchQuery = text
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.bodySize
+                        color: root.fgPrimary
+                        clip: true
+                        selectByMouse: true
+
+                        Text {
+                            anchors.fill: parent
+                            verticalAlignment: Text.AlignVCenter
+                            visible: squarePlaylistSearchInput.text.length === 0
+                            text: Strings.t("ASE.Web.Music.Search.Pageheader")
+                            font: squarePlaylistSearchInput.font
+                            color: root.fgSecondary
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+
+            Item {
+                Layout.alignment: Qt.AlignHCenter
+                readonly property int sqSide: Math.min(256, Math.max(176, Math.round(root.width * 0.64)))
+                Layout.preferredWidth: root.isMusicVideo ? Math.min(320, root.width - root.gutter * 2) : sqSide
+                Layout.preferredHeight: root.isMusicVideo ? Math.round(Layout.preferredWidth * 9 / 16) : sqSide
+
+                RectShadow {
+                    radius: root.isProfile ? (parent.Layout.preferredWidth / 2) : 12
+                    offsetY: 12
+                    blur: 26
+                    color: root.effectiveDark ? "#66000000" : "#33000000"
+                }
+
+                ArtworkImage {
+                    anchors.fill: parent
+                    cornerRadius: root.isProfile ? (parent.Layout.preferredWidth / 2) : 12
+                    circular: root.isProfile
+                    bgColor: root.bgColor || ""
+                    sourceUrl: root.artworkUrl
+                    videoUrl: root.videoUrl
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                Text {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.title
+                    wrapMode: Text.Wrap
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 22
+                    font.weight: Font.Bold
+                    color: root.fgPrimary
+                }
+
+                Text {
+                    visible: root.subtitle.length > 0 && !(root.isPlaylist && root.subtitle.toLowerCase() === "playlist")
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.subtitle
+                    wrapMode: Text.Wrap
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 17
+                    font.weight: Font.Medium
+                    color: root.isAlbum ? Theme.systemRed : root.fgSecondary
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: root.isAlbum && root.artistId.length > 0
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: root.artistClicked(root.artistId, root.subtitle)
+                    }
+                }
+
+                Text {
+                    visible: root.releaseDate.length > 0
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.isPlaylist
+                        ? Strings.t("Amuseic.Detail.UpdatedDate", { date: root.releaseDate.slice(0, 10) })
+                        : [root.genre.toUpperCase(), root.releaseDate.slice(0, 4)].filter(s => s.length > 0).join(" · ")
+                    font.family: Typography.fontFamily
+                    font.pixelSize: Typography.caption1Size
+                    font.weight: Font.Medium
+                    color: root.fgSecondary
+                }
+            }
+        }
+
+        RowLayout {
+            visible: !root.isProfile && !root.isCurator && !root.isLyricsSnippet && !root.isConcert && !root.isArtistConcerts
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 14
+
+            Rectangle {
+                visible: !root.isMusicVideo && !root.isStation
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+                radius: 22
+                color: pShufM.containsMouse ? root.subtleHoverBg : root.subtleBg
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    width: 18
+                    height: 18
+                    iconWidth: 18
+                    iconHeight: 18
+                    source: "qrc:/icons/player/shuffle.svg"
+                    iconColor: root.fgPrimary
+                }
+
+                MouseArea {
+                    id: pShufM
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.playRequested(root.headerPayload(), true)
+                }
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 164
+                Layout.preferredHeight: 44
+                radius: 22
+                color: pPlayM.containsMouse
+                    ? (root.effectiveDark ? "#e6ffffff" : "#333333")
+                    : (root.effectiveDark ? "#ffffff" : "#1c1c1e")
+
+                RowLayout {
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    SvgIcon {
+                        width: 14
+                        height: 14
+                        iconWidth: 14
+                        iconHeight: 14
+                        source: "qrc:/icons/player/play.svg"
+                        iconColor: root.effectiveDark ? "#1c1c1e" : "#ffffff"
+                    }
+
+                    Text {
+                        text: Strings.t("ASE.Web.Music.Play")
+                        font.family: Typography.fontFamily
+                        font.pixelSize: 16
+                        font.weight: Font.DemiBold
+                        color: root.effectiveDark ? "#1c1c1e" : "#ffffff"
+                    }
+                }
+
+                MouseArea {
+                    id: pPlayM
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.playRequested(root.headerPayload(), false)
+                }
+            }
+
+            Rectangle {
+                visible: !root.isStation
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+                radius: 22
+                color: pActionM.containsMouse ? root.subtleHoverBg : root.subtleBg
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    width: 18
+                    height: 18
+                    iconWidth: 18
+                    iconHeight: 18
+                    source: root.inLibrary
+                        ? (root.allTracksDownloaded ? "qrc:/icons/status/downloaded.svg" : "qrc:/icons/actions/download.svg")
+                        : "qrc:/icons/actions/add.svg"
+                    iconColor: root.allTracksDownloaded ? Theme.systemRed : root.fgPrimary
+                }
+
+                MouseArea {
+                    id: pActionM
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (!root.inLibrary && !root.resourceKind.startsWith("library-")) {
+                            root.addToLibraryRequested(root.headerPayload())
+                        } else if (root.allTracksDownloaded) {
+                            const ids = []
+                            for (let i = 0; i < root.tracks.length; i++) {
+                                const t = root.tracks[i]
+                                const tid = t.catalog_id || t.id || ""
+                                if (tid) ids.push(tid)
+                            }
+                            root.removeTracksDownloadRequested(ids)
+                        } else if (root.tracks.length > 0) {
+                            root.downloadTracksRequested(root.tracks)
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {
+            visible: root.editorialNotes.length > 0 && !root.isCredits
+            Layout.fillWidth: true
+            Layout.leftMargin: root.gutter
+            Layout.rightMargin: root.gutter
+            text: root.editorialNotes
+            wrapMode: Text.WordWrap
+            maximumLineCount: pNotesExpanded ? 100 : 3
+            elide: Text.ElideRight
+            font.family: Typography.fontFamily
+            font.pixelSize: Typography.bodySize
+            color: root.fgSecondary
+            property bool pNotesExpanded: false
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: parent.pNotesExpanded = !parent.pNotesExpanded
+            }
+        }
+    }
+
     RowLayout {
-        visible: !root.isArtist && !root.isConcert && !(root.isCurator && root.subtitle === "Genre")
+        visible: !root.isPortrait && !root.isArtist && !root.isConcert && !(root.isCurator && root.subtitle === "Genre")
         Layout.fillWidth: true
         Layout.leftMargin: root.gutter
         Layout.rightMargin: root.gutter
@@ -2540,9 +2938,190 @@ ColumnLayout {
         }
     }
 
+    ColumnLayout {
+        id: portraitArtistFeatured
+        visible: root.isPortrait && root.isArtist && (root.latestReleaseShelf !== null || root.topSongsShelf !== null)
+        Layout.fillWidth: true
+        Layout.leftMargin: root.gutter
+        Layout.rightMargin: root.gutter
+        spacing: 20
+
+        readonly property var firstLatestItem: (root.latestReleaseShelf && root.latestReleaseShelf.items && root.latestReleaseShelf.items.length > 0)
+            ? root.latestReleaseShelf.items[0] : ({})
+
+        Rectangle {
+            visible: root.latestReleaseShelf !== null
+            Layout.fillWidth: true
+            Layout.preferredHeight: 112
+            radius: 18
+            color: root.subtleBg
+            border.width: 1
+            border.color: root.effectiveDark ? "#24ffffff" : "#14000000"
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 14
+
+                ArtworkImage {
+                    Layout.preferredWidth: 84
+                    Layout.preferredHeight: 84
+                    cornerRadius: 10
+                    sourceUrl: portraitArtistFeatured.firstLatestItem.artwork_url || ""
+                    bgColor: portraitArtistFeatured.firstLatestItem.bg_color || ""
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 3
+
+                    Text {
+                        visible: (portraitArtistFeatured.firstLatestItem.eyebrow || "").length > 0
+                        Layout.fillWidth: true
+                        text: portraitArtistFeatured.firstLatestItem.eyebrow || ""
+                        elide: Text.ElideRight
+                        font.family: Typography.fontFamily
+                        font.pixelSize: 12
+                        color: root.fgSecondary
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: portraitArtistFeatured.firstLatestItem.title || ""
+                        elide: Text.ElideRight
+                        font.family: Typography.fontFamily
+                        font.pixelSize: 15
+                        font.weight: Font.Bold
+                        color: root.fgPrimary
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: portraitArtistFeatured.firstLatestItem.description || portraitArtistFeatured.firstLatestItem.subtitle || ""
+                        elide: Text.ElideRight
+                        font.family: Typography.fontFamily
+                        font.pixelSize: 13
+                        color: root.fgSecondary
+                    }
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: 34
+                    Layout.preferredHeight: 34
+                    Layout.alignment: Qt.AlignVCenter
+                    radius: 17
+                    color: pLatestAddM.containsMouse ? root.subtleHoverBg : root.subtleBg
+
+                    SvgIcon {
+                        anchors.centerIn: parent
+                        width: 15
+                        height: 15
+                        iconWidth: 15
+                        iconHeight: 15
+                        source: portraitArtistFeatured.firstLatestItem.in_library ? "qrc:/icons/status/checkmark.svg" : "qrc:/icons/actions/add.svg"
+                        iconColor: portraitArtistFeatured.firstLatestItem.in_library ? Theme.systemRed : root.fgPrimary
+                    }
+
+                    MouseArea {
+                        id: pLatestAddM
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (portraitArtistFeatured.firstLatestItem.in_library) {
+                                root.removeFromLibraryRequested(portraitArtistFeatured.firstLatestItem)
+                            } else {
+                                root.addToLibraryRequested(portraitArtistFeatured.firstLatestItem)
+                            }
+                        }
+                    }
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                z: -1
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    const rp = portraitArtistFeatured.firstLatestItem.route_path || ""
+                    if (rp.length > 0) root.itemActivated(rp)
+                }
+            }
+        }
+
+        ColumnLayout {
+            visible: root.topSongsShelf !== null
+            Layout.fillWidth: true
+            spacing: 8
+
+            Item {
+                implicitWidth: pTopSongsHdr.implicitWidth
+                implicitHeight: pTopSongsHdr.implicitHeight
+
+                RowLayout {
+                    id: pTopSongsHdr
+                    spacing: 6
+
+                    Text {
+                        text: Strings.t("Amuseic.Detail.TopSongs")
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.title2Size
+                        font.weight: Font.Bold
+                        color: root.fgPrimary
+                    }
+
+                    SvgIcon {
+                        width: 10
+                        height: 10
+                        iconWidth: 12
+                        iconHeight: 7
+                        rotation: -90
+                        source: "qrc:/icons/ui/chevron-down.svg"
+                        iconColor: root.fgSecondary
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.seeAllRequested({
+                        title: Strings.t("Amuseic.Detail.TopSongs"),
+                        kind: "song_grid",
+                        items: [],
+                        tracks: root.topSongsShelf ? (root.topSongsShelf.tracks || []) : [],
+                        see_all_route: root.topSongsShelf ? (root.topSongsShelf.see_all_route || "") : ""
+                    })
+                }
+            }
+
+            Repeater {
+                model: root.topSongsShelf ? (root.topSongsShelf.tracks || []).slice(0, 5) : []
+                delegate: TrackRow {
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    trackData: modelData
+                    rowIndex: index
+                    showNumber: false
+                    showArtwork: true
+                    hasAmbientBg: root.hasAmbientBg
+                    isDarkAmbient: root.effectiveDark
+                    activeTrackId: root.activeTrackId
+                    isPlaying: root.isPlaying
+                    onPlayRequested: (td, idx) => root.playTrackListRequested(root.topSongsShelf ? (root.topSongsShelf.tracks || []).slice(0, 5) : [td], idx)
+                    onContextMenuRequested: (payload, gx, gy) => root.contextMenuRequested(payload, gx, gy)
+                    onToggleFavoriteRequested: (payload) => root.toggleFavoriteRequested(payload)
+                    onArtistClicked: (aid, aname) => root.artistClicked(aid, aname)
+                    onAlbumClicked: (albid, albname, tid, tkind) => root.albumClicked(albid, albname, tid, tkind)
+                }
+            }
+        }
+    }
+
     RowLayout {
         id: artistFeatured
-        visible: root.isArtist && (root.latestReleaseShelf !== null || root.topSongsShelf !== null)
+        visible: !root.isPortrait && root.isArtist && (root.latestReleaseShelf !== null || root.topSongsShelf !== null)
         Layout.fillWidth: true
         Layout.leftMargin: root.gutter
         Layout.rightMargin: root.gutter
@@ -2799,7 +3378,7 @@ ColumnLayout {
 
         Item {
             id: detailPlaylistHeader
-            visible: root.isPlaylist
+            visible: root.isPlaylist && !root.isPortrait
             Layout.fillWidth: true
             Layout.preferredHeight: 24
             Layout.bottomMargin: 4

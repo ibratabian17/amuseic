@@ -11,6 +11,7 @@ Item {
     property bool active: true
     property var offscreenFrameHost: null
     property real baseFontSize: fullscreenMode ? 38 : 28
+    property real scrollPaddingTopRatio: -1
     property color defaultLyricColor: "#ffffff"
     property bool blurInactiveEnabled: true
     property bool relaxScroll: false
@@ -25,6 +26,7 @@ Item {
     property string timingOffsetToastTemplate: "Lyrics offset: @@offset@@ ms"
 
     readonly property real userOffsetMs: rendererLoader.item ? rendererLoader.item.userOffsetMs : 0
+    readonly property bool isUserScrolling: rendererLoader.item ? !!rendererLoader.item.userScrolling : false
     property bool userScrolling: false
 
     signal seekRequested(real timeMs)
@@ -71,6 +73,7 @@ Item {
             active: root.active
             offscreenFrameHost: root.offscreenFrameHost
             baseFontSize: root.baseFontSize
+            scrollPaddingTopRatio: root.scrollPaddingTopRatio
             blurInactiveEnabled: root.blurInactiveEnabled
             relaxScroll: root.relaxScroll
             replaceWithRomanization: root.replaceWithRomanization

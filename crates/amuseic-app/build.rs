@@ -360,6 +360,8 @@ fn main() {
         "qml/overlays/NewFolderModal.qml",
         "qml/chrome/NavigationSidebar.qml",
         "qml/chrome/TopMobileHeader.qml",
+        "qml/chrome/MobileTabBar.qml",
+        "qml/chrome/MobileMiniPlayer.qml",
         "qml/chrome/LcdDisplay.qml",
         "qml/chrome/VolumeControl.qml",
         "qml/chrome/Footer.qml",

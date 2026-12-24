@@ -9,6 +9,7 @@ Item {
     property color defaultLyricColor
     property bool active
     property int baseFontSize
+    property real scrollPaddingTopRatio: -1
     property bool blurInactiveEnabled
     property bool relaxScroll
     property bool compactPronunciation
@@ -19,6 +20,9 @@ Item {
     property string lyricsNotAvailableLabel
     property string timingResetToastText
     property string timingOffsetToastTemplate
+    readonly property bool isUserScrolling: false
+    property bool userScrolling: false
 
     signal seekToMs(int ms)
+    function forceScrollToActive() {}
 }

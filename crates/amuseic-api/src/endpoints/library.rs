@@ -1,11 +1,11 @@
 use super::mapping::{
     artist_hero_bg_color_and_dark, artwork_colors_from_value, artwork_from_value, attr_str,
     audio_traits_from_album_or_tracks, bg_color_and_dark, detail_static_artwork,
-    editorial_artwork_from_value, editorial_video_from_value, extract_resource_artists,
-    fetch_library_user_states, format_bg_hex, hydrate_artist_credits_names,
-    hydrate_library_detail_user_states, hydrate_playlist_collaboration_metadata,
-    hydrate_tracks_artists, i18n_for_lang, lockup_from_value, resolve_or_inline,
-    track_with_catalog_fallback,
+    detail_tall_artwork, editorial_artwork_from_value, editorial_video_from_value,
+    extract_resource_artists, fetch_library_user_states, format_bg_hex,
+    hydrate_artist_credits_names, hydrate_library_detail_user_states,
+    hydrate_playlist_collaboration_metadata, hydrate_tracks_artists, i18n_for_lang,
+    lockup_from_value, resolve_or_inline, track_with_catalog_fallback,
 };
 use crate::client::{AmpClient, AmpHost, AmpResponse, ApiError};
 use crate::query::AmpQuery;
@@ -402,9 +402,13 @@ pub async fn fetch_library_album_detail_for_storefront(
         .or_else(|| editorial_video_from_value(album, &["motionDetailSquare"]))
         .unwrap_or_default();
     let video_url_mobile = cat_album
-        .and_then(|c| editorial_video_from_value(c, &["motionDetailTall", "motionDetailSquare"]))
-        .or_else(|| editorial_video_from_value(album, &["motionDetailTall", "motionDetailSquare"]))
+        .and_then(|c| editorial_video_from_value(c, &["motionDetailTall"]))
+        .or_else(|| editorial_video_from_value(album, &["motionDetailTall"]))
         .unwrap_or_default();
+    let hero_artwork_url = cat_album
+        .map(|c| detail_tall_artwork(c, 600, 800))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| detail_tall_artwork(album, 600, 800));
     let hi_art = cat_album
         .map(|c| detail_static_artwork(c, 600))
         .filter(|s| !s.is_empty())
@@ -419,6 +423,7 @@ pub async fn fetch_library_album_detail_for_storefront(
         artist_id: lib_artist_id,
         artists: album_artists,
         artwork_url: hi_art,
+        hero_artwork_url,
         video_url,
         video_url_mobile,
         bg_color,
@@ -744,11 +749,13 @@ pub async fn fetch_library_playlist_detail_for_storefront(
         .or_else(|| editorial_video_from_value(playlist, &["motionDetailSquare"]))
         .unwrap_or_default();
     let video_url_mobile = cat
-        .and_then(|c| editorial_video_from_value(c, &["motionDetailTall", "motionDetailSquare"]))
-        .or_else(|| {
-            editorial_video_from_value(playlist, &["motionDetailTall", "motionDetailSquare"])
-        })
+        .and_then(|c| editorial_video_from_value(c, &["motionDetailTall"]))
+        .or_else(|| editorial_video_from_value(playlist, &["motionDetailTall"]))
         .unwrap_or_default();
+    let hero_artwork_url = cat
+        .map(|c| detail_tall_artwork(c, 600, 800))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| detail_tall_artwork(playlist, 600, 800));
     let hi_art = cat
         .map(|c| detail_static_artwork(c, 600))
         .filter(|s| !s.is_empty())
@@ -766,6 +773,7 @@ pub async fn fetch_library_playlist_detail_for_storefront(
                 i18n_for_lang(lang).t("ASE.Web.Music.IXDisplayableKind.playlist.one", &[])
             }),
         artwork_url: hi_art,
+        hero_artwork_url,
         video_url,
         video_url_mobile,
         bg_color,

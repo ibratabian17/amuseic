@@ -7,6 +7,7 @@ import "../singletons"
 import "../components"
 import "../js/MediaFormat.js" as MediaFormat
 import com.amuseic.lyrics 1.0
+import com.amuseic.rhi 1.0
 
 // @slot FullscreenPlayer
 Item {
@@ -15,9 +16,17 @@ Item {
     z: Theme.zContextualMenus - 1
     opacity: isOpen ? 1.0 : 0.0
     property real slideOffsetY: isOpen ? 0 : 44
-    transform: Translate { y: root.slideOffsetY }
+    property real dragOffsetY: 0
+    property bool isDraggingDismiss: false
+    transform: Translate { y: root.slideOffsetY + root.dragOffsetY }
     visible: opacity > 0.001
     enabled: isOpen
+    onVisibleChanged: {
+        if (!visible) {
+            isDraggingDismiss = false
+            dragOffsetY = 0
+        }
+    }
 
     Behavior on opacity {
         NumberAnimation {
@@ -34,13 +43,54 @@ Item {
             easing.bezierCurve: Theme.bezierEmphasizedDecelerate
         }
     }
+    Behavior on dragOffsetY {
+        enabled: !Theme.reducedMotion && !root.isDraggingDismiss
+        NumberAnimation {
+            duration: 240
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+        }
+    }
 
     property bool isOpen: false
     property bool hasLeftTrafficLights: Qt.platform.os === "osx" && (!Window.window || Window.window.visibility !== Window.FullScreen)
     property bool backdropCaptureActive: false
-    layer.enabled: backdropCaptureActive && !Theme.increasedContrast && visible && width > 0 && height > 0
-    layer.smooth: false
+    readonly property real dragCornerRadius: (root.isPortrait && (root.dragOffsetY > 0.5 || root.slideOffsetY > 0.5))
+        ? Math.min(34, Math.max(root.dragOffsetY, root.slideOffsetY) * 0.35 + 12)
+        : 0
+    layer.enabled: ((backdropCaptureActive && !Theme.increasedContrast) || root.dragCornerRadius > 0.5) && visible && width > 0 && height > 0
+    layer.smooth: root.dragCornerRadius > 0.5
+    layer.effect: root.dragCornerRadius > 0.5 ? fsDragClipEffect : null
+
+    Rectangle {
+        id: fsDragClipMask
+        anchors.fill: parent
+        radius: root.dragCornerRadius
+        color: "#ffffff"
+        visible: root.dragCornerRadius > 0.5
+    }
+
+    ShaderEffectSource {
+        id: fsDragClipMaskSrc
+        anchors.fill: parent
+        visible: false
+        sourceItem: fsDragClipMask
+        hideSource: true
+        live: root.dragCornerRadius > 0.5 && root.visible
+        smooth: true
+    }
+
+    Component {
+        id: fsDragClipEffect
+        MultiEffect {
+            maskEnabled: true
+            maskSource: fsDragClipMaskSrc
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 0.05
+        }
+    }
     property string rightPaneMode: Theme.fullscreenRightPaneMode
+    readonly property Item activeQualityBadgeAnchor: root.isPortrait ? portraitControls.qualityBadgeAnchor : desktopControls.qualityBadgeAnchor
     property var playerBridge: null
     property var lyricsBridge: null
 
@@ -73,16 +123,25 @@ Item {
         }
         langMenuOpen = false
         showAudioPopover = false
+        isDraggingDismiss = false
+        dragOffsetY = 0
         isOpen = true
-        if (rightPaneMode === "lyrics" && fsYouLyView) {
-            fsYouLyView.userScrolling = false
-            Qt.callLater(() => { if (fsYouLyView) fsYouLyView.forceScrollToActive() })
+        if (rightPaneMode === "lyrics") {
+            if (fsYouLyView) {
+                fsYouLyView.userScrolling = false
+                Qt.callLater(() => { if (fsYouLyView) fsYouLyView.forceScrollToActive() })
+            }
+            if (portraitLyricsView) {
+                portraitLyricsView.userScrolling = false
+                Qt.callLater(() => { if (portraitLyricsView) portraitLyricsView.forceScrollToActive() })
+            }
         }
     }
 
     function close() {
         langMenuOpen = false
         showAudioPopover = false
+        isDraggingDismiss = false
         isOpen = false
     }
 
@@ -190,8 +249,12 @@ Item {
         return []
     }
     readonly property string trackAlbumId: playerBridge ? (playerBridge.track_album_id || "") : ""
+    readonly property bool isPortrait: Theme.isPortraitLayout(width, height)
     readonly property string artworkUrl: highResArt(playerBridge ? (playerBridge.track_artwork_url || "") : "")
     readonly property string artworkVideoUrl: playerBridge ? (playerBridge.track_artwork_video_url || "") : ""
+    readonly property string artworkVideoUrlMobile: playerBridge ? (playerBridge.track_artwork_video_url_mobile || "") : ""
+    readonly property string heroArtworkUrl: playerBridge ? (playerBridge.track_hero_artwork_url || "") : ""
+    readonly property bool hasPortraitFullBleed: isPortrait && rightPaneMode === "clean" && (artworkVideoUrlMobile.length > 0 || heroArtworkUrl.length > 0)
     readonly property int posMs: playerBridge ? playerBridge.position_ms : 0
     readonly property int durMs: playerBridge ? playerBridge.duration_ms : 0
     readonly property bool isLiveStream: playerBridge ? (playerBridge.track_kind === "stations" && durMs <= 0) : false
@@ -244,8 +307,9 @@ Item {
         enabled: root.isOpen
         onActivated: {
             root.rightPaneMode = (root.rightPaneMode === "lyrics") ? "clean" : "lyrics"
-            if (root.rightPaneMode === "lyrics" && fsYouLyView) {
-                Qt.callLater(() => fsYouLyView.forceScrollToActive())
+            if (root.rightPaneMode === "lyrics") {
+                if (fsYouLyView) Qt.callLater(() => fsYouLyView.forceScrollToActive())
+                if (portraitLyricsView) Qt.callLater(() => portraitLyricsView.forceScrollToActive())
             }
         }
     }
@@ -377,8 +441,8 @@ Item {
 
     Item {
         id: fsLyricsPane
-        readonly property bool shown: root.rightPaneMode === "lyrics"
-        visible: opacity > 0.01
+        readonly property bool shown: !root.isPortrait && root.rightPaneMode === "lyrics"
+        visible: !root.isPortrait && opacity > 0.01
         opacity: shown ? 1.0 : 0.0
         property real slideX: shown ? 0 : 42
         property real paneScale: shown ? 1.0 : 0.965
@@ -454,7 +518,801 @@ Item {
     }
 
     Item {
+        id: portraitPlayerArea
+        anchors.fill: parent
+        visible: root.isPortrait
+        z: 4
+
+        property bool lyricsControlsShown: true
+        readonly property bool controlsInteractionLock: root.isScrubbing || root.isVolDragging || pBottomHotzoneHover.hovered || pBottomControlsHover.hovered
+        readonly property bool bottomControlsVisible: root.rightPaneMode !== "lyrics" || lyricsControlsShown || controlsInteractionLock
+
+        function revealPortraitControls(restartTimer) {
+            lyricsControlsShown = true
+            if (restartTimer && root.isOpen && root.isPortrait && root.rightPaneMode === "lyrics" && !controlsInteractionLock && !portraitLyricsView.isUserScrolling) {
+                portraitControlsAutoHideTimer.restart()
+            } else if (root.rightPaneMode !== "lyrics" || controlsInteractionLock || portraitLyricsView.isUserScrolling) {
+                portraitControlsAutoHideTimer.stop()
+            }
+        }
+
+        Timer {
+            id: portraitControlsAutoHideTimer
+            interval: 3500
+            repeat: false
+            onTriggered: {
+                if (root.isOpen && root.isPortrait && root.rightPaneMode === "lyrics" && !portraitPlayerArea.controlsInteractionLock && !portraitLyricsView.isUserScrolling) {
+                    portraitPlayerArea.lyricsControlsShown = false
+                }
+            }
+        }
+
+        onControlsInteractionLockChanged: {
+            if (controlsInteractionLock) {
+                portraitControlsAutoHideTimer.stop()
+                if (root.rightPaneMode === "lyrics") lyricsControlsShown = true
+            } else if (root.isOpen && root.isPortrait && root.rightPaneMode === "lyrics" && !portraitLyricsView.isUserScrolling) {
+                portraitControlsAutoHideTimer.restart()
+            }
+        }
+
+        Connections {
+            target: root
+            function onRightPaneModeChanged() {
+                if (root.rightPaneMode === "lyrics" && root.isPortrait && root.isOpen) {
+                    portraitPlayerArea.revealPortraitControls(true)
+                } else {
+                    portraitPlayerArea.lyricsControlsShown = true
+                    portraitControlsAutoHideTimer.stop()
+                }
+            }
+            function onIsOpenChanged() {
+                if (root.isOpen && root.isPortrait && root.rightPaneMode === "lyrics") {
+                    portraitPlayerArea.revealPortraitControls(true)
+                } else if (!root.isOpen) {
+                    portraitControlsAutoHideTimer.stop()
+                    portraitPlayerArea.lyricsControlsShown = true
+                }
+            }
+            function onIsPortraitChanged() {
+                if (root.isPortrait && root.isOpen && root.rightPaneMode === "lyrics") {
+                    portraitPlayerArea.revealPortraitControls(true)
+                } else {
+                    portraitControlsAutoHideTimer.stop()
+                    portraitPlayerArea.lyricsControlsShown = true
+                }
+            }
+        }
+
+        Item {
+            id: portraitFullBleedLayer
+            readonly property bool shown: root.hasPortraitFullBleed
+            readonly property real heroH: Math.max(200, Math.round(height * 0.68))
+            readonly property real reflectH: Math.max(1, height - heroH)
+            readonly property bool effectLive: root.visible && visible && width > 0 && height > 0
+            opacity: shown ? 1.0 : 0.0
+            scale: shown ? 1.0 : 1.04
+            visible: opacity > 0.01
+            anchors.fill: parent
+            z: 0
+            // Pre-composite during opacity fades so the unblurred reflection strip never bleeds through.
+            layer.enabled: opacity > 0.01 && opacity < 0.99 && width > 0 && height > 0
+            layer.smooth: true
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.reducedMotion ? 0 : 320
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierStandardDecelerate
+                }
+            }
+            Behavior on scale {
+                enabled: !Theme.reducedMotion
+                NumberAnimation {
+                    duration: 360
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+
+            Item {
+                id: pFullBleedComposite
+                anchors.fill: parent
+                z: 0
+
+                ArtworkImage {
+                    id: pFullBleedArt
+                    x: 0
+                    y: 0
+                    width: parent.width
+                    height: portraitFullBleedLayer.heroH
+                    cornerRadius: 0
+                    videoCover: false
+                    verticalAlign: 0.5
+                    sourceUrl: root.heroArtworkUrl.length > 0 ? root.heroArtworkUrl : root.artworkUrl
+                    videoUrl: root.artworkVideoUrlMobile
+                    pauseForFullScreenModal: false
+                    forceAnimation: root.visible && !root.castStaticBg && !Theme.effectiveReducePlayerMotion
+                    paused: !root.visible || root.castStaticBg || Theme.effectiveReducePlayerMotion
+                    layer.enabled: portraitFullBleedLayer.effectLive
+                    layer.smooth: true
+                }
+
+                Item {
+                    id: pFullBleedReflectStrip
+                    x: 0
+                    y: portraitFullBleedLayer.heroH
+                    width: parent.width
+                    height: portraitFullBleedLayer.reflectH
+                    clip: true
+                    // Stretch the bottom 62% of the hero into the flipped reflection.
+                    readonly property real sampleH: Math.max(1, Math.min(portraitFullBleedLayer.heroH, Math.round(portraitFullBleedLayer.reflectH * 0.62)))
+
+                    ShaderEffectSource {
+                        anchors.fill: parent
+                        sourceItem: pFullBleedArt
+                        hideSource: false
+                        smooth: true
+                        live: portraitFullBleedLayer.effectLive && pFullBleedArt.width > 0 && pFullBleedArt.height > 0
+                        sourceRect: Qt.rect(
+                            0,
+                            Math.max(0, portraitFullBleedLayer.heroH - pFullBleedReflectStrip.sampleH),
+                            Math.max(1, pFullBleedArt.width),
+                            pFullBleedReflectStrip.sampleH
+                        )
+                        transform: Scale {
+                            origin.y: portraitFullBleedLayer.reflectH * 0.5
+                            yScale: -1
+                        }
+                    }
+                }
+            }
+
+            // 0.65x capture keeps 5-pass Dual-Kawase smooth without blocky downsampling.
+            ShaderEffectSource {
+                id: pFullBleedCompositeSrc
+                anchors.fill: parent
+                visible: portraitFullBleedLayer.visible
+                opacity: 0.001
+                hideSource: false
+                smooth: true
+                sourceItem: pFullBleedComposite
+                textureSize: Qt.size(Math.max(1, Math.round(width * 0.65)), Math.max(1, Math.round(height * 0.65)))
+                live: portraitFullBleedLayer.effectLive
+            }
+
+            // Must stay visible so ShaderEffectSource(hideSource: true) renders the mask.
+            Rectangle {
+                id: pFullBleedBlurMaskRect
+                width: 4
+                height: Math.max(16, portraitFullBleedLayer.height)
+                gradient: Gradient {
+                    GradientStop { position: 0.00; color: "#00ffffff" }
+                    GradientStop { position: 0.48; color: "#00ffffff" }
+                    GradientStop { position: 0.58; color: "#58ffffff" }
+                    GradientStop { position: 0.66; color: "#d8ffffff" }
+                    GradientStop { position: 0.72; color: "#ffffffff" }
+                    GradientStop { position: 1.00; color: "#ffffffff" }
+                }
+            }
+
+            ShaderEffectSource {
+                id: pFullBleedBlurMaskSrc
+                anchors.fill: pFullBleedBlurMaskRect
+                visible: false
+                sourceItem: pFullBleedBlurMaskRect
+                hideSource: true
+                live: portraitFullBleedLayer.effectLive
+                smooth: true
+                textureSize: Qt.size(4, Math.max(16, Math.round(pFullBleedBlurMaskRect.height)))
+            }
+
+            DualKawaseRhiBackdrop {
+                id: pFullBleedDualKawase
+                anchors.fill: parent
+                textureSource: pFullBleedCompositeSrc
+                blurStrength: 1.0
+                saturation: 1.18
+                iterations: 5
+                cornerRadius: 0.0
+            }
+
+            ShaderEffectSource {
+                id: pFullBleedBlurredSrc
+                anchors.fill: parent
+                visible: false
+                sourceItem: pFullBleedDualKawase
+                hideSource: true
+                smooth: true
+                live: portraitFullBleedLayer.effectLive
+                textureSize: Qt.size(Math.max(1, Math.round(width * 0.65)), Math.max(1, Math.round(height * 0.65)))
+            }
+
+            MultiEffect {
+                id: pFullBleedBlurOverlay
+                anchors.fill: parent
+                z: 2
+                source: pFullBleedBlurredSrc
+                visible: portraitFullBleedLayer.effectLive
+                smooth: true
+                autoPaddingEnabled: false
+                blurEnabled: true
+                blur: 0.72
+                blurMax: 64
+                maskEnabled: true
+                maskSource: pFullBleedBlurMaskSrc
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                z: 3
+                gradient: Gradient {
+                    GradientStop { position: 0.00; color: "#2e000000" }
+                    GradientStop { position: 0.14; color: "transparent" }
+                    GradientStop { position: 0.62; color: "transparent" }
+                    GradientStop { position: 0.76; color: "#34000000" }
+                    GradientStop { position: 0.88; color: "#66000000" }
+                    GradientStop { position: 1.00; color: "#8a000000" }
+                }
+            }
+        }
+
+        Item {
+            id: pTopBar
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: root.hasLeftTrafficLights ? 36 : 16
+            anchors.leftMargin: 24
+            anchors.rightMargin: 24
+            height: 32
+            z: 10
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: pDragBarM.pressed ? 44 : 38
+                height: 5
+                radius: 2.5
+                color: pDragBarM.pressed ? "#99ffffff" : "#58ffffff"
+                Behavior on width { NumberAnimation { duration: Theme.reducedMotion ? 0 : 120; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: 120 } }
+            }
+
+            MouseArea {
+                id: pDragBarM
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                property real startGlobalY: 0
+                property bool didDrag: false
+                onPressed: (mouse) => {
+                    startGlobalY = pDragBarM.mapToGlobal(mouse.x, mouse.y).y
+                    didDrag = false
+                    root.isDraggingDismiss = true
+                }
+                onPositionChanged: (mouse) => {
+                    if (!pressed) return
+                    const curGlobalY = pDragBarM.mapToGlobal(mouse.x, mouse.y).y
+                    const dy = Math.max(0, curGlobalY - startGlobalY)
+                    if (dy > 4) didDrag = true
+                    root.dragOffsetY = dy
+                }
+                onReleased: {
+                    root.isDraggingDismiss = false
+                    const threshold = Math.min(140, root.height * 0.22)
+                    if (!didDrag || root.dragOffsetY > threshold) {
+                        root.close()
+                    } else {
+                        root.dragOffsetY = 0
+                    }
+                }
+                onCanceled: {
+                    root.isDraggingDismiss = false
+                    root.dragOffsetY = 0
+                }
+            }
+        }
+
+        RowLayout {
+            id: pTopHeader
+            readonly property bool shown: root.rightPaneMode !== "clean"
+            readonly property real pHeaderDpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+            anchors.top: pTopBar.bottom
+            anchors.topMargin: 10
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 24
+            anchors.rightMargin: 24
+            spacing: 12
+            z: 8
+            opacity: shown ? 1.0 : 0.0
+            visible: opacity > 0.01
+            enabled: shown
+            property real slideY: shown ? 0 : -14
+            transform: Translate { y: pTopHeader.slideY }
+            layer.enabled: visible && root.isOpen && width > 0 && height > 0
+            layer.smooth: true
+            layer.textureSize: Qt.size(Math.max(1, Math.round(width * pHeaderDpr)), Math.max(1, Math.round(height * pHeaderDpr)))
+            layer.effect: ShaderEffect {
+                property variant bgSource: fsBgSource
+                property real uEdgeFade: 0.0
+                property vector4d uRect: Qt.vector4d(
+                    pTopHeader.x / Math.max(1, root.width),
+                    pTopHeader.y / Math.max(1, root.height),
+                    pTopHeader.width / Math.max(1, root.width),
+                    pTopHeader.height / Math.max(1, root.height)
+                )
+                fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
+            }
+
+            Behavior on opacity {
+                NumberAnimation { duration: Theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
+            }
+            Behavior on slideY {
+                enabled: !Theme.reducedMotion
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+
+            // Placeholder slot where portraitMorphArtwork lands in lyrics/queue modes
+            Item {
+                id: pTopArtSlot
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 2
+
+                Text {
+                    Layout.fillWidth: true
+                    text: root.trackTitle
+                    elide: Text.ElideRight
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                    color: "#f2ffffff"
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: root.trackArtist
+                    elide: Text.ElideRight
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 14
+                    color: "#a8ffffff"
+                }
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                radius: 14
+                color: root.isFavorited
+                    ? "transparent"
+                    : (pTopFavM.pressed ? "#44ffffff" : (pTopFavM.containsMouse ? "#38ffffff" : "#24ffffff"))
+                Behavior on color { ColorAnimation { duration: 110 } }
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    width: root.isFavorited ? 30 : 14
+                    height: root.isFavorited ? 30 : 14
+                    iconWidth: root.isFavorited ? 30 : 14
+                    iconHeight: root.isFavorited ? 30 : 14
+                    source: root.isFavorited ? "qrc:/icons/player/favorite-on.svg" : "qrc:/icons/actions/favorite.svg"
+                    iconColor: root.isFavorited
+                        ? (pTopFavM.pressed ? "#ffffff" : (pTopFavM.containsMouse ? "#f5ffffff" : "#e6ffffff"))
+                        : "#e6ffffff"
+                }
+
+                MouseArea {
+                    id: pTopFavM
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.favoriteRequested()
+                }
+            }
+
+            Rectangle {
+                id: pTopMoreBtn
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                radius: 14
+                color: pTopMoreM.pressed ? "#44ffffff" : (pTopMoreM.containsMouse ? "#38ffffff" : "#24ffffff")
+                Behavior on color { ColorAnimation { duration: 110 } }
+
+                SvgIcon {
+                    anchors.centerIn: parent
+                    width: 14
+                    height: 14
+                    iconWidth: 14
+                    iconHeight: 14
+                    source: "qrc:/icons/actions/more.svg"
+                    iconColor: "#e6ffffff"
+                }
+
+                MouseArea {
+                    id: pTopMoreM
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (!root.playerBridge || !root.playerBridge.has_track) return
+                        const pt = pTopMoreBtn.mapToGlobal(pTopMoreBtn.width / 2, pTopMoreBtn.height)
+                        root.contextMenuRequested({
+                            id: root.playerBridge.track_id,
+                            kind: root.playerBridge.track_kind || "songs",
+                            title: root.playerBridge.track_title,
+                            artist_name: root.playerBridge.track_artist,
+                            album_name: root.playerBridge.track_album,
+                            artwork_url: root.playerBridge.track_artwork_url,
+                            artist_id: root.playerBridge.track_artist_id,
+                            album_id: root.playerBridge.track_album_id
+                        }, pt.x, pt.y)
+                    }
+                }
+            }
+        }
+
+        // Morphs between center-stage square (clean) and the 48x48 pTopHeader slot (lyrics/queue).
+        Item {
+            id: portraitMorphArtwork
+            readonly property bool compactMode: root.rightPaneMode !== "clean"
+            readonly property real stageTop: pTopBar.y + pTopBar.height + 12
+            readonly property real stageBottom: portraitBottomControls.y - 12
+            readonly property real stageW: Math.max(160, portraitPlayerArea.width - 48)
+            readonly property real stageH: Math.max(160, stageBottom - stageTop)
+            readonly property real cleanSide: Math.max(160, Math.min(stageW, stageH, 360))
+            property real artRadius: compactMode ? 8 : 14
+
+            x: compactMode ? 24 : Math.round((portraitPlayerArea.width - cleanSide) * 0.5)
+            y: compactMode ? (pTopBar.y + pTopBar.height + 10) : Math.round(stageTop + (stageH - cleanSide) * 0.5)
+            width: compactMode ? 48 : cleanSide
+            height: compactMode ? 48 : cleanSide
+            z: 9
+            opacity: root.hasPortraitFullBleed ? 0.0 : 1.0
+            visible: opacity > 0.01
+            scale: compactMode ? 1.0 : ((root.playerBridge && root.playerBridge.is_playing) ? 1.0 : 0.93)
+
+            Behavior on x {
+                enabled: !Theme.reducedMotion && root.isOpen
+                NumberAnimation {
+                    duration: 280
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+            Behavior on y {
+                enabled: !Theme.reducedMotion && root.isOpen
+                NumberAnimation {
+                    duration: 280
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+            Behavior on width {
+                enabled: !Theme.reducedMotion && root.isOpen
+                NumberAnimation {
+                    duration: 280
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+            Behavior on height {
+                enabled: !Theme.reducedMotion && root.isOpen
+                NumberAnimation {
+                    duration: 280
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+            Behavior on artRadius {
+                enabled: !Theme.reducedMotion && root.isOpen
+                NumberAnimation {
+                    duration: 280
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation { duration: Theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
+            }
+            Behavior on scale {
+                enabled: !Theme.reducedMotion
+                NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+            }
+
+            RectShadow {
+                radius: Math.round(portraitMorphArtwork.artRadius)
+                offsetY: portraitMorphArtwork.compactMode ? 4 : 16
+                blur: portraitMorphArtwork.compactMode ? 10 : 32
+                spread: portraitMorphArtwork.compactMode ? -2 : -6
+                color: "#78000000"
+                opacity: portraitMorphArtwork.compactMode ? 0.35 : 1.0
+                Behavior on opacity { NumberAnimation { duration: Theme.reducedMotion ? 0 : 220 } }
+            }
+
+            ArtworkImage {
+                anchors.fill: parent
+                cornerRadius: Math.round(portraitMorphArtwork.artRadius)
+                sourceUrl: root.artworkUrl
+                videoUrl: portraitMorphArtwork.compactMode ? "" : root.artworkVideoUrl
+                pauseForFullScreenModal: false
+                forceAnimation: root.isOpen && !root.castStaticBg && !Theme.effectiveReducePlayerMotion
+                paused: !root.isOpen || root.castStaticBg || Theme.effectiveReducePlayerMotion
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                enabled: portraitMorphArtwork.compactMode
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: root.rightPaneMode = "clean"
+            }
+        }
+
+        Item {
+            id: portraitLyricsPane
+            readonly property bool shown: root.rightPaneMode === "lyrics"
+            readonly property real pDpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+            property real bottomMaskClearPx: portraitPlayerArea.bottomControlsVisible ? (portraitBottomControls.height + 28) : 0
+            Behavior on bottomMaskClearPx {
+                enabled: !Theme.reducedMotion
+                NumberAnimation {
+                    duration: 320
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+            readonly property real hSafe: Math.max(1, height)
+            readonly property real topFadeFrac: Math.min(0.18, 52 / hSafe)
+            readonly property real bottomFadeBandFrac: Math.min(0.24, 92 / hSafe)
+            readonly property real bottomCutFrac: Math.max(topFadeFrac + 0.05, Math.min(1.0, 1.0 - (bottomMaskClearPx / hSafe)))
+            readonly property real bottomFadeStartFrac: Math.max(topFadeFrac + 0.02, bottomCutFrac - bottomFadeBandFrac)
+
+            anchors.top: pTopHeader.bottom
+            anchors.topMargin: -4
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 24
+            anchors.rightMargin: 24
+            z: 4
+            opacity: shown ? 1.0 : 0.0
+            visible: opacity > 0.01
+            enabled: shown
+            property real slideY: shown ? 0 : 24
+            property real paneScale: shown ? 1.0 : 0.97
+            transform: [
+                Translate { y: portraitLyricsPane.slideY },
+                Scale {
+                    xScale: portraitLyricsPane.paneScale
+                    yScale: portraitLyricsPane.paneScale
+                    origin.x: portraitLyricsPane.width * 0.5
+                    origin.y: portraitLyricsPane.height * 0.5
+                }
+            ]
+
+            Behavior on opacity {
+                NumberAnimation { duration: Theme.reducedMotion ? 0 : 240; easing.type: Easing.OutCubic }
+            }
+            Behavior on slideY {
+                enabled: !Theme.reducedMotion
+                NumberAnimation {
+                    duration: 260
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+            Behavior on paneScale {
+                enabled: !Theme.reducedMotion
+                NumberAnimation {
+                    duration: 260
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+
+            layer.enabled: visible && root.visible && width > 0 && height > 0 && Theme.lyricsRenderer !== "yourLyrics"
+            layer.smooth: true
+            layer.textureSize: Qt.size(Math.max(1, Math.round(width * pDpr)), Math.max(1, Math.round(height * pDpr)))
+            layer.effect: ShaderEffect {
+                property variant bgSource: fsBgSource
+                property real uEdgeFade: 1.0
+                property vector4d uRect: Qt.vector4d(
+                    portraitLyricsPane.x / Math.max(1, root.width),
+                    portraitLyricsPane.y / Math.max(1, root.height),
+                    portraitLyricsPane.width / Math.max(1, root.width),
+                    portraitLyricsPane.height / Math.max(1, root.height)
+                )
+                property vector4d uFadeStops: Qt.vector4d(
+                    portraitLyricsPane.topFadeFrac,
+                    portraitLyricsPane.bottomFadeStartFrac,
+                    portraitLyricsPane.bottomCutFrac,
+                    1.0
+                )
+                fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
+            }
+
+            TapHandler {
+                enabled: portraitLyricsPane.shown
+                onTapped: portraitPlayerArea.revealPortraitControls(true)
+            }
+
+            LyricsView {
+                id: portraitLyricsView
+                anchors.fill: parent
+                rendererId: Theme.lyricsRenderer
+                playerBridge: root.playerBridge
+                lyricsBridge: root.lyricsBridge
+                fullscreenMode: true
+                active: root.visible && root.isPortrait && root.rightPaneMode === "lyrics"
+                scrollPaddingTopRatio: 0.19
+                baseFontSize: Math.max(22, Math.min(34, Math.round(Theme.fullscreenLyricsFontSize * Math.max(0.68, Math.min(0.84, root.width / 480.0)))))
+                blurInactiveEnabled: Theme.lyricsBlurInactive
+                relaxScroll: Theme.lyricsRelaxScroll
+                compactPronunciation: Theme.lyricsCompactPronunciation
+                pronounceLatinWords: Theme.lyricsPronounceLatinWords
+                replaceWithRomanization: Theme.lyricsLargerTextMode === "romanization"
+                writtenByLabel: Strings.t("Amuseic.Lyrics.WrittenBy")
+                providedByLabel: Strings.t("Amuseic.Lyrics.ProvidedBy")
+                syncedByLabel: Strings.t("Amuseic.Lyrics.SyncedBy")
+                lyricsNotAvailableLabel: Strings.t("Amuseic.Lyrics.NotAvailable")
+                timingResetToastText: Strings.t("Amuseic.Lyrics.TimingReset")
+                timingOffsetToastTemplate: Strings.t("Amuseic.Lyrics.TimingOffset")
+                onIsUserScrollingChanged: {
+                    if (isUserScrolling) {
+                        portraitPlayerArea.revealPortraitControls(false)
+                    } else if (root.isOpen && root.isPortrait && root.rightPaneMode === "lyrics" && !portraitPlayerArea.controlsInteractionLock) {
+                        portraitControlsAutoHideTimer.restart()
+                    }
+                }
+                onSeekToMs: (ms) => {
+                    if (root.playerBridge) root.playerBridge.seek_ms(ms)
+                    portraitPlayerArea.revealPortraitControls(true)
+                }
+            }
+        }
+
+        Item {
+            id: portraitQueuePane
+            readonly property bool shown: root.rightPaneMode === "queue"
+            anchors.top: pTopHeader.bottom
+            anchors.topMargin: 12
+            anchors.bottom: portraitBottomControls.top
+            anchors.bottomMargin: 12
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 24
+            anchors.rightMargin: 24
+            z: 4
+            opacity: shown ? 1.0 : 0.0
+            visible: opacity > 0.01
+            enabled: shown
+            property real slideY: shown ? 0 : 24
+            property real paneScale: shown ? 1.0 : 0.97
+            transform: [
+                Translate { y: portraitQueuePane.slideY },
+                Scale {
+                    xScale: portraitQueuePane.paneScale
+                    yScale: portraitQueuePane.paneScale
+                    origin.x: portraitQueuePane.width * 0.5
+                    origin.y: portraitQueuePane.height * 0.5
+                }
+            ]
+
+            Behavior on opacity {
+                NumberAnimation { duration: Theme.reducedMotion ? 0 : 220; easing.type: Easing.OutCubic }
+            }
+            Behavior on slideY {
+                enabled: !Theme.reducedMotion
+                NumberAnimation {
+                    duration: 260
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+            Behavior on paneScale {
+                enabled: !Theme.reducedMotion
+                NumberAnimation {
+                    duration: 260
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+
+            AppleQueueView {
+                anchors.fill: parent
+                playerBridge: root.playerBridge
+                compact: true
+                panelOpen: root.visible && root.isPortrait && root.rightPaneMode === "queue"
+                fgPrimary: "#ffffff"
+                fgSecondary: "#99ffffff"
+                subtleBg: "#1affffff"
+                hoverBg: "#1affffff"
+                dividerColor: "#18ffffff"
+                activePillBg: "#e6ffffff"
+                activePillFg: "#1c1c1e"
+                clearColor: Theme.destructiveColor
+                dragGhostBg: "#48222228"
+                dragGhostBorder: "#55ffffff"
+                selectedBg: "#30ffffff"
+                onContextMenuRequested: (payload, gx, gy) => root.contextMenuRequested(payload, gx, gy)
+            }
+        }
+
+        Item {
+            id: portraitBottomHotzone
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 72
+            z: 5
+            visible: root.rightPaneMode === "lyrics"
+
+            HoverHandler {
+                id: pBottomHotzoneHover
+                onHoveredChanged: {
+                    if (hovered) portraitPlayerArea.revealPortraitControls(false)
+                }
+            }
+        }
+
+        Item {
+            id: portraitBottomControls
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 24
+            anchors.rightMargin: 24
+            anchors.bottomMargin: 24
+            height: portraitControls.implicitHeight
+            z: 6
+            opacity: portraitPlayerArea.bottomControlsVisible ? 1.0 : 0.0
+            enabled: portraitPlayerArea.bottomControlsVisible
+            property real hideOffsetY: portraitPlayerArea.bottomControlsVisible ? 0 : (height + 32)
+            transform: Translate { y: portraitBottomControls.hideOffsetY }
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.reducedMotion ? 0 : 260
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on hideOffsetY {
+                enabled: !Theme.reducedMotion
+                NumberAnimation {
+                    duration: 320
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+
+            HoverHandler {
+                id: pBottomControlsHover
+            }
+
+            FsPlayerControls {
+                id: portraitControls
+                anchors.left: parent.left
+                anchors.right: parent.right
+                showMeta: root.rightPaneMode === "clean"
+                animateMetaCollapse: true
+                usePlusLighter: !root.hasPortraitFullBleed
+            }
+        }
+    }
+
+    Item {
         id: mainArea
+        visible: !root.isPortrait
         anchors.fill: parent
         z: 3
         anchors.topMargin: topBar.height
@@ -516,878 +1374,12 @@ Item {
                     }
                 }
 
-                RowLayout {
-                    id: fsMetaRow
+                FsPlayerControls {
+                    id: desktopControls
                     Layout.fillWidth: true
-                    Layout.topMargin: 6
-                    spacing: 8
-                    readonly property real fsDpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
-                    layer.enabled: root.isOpen
-                    layer.smooth: true
-                    layer.textureSize: Qt.size(Math.max(1, Math.round(width * fsDpr)), Math.max(1, Math.round(height * fsDpr)))
-                    layer.effect: ShaderEffect {
-                        property variant bgSource: fsBgSource
-                        property real uEdgeFade: 0.0
-                        property vector4d uRect: Qt.vector4d(
-                            (mainArea.x + leftPlayerCol.x + fsMetaRow.x) / Math.max(1, root.width),
-                            (mainArea.y + leftPlayerCol.y + fsMetaRow.y) / Math.max(1, root.height),
-                            fsMetaRow.width / Math.max(1, root.width),
-                            fsMetaRow.height / Math.max(1, root.height)
-                        )
-                        fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 3
-
-                        Item {
-                            id: fsTitleClip
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: Math.max(fsTitleText.implicitHeight, 22)
-                            clip: true
-                            readonly property real gapPx: 48
-                            readonly property real fadePx: 32
-                            readonly property bool overflows: fsTitleCopy1.implicitWidth > width + 2
-                            readonly property real loopSpan: fsTitleCopy1.implicitWidth + gapPx
-                            readonly property real fadeStop: Math.min(0.22, fadePx / Math.max(1, width))
-                            readonly property real leftFadeStrength: !overflows ? 0.0 : Math.min(
-                                Math.min(1.0, Math.max(0.0, -fsTitleTrack.x / fadePx)),
-                                Math.min(1.0, Math.max(0.0, (loopSpan + fsTitleTrack.x) / fadePx))
-                            )
-                            layer.enabled: overflows && root.visible
-                            layer.smooth: true
-                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * fsMetaRow.fsDpr)), Math.max(1, Math.round(height * fsMetaRow.fsDpr)))
-                            layer.effect: ShaderEffect {
-                                property real uFadeStop: fsTitleClip.fadeStop
-                                property real uLeftStrength: fsTitleClip.leftFadeStrength
-                                property real uRightStrength: 1.0
-                                fragmentShader: "qrc:/shaders/marquee_fade.frag.qsb"
-                            }
-
-                            Row {
-                                id: fsTitleTrack
-                                x: 0
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: fsTitleClip.gapPx
-
-                                Row {
-                                    id: fsTitleCopy1
-                                    spacing: 7
-
-                                    Text {
-                                        id: fsTitleText
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: root.trackTitle
-                                        font.family: Typography.fontFamily
-                                        font.pixelSize: 19
-                                        font.weight: Font.Bold
-                                        color: "#ebffffff"
-                                    }
-
-                                    Rectangle {
-                                        visible: root.trackIsExplicit && root.trackTitle.length > 0
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 16
-                                        height: 16
-                                        radius: 3.5
-                                        color: "#73ffffff"
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: "E"
-                                            font.family: Typography.fontFamily
-                                            font.pixelSize: 10
-                                            font.weight: Font.Bold
-                                            color: "#d9000000"
-                                        }
-                                    }
-                                }
-
-                                Row {
-                                    visible: fsTitleClip.overflows
-                                    spacing: 7
-
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: root.trackTitle
-                                        font.family: Typography.fontFamily
-                                        font.pixelSize: 19
-                                        font.weight: Font.Bold
-                                        color: "#ebffffff"
-                                    }
-
-                                    Rectangle {
-                                        visible: root.trackIsExplicit && root.trackTitle.length > 0
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 16
-                                        height: 16
-                                        radius: 3.5
-                                        color: "#73ffffff"
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: "E"
-                                            font.family: Typography.fontFamily
-                                            font.pixelSize: 10
-                                            font.weight: Font.Bold
-                                            color: "#d9000000"
-                                        }
-                                    }
-                                }
-
-                                SequentialAnimation on x {
-                                    running: root.isOpen && root.visible && fsBackdropLayer.winActive && fsTitleClip.overflows && !Theme.effectiveReducePlayerMotion
-                                    loops: Animation.Infinite
-                                    PauseAnimation { duration: 1500 }
-                                    NumberAnimation {
-                                        from: 0
-                                        to: -(fsTitleCopy1.implicitWidth + fsTitleClip.gapPx)
-                                        duration: Math.max(2500, Math.round((fsTitleCopy1.implicitWidth + fsTitleClip.gapPx) * 28))
-                                        easing.type: Easing.Linear
-                                    }
-                                    PropertyAction { value: 0 }
-                                }
-                            }
-
-                            onOverflowsChanged: if (!overflows) fsTitleTrack.x = 0
-                            Connections {
-                                target: root
-                                function onTrackTitleChanged() { fsTitleTrack.x = 0 }
-                                function onTrackIsExplicitChanged() { fsTitleTrack.x = 0 }
-                            }
-                        }
-
-                        Item {
-                            id: fsSubClip
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: fsSubCopy1.implicitHeight
-                            clip: true
-                            readonly property real gapPx: 48
-                            readonly property real fadePx: 32
-                            readonly property bool overflows: fsSubCopy1.implicitWidth > width + 2
-                            readonly property real loopSpan: fsSubCopy1.implicitWidth + gapPx
-                            readonly property real fadeStop: Math.min(0.22, fadePx / Math.max(1, width))
-                            readonly property real leftFadeStrength: !overflows ? 0.0 : Math.min(
-                                Math.min(1.0, Math.max(0.0, -fsSubTrack.x / fadePx)),
-                                Math.min(1.0, Math.max(0.0, (loopSpan + fsSubTrack.x) / fadePx))
-                            )
-                            property int artistHoverCount: 0
-                            readonly property bool subHovered: artistHoverCount > 0 || fsAlbumM1.containsMouse || fsAlbumM2.containsMouse
-                            layer.enabled: overflows && root.visible
-                            layer.smooth: true
-                            layer.textureSize: Qt.size(Math.max(1, Math.round(width * fsMetaRow.fsDpr)), Math.max(1, Math.round(height * fsMetaRow.fsDpr)))
-                            layer.effect: ShaderEffect {
-                                property real uFadeStop: fsSubClip.fadeStop
-                                property real uLeftStrength: fsSubClip.leftFadeStrength
-                                property real uRightStrength: 1.0
-                                fragmentShader: "qrc:/shaders/marquee_fade.frag.qsb"
-                            }
-
-                            Row {
-                                id: fsSubTrack
-                                x: 0
-                                spacing: fsSubClip.gapPx
-
-                                Row {
-                                    id: fsSubCopy1
-                                    spacing: 0
-
-                                    Row {
-                                        visible: root.artistSegments.length > 0
-                                        spacing: 0
-
-                                        Repeater {
-                                            model: root.artistSegments
-                                            delegate: Text {
-                                                required property var modelData
-                                                text: modelData.text
-                                                font.family: Typography.fontFamily
-                                                font.pixelSize: 15
-                                                font.weight: Font.Medium
-                                                font.underline: modelData.isArtist && fsSegMouse1.containsMouse
-                                                color: (modelData.isArtist && fsSegMouse1.containsMouse) ? "#ffffff" : "#99ffffff"
-
-                                                MouseArea {
-                                                    id: fsSegMouse1
-                                                    anchors.fill: parent
-                                                    enabled: modelData.isArtist
-                                                    hoverEnabled: enabled
-                                                    onContainsMouseChanged: fsSubClip.artistHoverCount = Math.max(0, fsSubClip.artistHoverCount + (containsMouse ? 1 : -1))
-                                                    onClicked: {
-                                                        root.close()
-                                                        root.artistClicked(modelData.artistId || "", modelData.artistName || "")
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Text {
-                                        visible: root.artistSegments.length > 0 && root.trackAlbum.length > 0
-                                        text: " — "
-                                        font.family: Typography.fontFamily
-                                        font.pixelSize: 15
-                                        color: "#70ffffff"
-                                    }
-
-                                    Text {
-                                        visible: root.trackAlbum.length > 0
-                                        text: root.trackAlbum
-                                        font.family: Typography.fontFamily
-                                        font.pixelSize: 15
-                                        font.underline: fsAlbumM1.containsMouse
-                                        color: fsAlbumM1.containsMouse ? "#ffffff" : "#88ffffff"
-
-                                        MouseArea {
-                                            id: fsAlbumM1
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            onClicked: {
-                                                root.close()
-                                                root.albumClicked(root.trackAlbumId, root.trackAlbum)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Row {
-                                    visible: fsSubClip.overflows
-                                    spacing: 0
-
-                                    Row {
-                                        visible: root.artistSegments.length > 0
-                                        spacing: 0
-
-                                        Repeater {
-                                            model: root.artistSegments
-                                            delegate: Text {
-                                                required property var modelData
-                                                text: modelData.text
-                                                font.family: Typography.fontFamily
-                                                font.pixelSize: 15
-                                                font.weight: Font.Medium
-                                                font.underline: modelData.isArtist && fsSegMouse2.containsMouse
-                                                color: (modelData.isArtist && fsSegMouse2.containsMouse) ? "#ffffff" : "#99ffffff"
-
-                                                MouseArea {
-                                                    id: fsSegMouse2
-                                                    anchors.fill: parent
-                                                    enabled: modelData.isArtist
-                                                    hoverEnabled: enabled
-                                                    onContainsMouseChanged: fsSubClip.artistHoverCount = Math.max(0, fsSubClip.artistHoverCount + (containsMouse ? 1 : -1))
-                                                    onClicked: {
-                                                        root.close()
-                                                        root.artistClicked(modelData.artistId || "", modelData.artistName || "")
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Text {
-                                        visible: root.artistSegments.length > 0 && root.trackAlbum.length > 0
-                                        text: " — "
-                                        font.family: Typography.fontFamily
-                                        font.pixelSize: 15
-                                        color: "#70ffffff"
-                                    }
-
-                                    Text {
-                                        visible: root.trackAlbum.length > 0
-                                        text: root.trackAlbum
-                                        font.family: Typography.fontFamily
-                                        font.pixelSize: 15
-                                        font.underline: fsAlbumM2.containsMouse
-                                        color: fsAlbumM2.containsMouse ? "#ffffff" : "#88ffffff"
-
-                                        MouseArea {
-                                            id: fsAlbumM2
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            onClicked: {
-                                                root.close()
-                                                root.albumClicked(root.trackAlbumId, root.trackAlbum)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                SequentialAnimation on x {
-                                    running: root.isOpen && root.visible && fsBackdropLayer.winActive && fsSubClip.overflows && !Theme.effectiveReducePlayerMotion && !fsSubClip.subHovered
-                                    loops: Animation.Infinite
-                                    PauseAnimation { duration: 1500 }
-                                    NumberAnimation {
-                                        from: 0
-                                        to: -(fsSubCopy1.implicitWidth + fsSubClip.gapPx)
-                                        duration: Math.max(2500, Math.round((fsSubCopy1.implicitWidth + fsSubClip.gapPx) * 28))
-                                        easing.type: Easing.Linear
-                                    }
-                                    PropertyAction { value: 0 }
-                                }
-                            }
-
-                            onOverflowsChanged: if (!overflows) fsSubTrack.x = 0
-                            Connections {
-                                target: root
-                                function onTrackArtistChanged() { fsSubTrack.x = 0 }
-                                function onTrackArtistsJsonChanged() { fsSubTrack.x = 0 }
-                                function onTrackAlbumChanged() { fsSubTrack.x = 0 }
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        width: 28
-                        height: 28
-                        radius: 14
-                        color: root.isFavorited
-                            ? "transparent"
-                            : (fsFavM.pressed ? "#44ffffff" : (fsFavM.containsMouse ? "#38ffffff" : "#24ffffff"))
-                        Behavior on color { ColorAnimation { duration: 110 } }
-
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            width: root.isFavorited ? 30 : 14
-                            height: root.isFavorited ? 30 : 14
-                            iconWidth: root.isFavorited ? 30 : 14
-                            iconHeight: root.isFavorited ? 30 : 14
-                            source: root.isFavorited ? "qrc:/icons/player/favorite-on.svg" : "qrc:/icons/actions/favorite.svg"
-                            iconColor: root.isFavorited
-                                ? (fsFavM.pressed ? "#ffffff" : (fsFavM.containsMouse ? "#f5ffffff" : "#e6ffffff"))
-                                : "#e6ffffff"
-                        }
-
-                        MouseArea {
-                            id: fsFavM
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: root.favoriteRequested()
-                        }
-                    }
-
-                    Rectangle {
-                        id: fsMoreBtn
-                        width: 28
-                        height: 28
-                        radius: 14
-                        color: fsMoreM.containsMouse ? "#38ffffff" : "#24ffffff"
-                        Behavior on color { ColorAnimation { duration: 110 } }
-
-                        SvgIcon {
-                            anchors.centerIn: parent
-                            width: 14
-                            height: 14
-                            iconWidth: 14
-                            iconHeight: 14
-                            source: "qrc:/icons/actions/more.svg"
-                            iconColor: "#e6ffffff"
-                        }
-
-                        MouseArea {
-                            id: fsMoreM
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                if (!root.playerBridge || !root.playerBridge.has_track) return
-                                const pt = fsMoreBtn.mapToGlobal(fsMoreBtn.width / 2, 0)
-                                root.contextMenuRequested({
-                                    id: root.playerBridge.track_id,
-                                    kind: root.playerBridge.track_kind || "songs",
-                                    title: root.playerBridge.track_title,
-                                    artist_name: root.playerBridge.track_artist,
-                                    album_name: root.playerBridge.track_album,
-                                    artwork_url: root.playerBridge.track_artwork_url,
-                                    artist_id: root.playerBridge.track_artist_id,
-                                    album_id: root.playerBridge.track_album_id
-                                }, pt.x, pt.y)
-                            }
-                        }
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-
-                    // @slot ProgressSlider id=fsCustomProgress selector="FullscreenPlayer Slider" fraction="root.isLiveStream ? 1.0 : root.progressFrac" isPlaying="root.playerBridge ? root.playerBridge.is_playing : false" isLoading="root.playerBridge ? root.playerBridge.is_loading : false" isScrubbing=root.isScrubbing pressed=fsScrubM.pressed durationMs="root.isLiveStream ? 0 : root.durMs" trackHeight=6 handleHeight=24 inactiveFallback="#38ffffff" windowActive=fsBackdropLayer.winActive slotHeight=26
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 16
-
-                        // @style "FullscreenPlayer Slider::track" keep-radius
-                        Rectangle {
-                            id: fsTrackBg
-                            readonly property bool isLoading: root.playerBridge ? root.playerBridge.is_loading : false
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: (!root.isLiveStream && (fsScrubM.containsMouse || root.isScrubbing)) ? 7 : 5
-                            radius: height / 2
-                            color: "#38ffffff"
-                            clip: true
-                            Behavior on height { NumberAnimation { duration: 100 } }
-
-                            // @style "FullscreenPlayer Slider::track:active" keep-radius
-                            Rectangle {
-                                width: root.isLiveStream ? (fsTrackBg.isLoading ? 0 : parent.width) : Math.round(parent.width * root.progressFrac * 2) / 2
-                                height: parent.height
-                                radius: height / 2
-                                color: "#ebffffff"
-                            }
-
-                            // Apple Music-style loading shimmer masked to the rounded track
-                            Rectangle {
-                                id: fsShimmerMask
-                                anchors.fill: parent
-                                radius: parent.radius
-                                color: "#ffffff"
-                                visible: false
-                                readonly property real dpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
-                                layer.enabled: fsShimmerClip.visible
-                                layer.smooth: true
-                                layer.textureSize: Qt.size(Math.max(1, Math.round(width * dpr)), Math.max(1, Math.round(height * dpr)))
-                            }
-
-                            Item {
-                                id: fsShimmerClip
-                                anchors.fill: parent
-                                visible: fsTrackBg.isLoading && parent.width > 0 && parent.height > 0
-                                clip: true
-                                layer.enabled: visible
-                                layer.smooth: true
-                                layer.textureSize: fsShimmerMask.layer.textureSize
-                                layer.effect: MultiEffect {
-                                    maskEnabled: true
-                                    maskSource: fsShimmerMask
-                                }
-
-                                Rectangle {
-                                    id: fsShimmerSweep
-                                    width: Math.max(72, parent.width * 0.72)
-                                    height: parent.height
-                                    radius: height / 2
-                                    y: 0
-                                    x: Theme.effectiveReducePlayerMotion ? ((parent.width - width) * 0.5) : -width
-                                    gradient: Gradient {
-                                        orientation: Gradient.Horizontal
-                                        GradientStop { position: 0.0; color: "#00ffffff" }
-                                        GradientStop { position: 0.35; color: "#e6ffffff" }
-                                        GradientStop { position: 0.65; color: "#e6ffffff" }
-                                        GradientStop { position: 1.0; color: "#00ffffff" }
-                                    }
-
-                                    NumberAnimation on x {
-                                        running: fsTrackBg.isLoading && root.isOpen && root.visible && fsTrackBg.visible && fsBackdropLayer.winActive && !Theme.effectiveReducePlayerMotion
-                                        from: -fsShimmerSweep.width
-                                        to: fsTrackBg.width
-                                        duration: 1500
-                                        easing.type: Easing.InOutSine
-                                        loops: Animation.Infinite
-                                    }
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: fsScrubM
-                            anchors.fill: parent
-                            enabled: !root.isLiveStream && root.durMs > 0
-                            hoverEnabled: true
-                            onPressed: (mouse) => {
-                                root.isScrubbing = true
-                                root.scrubFraction = Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width)))
-                            }
-                            onPositionChanged: (mouse) => {
-                                if (root.isScrubbing) {
-                                    root.scrubFraction = Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width)))
-                                }
-                            }
-                            onReleased: (mouse) => {
-                                const f = Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width)))
-                                root.scrubFraction = f
-                                root.isScrubbing = false
-                                if (root.playerBridge) root.playerBridge.seek_fraction(f)
-                            }
-                            onCanceled: root.isScrubbing = false
-                        }
-                    }
-
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 18
-
-                        RowLayout {
-                            anchors.fill: parent
-
-                            Text {
-                                text: root.isLiveStream ? Strings.t("ASE.Web.Music.MediaComponents.Common.Badge.Live") : root.formatTime(root.displayedPosMs)
-                                font.family: Typography.fontFamily
-                                font.pixelSize: 11
-                                font.weight: Font.Medium
-                                font.features: ({ "tnum": 1 })
-                                color: "#99ffffff"
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            Text {
-                                text: root.isLiveStream
-                                    ? "Apple Music Radio"
-                                    : (root.durMs > 0 ? ("-" + root.formatTime(Math.max(0, root.durMs - root.displayedPosMs))) : "0:00")
-                                font.family: Typography.fontFamily
-                                font.pixelSize: 11
-                                font.weight: Font.Medium
-                                font.features: ({ "tnum": 1 })
-                                color: "#99ffffff"
-                            }
-                        }
-
-                        Item {
-                            id: fsQualityBadgeAnchor
-                            readonly property bool singEnabled: !!(root.playerBridge && root.playerBridge.sing_enabled)
-                            readonly property string rawBadgeText: root.playerBridge ? root.playerBridge.audio_badge : ""
-                            readonly property string badgeText: singEnabled && rawBadgeText !== "PREVIEW" ? "Sing" : rawBadgeText
-                            readonly property string detailText: isSingBadge ? "" : (root.playerBridge ? root.playerBridge.audio_detail : "")
-                            readonly property bool isLossless: !singEnabled && (badgeText === "Lossless" || badgeText === "Hi-Res Lossless")
-                            readonly property bool isDolby: !singEnabled && badgeText.toLowerCase().indexOf("dolby") !== -1
-                            readonly property bool isSingBadge: badgeText === "Sing"
-                            visible: badgeText.length > 0 && !root.isLiveStream
-                            anchors.centerIn: parent
-                            width: badgeInnerRow.implicitWidth + 10
-                            height: 18
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 4
-                                color: fsBadgeMouse.containsMouse || root.showAudioPopover ? "#26ffffff" : "transparent"
-
-                                RowLayout {
-                                    id: badgeInnerRow
-                                    anchors.centerIn: parent
-                                    spacing: 4
-
-                                    SvgIcon {
-                                        visible: fsQualityBadgeAnchor.isLossless || fsQualityBadgeAnchor.isDolby
-                                        Layout.preferredWidth: 14
-                                        Layout.preferredHeight: fsQualityBadgeAnchor.isDolby ? 10 : 9
-                                        iconWidth: 14
-                                        iconHeight: fsQualityBadgeAnchor.isDolby ? 10 : 9
-                                        source: fsQualityBadgeAnchor.isDolby ? "qrc:/icons/badges/dolby.svg" : "qrc:/icons/badges/lossless.svg"
-                                        iconColor: "#ccffffff"
-                                    }
-
-                                    Item {
-                                        Layout.preferredWidth: badgeTextItem.implicitWidth
-                                        Layout.preferredHeight: badgeTextItem.implicitHeight
-
-                                        Text {
-                                            id: badgeTextItem
-                                            text: fsQualityBadgeAnchor.badgeText
-                                            font.family: Typography.fontFamily
-                                            font.pixelSize: fsQualityBadgeAnchor.isSingBadge ? 11 : 10
-                                            font.weight: Font.DemiBold
-                                            color: fsQualityBadgeAnchor.isSingBadge ? "#88ffffff" : "#ccffffff"
-                                            layer.enabled: root.isOpen && root.visible && fsQualityBadgeAnchor.isSingBadge && !Theme.effectiveReducePlayerMotion
-                                        }
-
-                                        Item {
-                                            id: singShimmerWrapper
-                                            readonly property int glowPad: 10
-                                            visible: root.isOpen && root.visible && fsQualityBadgeAnchor.isSingBadge && !Theme.effectiveReducePlayerMotion
-                                            x: -glowPad
-                                            y: -glowPad
-                                            width: badgeTextItem.implicitWidth + glowPad * 2
-                                            height: badgeTextItem.implicitHeight + glowPad * 2
-                                            z: 1
-                                            // Explicit transparent padding around the masked letters lets the
-                                            // MultiEffect blur radiate outward at 1:1 scale (autoPaddingEnabled: false).
-                                            layer.enabled: visible
-                                            layer.smooth: true
-
-                                            Item {
-                                                id: singShimmerMask
-                                                x: singShimmerWrapper.glowPad
-                                                y: singShimmerWrapper.glowPad
-                                                width: badgeTextItem.implicitWidth
-                                                height: badgeTextItem.implicitHeight
-                                                clip: true
-                                                layer.enabled: singShimmerWrapper.visible
-                                                layer.effect: MultiEffect {
-                                                    maskEnabled: true
-                                                    maskSource: badgeTextItem
-                                                }
-
-                                                Rectangle {
-                                                    id: singShimmerSweep
-                                                    width: Math.max(18, parent.width * 0.85)
-                                                    height: parent.height
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    x: -width
-                                                    gradient: Gradient {
-                                                        orientation: Gradient.Horizontal
-                                                        GradientStop { position: 0.0; color: "#00ffffff" }
-                                                        GradientStop { position: 0.5; color: "#ffffffff" }
-                                                        GradientStop { position: 1.0; color: "#00ffffff" }
-                                                    }
-
-                                                    SequentialAnimation on x {
-                                                        running: root.isOpen && root.visible && fsBackdropLayer.winActive && fsQualityBadgeAnchor.visible && fsQualityBadgeAnchor.isSingBadge && !Theme.effectiveReducePlayerMotion
-                                                        loops: Animation.Infinite
-                                                        NumberAnimation {
-                                                            from: -singShimmerSweep.width
-                                                            to: badgeTextItem.implicitWidth + 6
-                                                            duration: 2400
-                                                            easing.type: Easing.InOutSine
-                                                        }
-                                                        PauseAnimation { duration: 700 }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        MultiEffect {
-                                            visible: root.isOpen && root.visible && fsQualityBadgeAnchor.isSingBadge && !Theme.effectiveReducePlayerMotion
-                                            anchors.fill: singShimmerWrapper
-                                            z: 0
-                                            source: singShimmerWrapper
-                                            autoPaddingEnabled: false
-                                            blurEnabled: true
-                                            blur: 0.65
-                                            blurMax: 12
-                                            brightness: 0.25
-                                            opacity: 0.85
-                                        }
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: fsBadgeMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: {
-                                        root.langMenuOpen = false
-                                        root.showAudioPopover = !root.showAudioPopover
-                                    }
-                                }
-                            }
-                        }
-                        }
-                    }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 2
-
-                    FsTransportButton {
-                        iconSource: "qrc:/icons/player/shuffle.svg"
-                        iconSize: 19
-                        buttonSize: 38
-                        enabled: !root.isRadioEpisode && !root.isLiveStream
-                        opacity: enabled ? 1.0 : 0.28
-                        active: enabled && (root.playerBridge ? root.playerBridge.is_shuffled : false)
-                        onClicked: if (root.playerBridge) root.playerBridge.toggle_shuffle()
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    FsTransportButton {
-                        iconSource: root.isRadioEpisode ? "qrc:/icons/player/seek-back-30.svg" : "qrc:/icons/player/previous.svg"
-                        iconSize: root.isRadioEpisode ? 30 : 28
-                        buttonSize: 44
-                        isTonal: true
-                        enabled: !root.isLiveStream
-                        opacity: enabled ? 1.0 : 0.28
-                        iconColorOverride: "#f2ffffff"
-                        onClicked: {
-                            if (!root.playerBridge) return
-                            if (root.isRadioEpisode) {
-                                root.playerBridge.seek_ms(Math.max(0, root.posMs - 30000))
-                            } else {
-                                root.playerBridge.previous_track()
-                            }
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    FsTransportButton {
-                        iconSource: (root.playerBridge && root.playerBridge.is_playing) ? "qrc:/icons/player/pause.svg" : "qrc:/icons/player/play.svg"
-                        iconSize: 34
-                        buttonSize: 52
-                        triggerOnPress: true
-                        isHero: true
-                        iconColorOverride: "#ffffff"
-                        onClicked: if (root.playerBridge) root.playerBridge.toggle_play()
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    FsTransportButton {
-                        iconSource: root.isRadioEpisode ? "qrc:/icons/player/seek-forward-30.svg" : "qrc:/icons/player/next.svg"
-                        iconSize: root.isRadioEpisode ? 30 : 28
-                        buttonSize: 44
-                        isTonal: true
-                        enabled: !root.isLiveStream
-                        opacity: enabled ? 1.0 : 0.28
-                        iconColorOverride: "#f2ffffff"
-                        onClicked: {
-                            if (!root.playerBridge) return
-                            if (root.isRadioEpisode) {
-                                root.playerBridge.seek_ms(root.durMs > 0 ? Math.min(root.durMs, root.posMs + 30000) : (root.posMs + 30000))
-                            } else {
-                                root.playerBridge.next_track()
-                            }
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    FsTransportButton {
-                        iconSource: (root.playerBridge && root.playerBridge.repeat_mode === 1) ? "qrc:/icons/player/repeat-one.svg" : "qrc:/icons/player/repeat.svg"
-                        iconSize: 19
-                        buttonSize: 38
-                        enabled: !root.isRadioEpisode && !root.isLiveStream
-                        opacity: enabled ? 1.0 : 0.28
-                        active: enabled && (root.playerBridge ? root.playerBridge.repeat_mode > 0 : false)
-                        onClicked: if (root.playerBridge) root.playerBridge.cycle_repeat()
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    spacing: 12
-
-                    SvgIcon {
-                        Layout.alignment: Qt.AlignVCenter
-                        width: 18
-                        height: 18
-                        iconWidth: 18
-                        iconHeight: 18
-                        source: (root.playerBridge && root.playerBridge.is_muted) ? "qrc:/icons/player/volume-mute.svg" : "qrc:/icons/player/volume-low.svg"
-                        iconColor: "#b3ffffff"
-
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -4
-                            onClicked: if (root.playerBridge) root.playerBridge.toggle_mute()
-                        }
-                    }
-
-                    // @slot Slider id=fsCustomVol selector="FullscreenPlayer Slider" fraction=root.volLevel pressed=root.isVolDragging hovered=fsVolMouse.containsMouse trackHeight=12 handleHeight=22 inactiveFallback="#38ffffff" slotHeight=24
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 20
-
-                        // @style "FullscreenPlayer Slider::track" keep-radius
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: (fsVolMouse.containsMouse || root.isVolDragging) ? 8 : 6
-                            radius: height / 2
-                            color: "#38ffffff"
-                            Behavior on height { NumberAnimation { duration: 100 } }
-
-                            // @style "FullscreenPlayer Slider::track:active" keep-radius
-                            Rectangle {
-                                width: parent.width * root.volLevel
-                                height: parent.height
-                                radius: height / 2
-                                color: "#ebffffff"
-                            }
-                        }
-
-                        Rectangle {
-                            width: 13
-                            height: 13
-                            radius: 6.5
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: Math.max(0, Math.min(parent.width - width, parent.width * root.volLevel - width / 2))
-                            color: "#ffffff"
-                            opacity: (fsVolMouse.containsMouse || root.isVolDragging) ? 1.0 : 0.85
-                        }
-
-                        MouseArea {
-                            id: fsVolMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onPressed: (mouse) => {
-                                root.isVolDragging = true
-                                if (root.playerBridge) root.playerBridge.set_volume_level(Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width))))
-                            }
-                            onPositionChanged: (mouse) => {
-                                if (root.isVolDragging && root.playerBridge) {
-                                    root.playerBridge.set_volume_level(Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width))))
-                                }
-                            }
-                            onReleased: root.isVolDragging = false
-                            onCanceled: root.isVolDragging = false
-                        }
-                    }
-
-                    SvgIcon {
-                        Layout.alignment: Qt.AlignVCenter
-                        width: 20
-                        height: 20
-                        iconWidth: 20
-                        iconHeight: 20
-                        source: "qrc:/icons/player/volume.svg"
-                        iconColor: "#b3ffffff"
-
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -4
-                            onClicked: if (root.playerBridge) root.playerBridge.set_volume_level(1.0)
-                        }
-                    }
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 6
-                    Layout.preferredHeight: 40
-
-                    RowLayout {
-                        id: fsModeRow
-                        anchors.centerIn: parent
-                        spacing: 28
-
-                        FsTransportButton {
-                            iconSource: root.rightPaneMode === "lyrics" ? "qrc:/icons/player/lyrics-filled.svg" : "qrc:/icons/player/lyrics.svg"
-                            iconSize: 21
-                            buttonSize: 38
-                            active: root.rightPaneMode === "lyrics"
-                            opacity: (root.hasLyrics || root.rightPaneMode === "lyrics") ? 1.0 : 0.45
-                            onClicked: {
-                                root.langMenuOpen = false
-                                root.rightPaneMode = (root.rightPaneMode === "lyrics") ? "clean" : "lyrics"
-                                if (root.rightPaneMode === "lyrics" && fsYouLyView) {
-                                    Qt.callLater(() => fsYouLyView.forceScrollToActive())
-                                }
-                            }
-                        }
-
-                        FsTransportButton {
-                            iconSource: (root.playerBridge && root.playerBridge.cast_connected) ? "qrc:/icons/player/cast-connected.svg" : "qrc:/icons/player/cast.svg"
-                            iconSize: 20
-                            buttonSize: 38
-                            active: root.playerBridge ? (root.playerBridge.cast_connected || root.playerBridge.cast_connecting) : false
-                            onClicked: root.castRequested()
-                        }
-
-                        FsTransportButton {
-                            iconSource: root.rightPaneMode === "queue" ? "qrc:/icons/player/queue-filled.svg" : "qrc:/icons/player/queue.svg"
-                            iconSize: 21
-                            buttonSize: 38
-                            active: root.rightPaneMode === "queue"
-                            onClicked: {
-                                root.langMenuOpen = false
-                                root.rightPaneMode = (root.rightPaneMode === "queue") ? "clean" : "queue"
-                            }
-                        }
-                    }
+                    showMeta: true
+                    animateMetaCollapse: false
+                    usePlusLighter: true
                 }
             }
         }
@@ -1462,6 +1454,7 @@ Item {
 
     Item {
         id: topBar
+        visible: !root.isPortrait
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -1556,7 +1549,7 @@ Item {
         anchors.bottomMargin: 26
         spacing: 12
         z: 20
-        visible: root.rightPaneMode === "lyrics"
+        visible: !root.isPortrait && root.rightPaneMode === "lyrics"
 
         Item {
             id: fsLangWrap
@@ -2028,16 +2021,18 @@ Item {
 
     Rectangle {
         id: fsAudioPopover
-        visible: opacity > 0.01 && fsQualityBadgeAnchor.visible
+        visible: opacity > 0.01 && root.activeQualityBadgeAnchor && root.activeQualityBadgeAnchor.visible
         opacity: root.showAudioPopover ? 1.0 : 0.0
         scale: root.showAudioPopover ? 1.0 : 0.94
         transformOrigin: Item.Bottom
         readonly property point anchorTopCenter: {
+            const anchor = root.activeQualityBadgeAnchor
+            if (!anchor) return Qt.point(root.width * 0.5, root.height * 0.5)
             const _deps = root.width + root.height + mainArea.x + mainArea.y + mainArea.width + mainArea.height
                 + leftPlayerCol.x + leftPlayerCol.y + leftPlayerCol.width + leftPlayerCol.height
-                + playerStack.height + fsQualityBadgeAnchor.x + fsQualityBadgeAnchor.y
-                + fsQualityBadgeAnchor.width + fsQualityBadgeAnchor.height
-            return fsQualityBadgeAnchor.mapToItem(root, fsQualityBadgeAnchor.width * 0.5, 0)
+                + playerStack.height + portraitBottomControls.y + portraitControls.height
+                + anchor.x + anchor.y + anchor.width + anchor.height
+            return anchor.mapToItem(root, anchor.width * 0.5, 0)
         }
         x: Math.max(12, Math.min(root.width - width - 12, Math.round(anchorTopCenter.x - width * 0.5)))
         y: Math.max(12, Math.round(anchorTopCenter.y - height - 10))
@@ -2109,21 +2104,22 @@ Item {
             id: popCol
             anchors.centerIn: parent
             spacing: 6
+            readonly property Item badgeAnchor: root.activeQualityBadgeAnchor
 
             SvgIcon {
-                visible: fsQualityBadgeAnchor.isLossless || fsQualityBadgeAnchor.isDolby
+                visible: popCol.badgeAnchor ? (popCol.badgeAnchor.isLossless || popCol.badgeAnchor.isDolby) : false
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: fsQualityBadgeAnchor.isDolby ? 30 : 32
-                Layout.preferredHeight: fsQualityBadgeAnchor.isDolby ? 21 : 20
+                Layout.preferredWidth: (popCol.badgeAnchor && popCol.badgeAnchor.isDolby) ? 30 : 32
+                Layout.preferredHeight: (popCol.badgeAnchor && popCol.badgeAnchor.isDolby) ? 21 : 20
                 iconWidth: Layout.preferredWidth
                 iconHeight: Layout.preferredHeight
-                source: fsQualityBadgeAnchor.isDolby ? "qrc:/icons/badges/dolby.svg" : "qrc:/icons/badges/lossless.svg"
+                source: (popCol.badgeAnchor && popCol.badgeAnchor.isDolby) ? "qrc:/icons/badges/dolby.svg" : "qrc:/icons/badges/lossless.svg"
                 iconColor: "#ffffff"
             }
 
             Text {
                 Layout.alignment: Qt.AlignHCenter
-                text: fsQualityBadgeAnchor.badgeText
+                text: popCol.badgeAnchor ? popCol.badgeAnchor.badgeText : ""
                 font.family: Typography.fontFamily
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
@@ -2131,9 +2127,9 @@ Item {
             }
 
             Text {
-                visible: fsQualityBadgeAnchor.detailText.length > 0
+                visible: popCol.badgeAnchor ? (popCol.badgeAnchor.detailText.length > 0) : false
                 Layout.alignment: Qt.AlignHCenter
-                text: fsQualityBadgeAnchor.detailText
+                text: popCol.badgeAnchor ? popCol.badgeAnchor.detailText : ""
                 font.family: Typography.fontFamily
                 font.pixelSize: 11
                 color: "#b3ffffff"
@@ -2166,6 +2162,924 @@ Item {
                     onClicked: {
                         root.showAudioPopover = false
                         root.openAudioSettingsRequested()
+                    }
+                }
+            }
+        }
+    }
+
+    component FsPlayerControls: ColumnLayout {
+        id: fsControlsRoot
+        property bool showMeta: true
+        property bool animateMetaCollapse: false
+        property bool usePlusLighter: true
+        readonly property alias qualityBadgeAnchor: fsQualityBadgeAnchor
+        spacing: 12
+
+        Item {
+            id: fsMetaWrap
+            Layout.fillWidth: true
+            Layout.preferredHeight: fsControlsRoot.showMeta ? fsMetaRow.implicitHeight : 0
+            Layout.topMargin: fsControlsRoot.showMeta ? 6 : 0
+            opacity: fsControlsRoot.showMeta ? 1.0 : 0.0
+            visible: Layout.preferredHeight > 0.5
+            clip: true
+
+            Behavior on Layout.preferredHeight {
+                enabled: !Theme.reducedMotion && fsControlsRoot.animateMetaCollapse
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.bezierEmphasizedDecelerate
+                }
+            }
+            Behavior on opacity {
+                enabled: !Theme.reducedMotion && fsControlsRoot.animateMetaCollapse
+                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+            }
+
+            RowLayout {
+                id: fsMetaRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 8
+                readonly property real fsDpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+                layer.enabled: root.isOpen && fsControlsRoot.usePlusLighter && visible && width > 0 && height > 0
+                layer.smooth: true
+                layer.textureSize: Qt.size(Math.max(1, Math.round(width * fsDpr)), Math.max(1, Math.round(height * fsDpr)))
+                layer.effect: ShaderEffect {
+                    property variant bgSource: fsBgSource
+                    property real uEdgeFade: 0.0
+                    property vector4d uRect: {
+                        const _deps = root.width + root.height + mainArea.x + mainArea.y
+                            + leftPlayerCol.x + leftPlayerCol.y + portraitBottomControls.y
+                            + fsControlsRoot.x + fsControlsRoot.y + fsMetaRow.x + fsMetaRow.y
+                            + fsMetaRow.width + fsMetaRow.height
+                        const pt = fsMetaRow.mapToItem(root, 0, 0)
+                        return Qt.vector4d(
+                            pt.x / Math.max(1, root.width),
+                            pt.y / Math.max(1, root.height),
+                            fsMetaRow.width / Math.max(1, root.width),
+                            fsMetaRow.height / Math.max(1, root.height)
+                        )
+                    }
+                    fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+
+                    Item {
+                        id: fsTitleClip
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(fsTitleText.implicitHeight, 22)
+                        clip: true
+                        readonly property real gapPx: 48
+                        readonly property real fadePx: 32
+                        readonly property bool overflows: fsTitleCopy1.implicitWidth > width + 2
+                        readonly property real loopSpan: fsTitleCopy1.implicitWidth + gapPx
+                        readonly property real fadeStop: Math.min(0.22, fadePx / Math.max(1, width))
+                        readonly property real leftFadeStrength: !overflows ? 0.0 : Math.min(
+                            Math.min(1.0, Math.max(0.0, -fsTitleTrack.x / fadePx)),
+                            Math.min(1.0, Math.max(0.0, (loopSpan + fsTitleTrack.x) / fadePx))
+                        )
+                        layer.enabled: overflows && root.visible
+                        layer.smooth: true
+                        layer.textureSize: Qt.size(Math.max(1, Math.round(width * fsMetaRow.fsDpr)), Math.max(1, Math.round(height * fsMetaRow.fsDpr)))
+                        layer.effect: ShaderEffect {
+                            property real uFadeStop: fsTitleClip.fadeStop
+                            property real uLeftStrength: fsTitleClip.leftFadeStrength
+                            property real uRightStrength: 1.0
+                            fragmentShader: "qrc:/shaders/marquee_fade.frag.qsb"
+                        }
+
+                        Row {
+                            id: fsTitleTrack
+                            x: 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: fsTitleClip.gapPx
+
+                            Row {
+                                id: fsTitleCopy1
+                                spacing: 7
+
+                                Text {
+                                    id: fsTitleText
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.trackTitle
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 19
+                                    font.weight: Font.Bold
+                                    color: "#ebffffff"
+                                }
+
+                                Rectangle {
+                                    visible: root.trackIsExplicit && root.trackTitle.length > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 16
+                                    height: 16
+                                    radius: 3.5
+                                    color: "#73ffffff"
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "E"
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: 10
+                                        font.weight: Font.Bold
+                                        color: "#d9000000"
+                                    }
+                                }
+                            }
+
+                            Row {
+                                visible: fsTitleClip.overflows
+                                spacing: 7
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.trackTitle
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 19
+                                    font.weight: Font.Bold
+                                    color: "#ebffffff"
+                                }
+
+                                Rectangle {
+                                    visible: root.trackIsExplicit && root.trackTitle.length > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 16
+                                    height: 16
+                                    radius: 3.5
+                                    color: "#73ffffff"
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "E"
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: 10
+                                        font.weight: Font.Bold
+                                        color: "#d9000000"
+                                    }
+                                }
+                            }
+
+                            SequentialAnimation on x {
+                                running: root.isOpen && root.visible && fsBackdropLayer.winActive && fsTitleClip.overflows && !Theme.effectiveReducePlayerMotion
+                                loops: Animation.Infinite
+                                PauseAnimation { duration: 1500 }
+                                NumberAnimation {
+                                    from: 0
+                                    to: -(fsTitleCopy1.implicitWidth + fsTitleClip.gapPx)
+                                    duration: Math.max(2500, Math.round((fsTitleCopy1.implicitWidth + fsTitleClip.gapPx) * 28))
+                                    easing.type: Easing.Linear
+                                }
+                                PropertyAction { value: 0 }
+                            }
+                        }
+
+                        onOverflowsChanged: if (!overflows) fsTitleTrack.x = 0
+                        Connections {
+                            target: root
+                            function onTrackTitleChanged() { fsTitleTrack.x = 0 }
+                            function onTrackIsExplicitChanged() { fsTitleTrack.x = 0 }
+                        }
+                    }
+
+                    Item {
+                        id: fsSubClip
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: fsSubCopy1.implicitHeight
+                        clip: true
+                        readonly property real gapPx: 48
+                        readonly property real fadePx: 32
+                        readonly property bool overflows: fsSubCopy1.implicitWidth > width + 2
+                        readonly property real loopSpan: fsSubCopy1.implicitWidth + gapPx
+                        readonly property real fadeStop: Math.min(0.22, fadePx / Math.max(1, width))
+                        readonly property real leftFadeStrength: !overflows ? 0.0 : Math.min(
+                            Math.min(1.0, Math.max(0.0, -fsSubTrack.x / fadePx)),
+                            Math.min(1.0, Math.max(0.0, (loopSpan + fsSubTrack.x) / fadePx))
+                        )
+                        property int artistHoverCount: 0
+                        readonly property bool subHovered: artistHoverCount > 0 || fsAlbumM1.containsMouse || fsAlbumM2.containsMouse
+                        layer.enabled: overflows && root.visible
+                        layer.smooth: true
+                        layer.textureSize: Qt.size(Math.max(1, Math.round(width * fsMetaRow.fsDpr)), Math.max(1, Math.round(height * fsMetaRow.fsDpr)))
+                        layer.effect: ShaderEffect {
+                            property real uFadeStop: fsSubClip.fadeStop
+                            property real uLeftStrength: fsSubClip.leftFadeStrength
+                            property real uRightStrength: 1.0
+                            fragmentShader: "qrc:/shaders/marquee_fade.frag.qsb"
+                        }
+
+                        Row {
+                            id: fsSubTrack
+                            x: 0
+                            spacing: fsSubClip.gapPx
+
+                            Row {
+                                id: fsSubCopy1
+                                spacing: 0
+
+                                Row {
+                                    visible: root.artistSegments.length > 0
+                                    spacing: 0
+
+                                    Repeater {
+                                        model: root.artistSegments
+                                        delegate: Text {
+                                            required property var modelData
+                                            text: modelData.text
+                                            font.family: Typography.fontFamily
+                                            font.pixelSize: 15
+                                            font.weight: Font.Medium
+                                            font.underline: modelData.isArtist && fsSegMouse1.containsMouse
+                                            color: (modelData.isArtist && fsSegMouse1.containsMouse) ? "#ffffff" : "#99ffffff"
+
+                                            MouseArea {
+                                                id: fsSegMouse1
+                                                anchors.fill: parent
+                                                enabled: modelData.isArtist
+                                                hoverEnabled: enabled
+                                                onContainsMouseChanged: fsSubClip.artistHoverCount = Math.max(0, fsSubClip.artistHoverCount + (containsMouse ? 1 : -1))
+                                                onClicked: {
+                                                    root.close()
+                                                    root.artistClicked(modelData.artistId || "", modelData.artistName || "")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: root.artistSegments.length > 0 && root.trackAlbum.length > 0
+                                    text: " — "
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 15
+                                    color: "#70ffffff"
+                                }
+
+                                Text {
+                                    visible: root.trackAlbum.length > 0
+                                    text: root.trackAlbum
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 15
+                                    font.underline: fsAlbumM1.containsMouse
+                                    color: fsAlbumM1.containsMouse ? "#ffffff" : "#88ffffff"
+
+                                    MouseArea {
+                                        id: fsAlbumM1
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: {
+                                            root.close()
+                                            root.albumClicked(root.trackAlbumId, root.trackAlbum)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row {
+                                visible: fsSubClip.overflows
+                                spacing: 0
+
+                                Row {
+                                    visible: root.artistSegments.length > 0
+                                    spacing: 0
+
+                                    Repeater {
+                                        model: root.artistSegments
+                                        delegate: Text {
+                                            required property var modelData
+                                            text: modelData.text
+                                            font.family: Typography.fontFamily
+                                            font.pixelSize: 15
+                                            font.weight: Font.Medium
+                                            font.underline: modelData.isArtist && fsSegMouse2.containsMouse
+                                            color: (modelData.isArtist && fsSegMouse2.containsMouse) ? "#ffffff" : "#99ffffff"
+
+                                            MouseArea {
+                                                id: fsSegMouse2
+                                                anchors.fill: parent
+                                                enabled: modelData.isArtist
+                                                hoverEnabled: enabled
+                                                onContainsMouseChanged: fsSubClip.artistHoverCount = Math.max(0, fsSubClip.artistHoverCount + (containsMouse ? 1 : -1))
+                                                onClicked: {
+                                                    root.close()
+                                                    root.artistClicked(modelData.artistId || "", modelData.artistName || "")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: root.artistSegments.length > 0 && root.trackAlbum.length > 0
+                                    text: " — "
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 15
+                                    color: "#70ffffff"
+                                }
+
+                                Text {
+                                    visible: root.trackAlbum.length > 0
+                                    text: root.trackAlbum
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 15
+                                    font.underline: fsAlbumM2.containsMouse
+                                    color: fsAlbumM2.containsMouse ? "#ffffff" : "#88ffffff"
+
+                                    MouseArea {
+                                        id: fsAlbumM2
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: {
+                                            root.close()
+                                            root.albumClicked(root.trackAlbumId, root.trackAlbum)
+                                        }
+                                    }
+                                }
+                            }
+
+                            SequentialAnimation on x {
+                                running: root.isOpen && root.visible && fsBackdropLayer.winActive && fsSubClip.overflows && !Theme.effectiveReducePlayerMotion && !fsSubClip.subHovered
+                                loops: Animation.Infinite
+                                PauseAnimation { duration: 1500 }
+                                NumberAnimation {
+                                    from: 0
+                                    to: -(fsSubCopy1.implicitWidth + fsSubClip.gapPx)
+                                    duration: Math.max(2500, Math.round((fsSubCopy1.implicitWidth + fsSubClip.gapPx) * 28))
+                                    easing.type: Easing.Linear
+                                }
+                                PropertyAction { value: 0 }
+                            }
+                        }
+
+                        onOverflowsChanged: if (!overflows) fsSubTrack.x = 0
+                        Connections {
+                            target: root
+                            function onTrackArtistChanged() { fsSubTrack.x = 0 }
+                            function onTrackArtistsJsonChanged() { fsSubTrack.x = 0 }
+                            function onTrackAlbumChanged() { fsSubTrack.x = 0 }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 28
+                    height: 28
+                    radius: 14
+                    color: root.isFavorited
+                        ? "transparent"
+                        : (fsFavM.pressed ? "#44ffffff" : (fsFavM.containsMouse ? "#38ffffff" : "#24ffffff"))
+                    Behavior on color { ColorAnimation { duration: 110 } }
+
+                    SvgIcon {
+                        anchors.centerIn: parent
+                        width: root.isFavorited ? 30 : 14
+                        height: root.isFavorited ? 30 : 14
+                        iconWidth: root.isFavorited ? 30 : 14
+                        iconHeight: root.isFavorited ? 30 : 14
+                        source: root.isFavorited ? "qrc:/icons/player/favorite-on.svg" : "qrc:/icons/actions/favorite.svg"
+                        iconColor: root.isFavorited
+                            ? (fsFavM.pressed ? "#ffffff" : (fsFavM.containsMouse ? "#f5ffffff" : "#e6ffffff"))
+                            : "#e6ffffff"
+                    }
+
+                    MouseArea {
+                        id: fsFavM
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: root.favoriteRequested()
+                    }
+                }
+
+                Rectangle {
+                    id: fsMoreBtn
+                    width: 28
+                    height: 28
+                    radius: 14
+                    color: fsMoreM.containsMouse ? "#38ffffff" : "#24ffffff"
+                    Behavior on color { ColorAnimation { duration: 110 } }
+
+                    SvgIcon {
+                        anchors.centerIn: parent
+                        width: 14
+                        height: 14
+                        iconWidth: 14
+                        iconHeight: 14
+                        source: "qrc:/icons/actions/more.svg"
+                        iconColor: "#e6ffffff"
+                    }
+
+                    MouseArea {
+                        id: fsMoreM
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            if (!root.playerBridge || !root.playerBridge.has_track) return
+                            const pt = fsMoreBtn.mapToGlobal(fsMoreBtn.width / 2, 0)
+                            root.contextMenuRequested({
+                                id: root.playerBridge.track_id,
+                                kind: root.playerBridge.track_kind || "songs",
+                                title: root.playerBridge.track_title,
+                                artist_name: root.playerBridge.track_artist,
+                                album_name: root.playerBridge.track_album,
+                                artwork_url: root.playerBridge.track_artwork_url,
+                                artist_id: root.playerBridge.track_artist_id,
+                                album_id: root.playerBridge.track_album_id
+                            }, pt.x, pt.y)
+                        }
+                    }
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+
+            // @slot ProgressSlider id=fsCustomProgress selector="FullscreenPlayer Slider" fraction="root.isLiveStream ? 1.0 : root.progressFrac" isPlaying="root.playerBridge ? root.playerBridge.is_playing : false" isLoading="root.playerBridge ? root.playerBridge.is_loading : false" isScrubbing=root.isScrubbing pressed=fsScrubM.pressed durationMs="root.isLiveStream ? 0 : root.durMs" trackHeight=6 handleHeight=24 inactiveFallback="#38ffffff" windowActive=fsBackdropLayer.winActive slotHeight=26
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 16
+
+                // @style "FullscreenPlayer Slider::track" keep-radius
+                Rectangle {
+                    id: fsTrackBg
+                    readonly property bool isLoading: root.playerBridge ? root.playerBridge.is_loading : false
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: (!root.isLiveStream && (fsScrubM.containsMouse || root.isScrubbing)) ? 7 : 5
+                    radius: height / 2
+                    color: "#38ffffff"
+                    clip: true
+                    Behavior on height { NumberAnimation { duration: 100 } }
+
+                    // @style "FullscreenPlayer Slider::track:active" keep-radius
+                    Rectangle {
+                        width: root.isLiveStream ? (fsTrackBg.isLoading ? 0 : parent.width) : Math.round(parent.width * root.progressFrac * 2) / 2
+                        height: parent.height
+                        radius: height / 2
+                        color: "#ebffffff"
+                    }
+
+                    // Apple Music-style loading shimmer masked to the rounded track
+                    Rectangle {
+                        id: fsShimmerMask
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: "#ffffff"
+                        visible: false
+                        readonly property real dpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+                        layer.enabled: fsShimmerClip.visible
+                        layer.smooth: true
+                        layer.textureSize: Qt.size(Math.max(1, Math.round(width * dpr)), Math.max(1, Math.round(height * dpr)))
+                    }
+
+                    Item {
+                        id: fsShimmerClip
+                        anchors.fill: parent
+                        visible: fsTrackBg.isLoading && parent.width > 0 && parent.height > 0
+                        clip: true
+                        layer.enabled: visible
+                        layer.smooth: true
+                        layer.textureSize: fsShimmerMask.layer.textureSize
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskSource: fsShimmerMask
+                        }
+
+                        Rectangle {
+                            id: fsShimmerSweep
+                            width: Math.max(72, parent.width * 0.72)
+                            height: parent.height
+                            radius: height / 2
+                            y: 0
+                            x: Theme.effectiveReducePlayerMotion ? ((parent.width - width) * 0.5) : -width
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0.0; color: "#00ffffff" }
+                                GradientStop { position: 0.35; color: "#e6ffffff" }
+                                GradientStop { position: 0.65; color: "#e6ffffff" }
+                                GradientStop { position: 1.0; color: "#00ffffff" }
+                            }
+
+                            NumberAnimation on x {
+                                running: fsTrackBg.isLoading && root.isOpen && root.visible && fsTrackBg.visible && fsBackdropLayer.winActive && !Theme.effectiveReducePlayerMotion
+                                from: -fsShimmerSweep.width
+                                to: fsTrackBg.width
+                                duration: 1500
+                                easing.type: Easing.InOutSine
+                                loops: Animation.Infinite
+                            }
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: fsScrubM
+                    anchors.fill: parent
+                    enabled: !root.isLiveStream && root.durMs > 0
+                    hoverEnabled: true
+                    onPressed: (mouse) => {
+                        root.isScrubbing = true
+                        root.scrubFraction = Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width)))
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (root.isScrubbing) {
+                            root.scrubFraction = Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width)))
+                        }
+                    }
+                    onReleased: (mouse) => {
+                        const f = Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width)))
+                        root.scrubFraction = f
+                        root.isScrubbing = false
+                        if (root.playerBridge) root.playerBridge.seek_fraction(f)
+                    }
+                    onCanceled: root.isScrubbing = false
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 18
+
+                RowLayout {
+                    anchors.fill: parent
+
+                    Text {
+                        text: root.isLiveStream ? Strings.t("ASE.Web.Music.MediaComponents.Common.Badge.Live") : root.formatTime(root.displayedPosMs)
+                        font.family: Typography.fontFamily
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        font.features: ({ "tnum": 1 })
+                        color: "#99ffffff"
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Text {
+                        text: root.isLiveStream
+                            ? "Apple Music Radio"
+                            : (root.durMs > 0 ? ("-" + root.formatTime(Math.max(0, root.durMs - root.displayedPosMs))) : "0:00")
+                        font.family: Typography.fontFamily
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        font.features: ({ "tnum": 1 })
+                        color: "#99ffffff"
+                    }
+                }
+
+                Item {
+                    id: fsQualityBadgeAnchor
+                    readonly property bool singEnabled: !!(root.playerBridge && root.playerBridge.sing_enabled)
+                    readonly property string rawBadgeText: root.playerBridge ? root.playerBridge.audio_badge : ""
+                    readonly property string badgeText: singEnabled && rawBadgeText !== "PREVIEW" ? "Sing" : rawBadgeText
+                    readonly property string detailText: isSingBadge ? "" : (root.playerBridge ? root.playerBridge.audio_detail : "")
+                    readonly property bool isLossless: !singEnabled && (badgeText === "Lossless" || badgeText === "Hi-Res Lossless")
+                    readonly property bool isDolby: !singEnabled && badgeText.toLowerCase().indexOf("dolby") !== -1
+                    readonly property bool isSingBadge: badgeText === "Sing"
+                    visible: badgeText.length > 0 && !root.isLiveStream
+                    anchors.centerIn: parent
+                    width: badgeInnerRow.implicitWidth + 10
+                    height: 18
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 4
+                        color: fsBadgeMouse.containsMouse || root.showAudioPopover ? "#26ffffff" : "transparent"
+
+                        RowLayout {
+                            id: badgeInnerRow
+                            anchors.centerIn: parent
+                            spacing: 4
+
+                            SvgIcon {
+                                visible: fsQualityBadgeAnchor.isLossless || fsQualityBadgeAnchor.isDolby
+                                Layout.preferredWidth: 14
+                                Layout.preferredHeight: fsQualityBadgeAnchor.isDolby ? 10 : 9
+                                iconWidth: 14
+                                iconHeight: fsQualityBadgeAnchor.isDolby ? 10 : 9
+                                source: fsQualityBadgeAnchor.isDolby ? "qrc:/icons/badges/dolby.svg" : "qrc:/icons/badges/lossless.svg"
+                                iconColor: "#ccffffff"
+                            }
+
+                            Item {
+                                Layout.preferredWidth: badgeTextItem.implicitWidth
+                                Layout.preferredHeight: badgeTextItem.implicitHeight
+
+                                Text {
+                                    id: badgeTextItem
+                                    text: fsQualityBadgeAnchor.badgeText
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: fsQualityBadgeAnchor.isSingBadge ? 11 : 10
+                                    font.weight: Font.DemiBold
+                                    color: fsQualityBadgeAnchor.isSingBadge ? "#88ffffff" : "#ccffffff"
+                                    layer.enabled: root.isOpen && root.visible && fsQualityBadgeAnchor.isSingBadge && !Theme.effectiveReducePlayerMotion
+                                }
+
+                                Item {
+                                    id: singShimmerWrapper
+                                    readonly property int glowPad: 10
+                                    visible: root.isOpen && root.visible && fsQualityBadgeAnchor.isSingBadge && !Theme.effectiveReducePlayerMotion
+                                    x: -glowPad
+                                    y: -glowPad
+                                    width: badgeTextItem.implicitWidth + glowPad * 2
+                                    height: badgeTextItem.implicitHeight + glowPad * 2
+                                    z: 1
+                                    // Explicit transparent padding around the masked letters lets the
+                                    // MultiEffect blur radiate outward at 1:1 scale (autoPaddingEnabled: false).
+                                    layer.enabled: visible
+                                    layer.smooth: true
+
+                                    Item {
+                                        id: singShimmerMask
+                                        x: singShimmerWrapper.glowPad
+                                        y: singShimmerWrapper.glowPad
+                                        width: badgeTextItem.implicitWidth
+                                        height: badgeTextItem.implicitHeight
+                                        clip: true
+                                        layer.enabled: singShimmerWrapper.visible
+                                        layer.effect: MultiEffect {
+                                            maskEnabled: true
+                                            maskSource: badgeTextItem
+                                        }
+
+                                        Rectangle {
+                                            id: singShimmerSweep
+                                            width: Math.max(18, parent.width * 0.85)
+                                            height: parent.height
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            x: -width
+                                            gradient: Gradient {
+                                                orientation: Gradient.Horizontal
+                                                GradientStop { position: 0.0; color: "#00ffffff" }
+                                                GradientStop { position: 0.5; color: "#ffffffff" }
+                                                GradientStop { position: 1.0; color: "#00ffffff" }
+                                            }
+
+                                            SequentialAnimation on x {
+                                                running: root.isOpen && root.visible && fsBackdropLayer.winActive && fsQualityBadgeAnchor.visible && fsQualityBadgeAnchor.isSingBadge && !Theme.effectiveReducePlayerMotion
+                                                loops: Animation.Infinite
+                                                NumberAnimation {
+                                                    from: -singShimmerSweep.width
+                                                    to: badgeTextItem.implicitWidth + 6
+                                                    duration: 2400
+                                                    easing.type: Easing.InOutSine
+                                                }
+                                                PauseAnimation { duration: 700 }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                MultiEffect {
+                                    visible: root.isOpen && root.visible && fsQualityBadgeAnchor.isSingBadge && !Theme.effectiveReducePlayerMotion
+                                    anchors.fill: singShimmerWrapper
+                                    z: 0
+                                    source: singShimmerWrapper
+                                    autoPaddingEnabled: false
+                                    blurEnabled: true
+                                    blur: 0.65
+                                    blurMax: 12
+                                    brightness: 0.25
+                                    opacity: 0.85
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: fsBadgeMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                root.langMenuOpen = false
+                                root.showAudioPopover = !root.showAudioPopover
+                            }
+                        }
+                    }
+                }
+                }
+            }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+
+            FsTransportButton {
+                iconSource: "qrc:/icons/player/shuffle.svg"
+                iconSize: 19
+                buttonSize: 38
+                enabled: !root.isRadioEpisode && !root.isLiveStream
+                opacity: enabled ? 1.0 : 0.28
+                active: enabled && (root.playerBridge ? root.playerBridge.is_shuffled : false)
+                onClicked: if (root.playerBridge) root.playerBridge.toggle_shuffle()
+            }
+
+            Item { Layout.fillWidth: true }
+
+            FsTransportButton {
+                iconSource: root.isRadioEpisode ? "qrc:/icons/player/seek-back-30.svg" : "qrc:/icons/player/previous.svg"
+                iconSize: root.isRadioEpisode ? 30 : 28
+                buttonSize: 44
+                isTonal: true
+                enabled: !root.isLiveStream
+                opacity: enabled ? 1.0 : 0.28
+                iconColorOverride: "#f2ffffff"
+                onClicked: {
+                    if (!root.playerBridge) return
+                    if (root.isRadioEpisode) {
+                        root.playerBridge.seek_ms(Math.max(0, root.posMs - 30000))
+                    } else {
+                        root.playerBridge.previous_track()
+                    }
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            FsTransportButton {
+                iconSource: (root.playerBridge && root.playerBridge.is_playing) ? "qrc:/icons/player/pause.svg" : "qrc:/icons/player/play.svg"
+                iconSize: 34
+                buttonSize: 52
+                triggerOnPress: true
+                isHero: true
+                iconColorOverride: "#ffffff"
+                onClicked: if (root.playerBridge) root.playerBridge.toggle_play()
+            }
+
+            Item { Layout.fillWidth: true }
+
+            FsTransportButton {
+                iconSource: root.isRadioEpisode ? "qrc:/icons/player/seek-forward-30.svg" : "qrc:/icons/player/next.svg"
+                iconSize: root.isRadioEpisode ? 30 : 28
+                buttonSize: 44
+                isTonal: true
+                enabled: !root.isLiveStream
+                opacity: enabled ? 1.0 : 0.28
+                iconColorOverride: "#f2ffffff"
+                onClicked: {
+                    if (!root.playerBridge) return
+                    if (root.isRadioEpisode) {
+                        root.playerBridge.seek_ms(root.durMs > 0 ? Math.min(root.durMs, root.posMs + 30000) : (root.posMs + 30000))
+                    } else {
+                        root.playerBridge.next_track()
+                    }
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            FsTransportButton {
+                iconSource: (root.playerBridge && root.playerBridge.repeat_mode === 1) ? "qrc:/icons/player/repeat-one.svg" : "qrc:/icons/player/repeat.svg"
+                iconSize: 19
+                buttonSize: 38
+                enabled: !root.isRadioEpisode && !root.isLiveStream
+                opacity: enabled ? 1.0 : 0.28
+                active: enabled && (root.playerBridge ? root.playerBridge.repeat_mode > 0 : false)
+                onClicked: if (root.playerBridge) root.playerBridge.cycle_repeat()
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 12
+
+            SvgIcon {
+                Layout.alignment: Qt.AlignVCenter
+                width: 18
+                height: 18
+                iconWidth: 18
+                iconHeight: 18
+                source: (root.playerBridge && root.playerBridge.is_muted) ? "qrc:/icons/player/volume-mute.svg" : "qrc:/icons/player/volume-low.svg"
+                iconColor: "#b3ffffff"
+
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    onClicked: if (root.playerBridge) root.playerBridge.toggle_mute()
+                }
+            }
+
+            // @slot Slider id=fsCustomVol selector="FullscreenPlayer Slider" fraction=root.volLevel pressed=root.isVolDragging hovered=fsVolMouse.containsMouse trackHeight=12 handleHeight=22 inactiveFallback="#38ffffff" slotHeight=24
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 20
+
+                // @style "FullscreenPlayer Slider::track" keep-radius
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    height: (fsVolMouse.containsMouse || root.isVolDragging) ? 8 : 6
+                    radius: height / 2
+                    color: "#38ffffff"
+                    Behavior on height { NumberAnimation { duration: 100 } }
+
+                    // @style "FullscreenPlayer Slider::track:active" keep-radius
+                    Rectangle {
+                        width: parent.width * root.volLevel
+                        height: parent.height
+                        radius: height / 2
+                        color: "#ebffffff"
+                    }
+                }
+
+                Rectangle {
+                    width: 13
+                    height: 13
+                    radius: 6.5
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: Math.max(0, Math.min(parent.width - width, parent.width * root.volLevel - width / 2))
+                    color: "#ffffff"
+                    opacity: (fsVolMouse.containsMouse || root.isVolDragging) ? 1.0 : 0.85
+                }
+
+                MouseArea {
+                    id: fsVolMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onPressed: (mouse) => {
+                        root.isVolDragging = true
+                        if (root.playerBridge) root.playerBridge.set_volume_level(Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width))))
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (root.isVolDragging && root.playerBridge) {
+                            root.playerBridge.set_volume_level(Math.max(0.0, Math.min(1.0, mouse.x / Math.max(1, width))))
+                        }
+                    }
+                    onReleased: root.isVolDragging = false
+                    onCanceled: root.isVolDragging = false
+                }
+            }
+
+            SvgIcon {
+                Layout.alignment: Qt.AlignVCenter
+                width: 20
+                height: 20
+                iconWidth: 20
+                iconHeight: 20
+                source: "qrc:/icons/player/volume.svg"
+                iconColor: "#b3ffffff"
+
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    onClicked: if (root.playerBridge) root.playerBridge.set_volume_level(1.0)
+                }
+            }
+        }
+
+        Item {
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            Layout.preferredHeight: 40
+
+            RowLayout {
+                id: fsModeRow
+                anchors.centerIn: parent
+                spacing: root.isPortrait ? Math.max(56, Math.round((parent.width - 3 * 38) * 0.28)) : 28
+
+                FsTransportButton {
+                    iconSource: root.rightPaneMode === "lyrics" ? "qrc:/icons/player/lyrics-filled.svg" : "qrc:/icons/player/lyrics.svg"
+                    iconSize: 21
+                    buttonSize: 38
+                    active: root.rightPaneMode === "lyrics"
+                    opacity: (root.hasLyrics || root.rightPaneMode === "lyrics") ? 1.0 : 0.45
+                    onClicked: {
+                        root.langMenuOpen = false
+                        root.rightPaneMode = (root.rightPaneMode === "lyrics") ? "clean" : "lyrics"
+                        if (root.rightPaneMode === "lyrics") {
+                            if (root.isPortrait && portraitLyricsView) {
+                                portraitLyricsView.userScrolling = false
+                                Qt.callLater(() => portraitLyricsView.forceScrollToActive())
+                            } else if (!root.isPortrait && fsYouLyView) {
+                                Qt.callLater(() => fsYouLyView.forceScrollToActive())
+                            }
+                        }
+                    }
+                }
+
+                FsTransportButton {
+                    iconSource: (root.playerBridge && root.playerBridge.cast_connected) ? "qrc:/icons/player/cast-connected.svg" : "qrc:/icons/player/cast.svg"
+                    iconSize: 20
+                    buttonSize: 38
+                    active: root.playerBridge ? (root.playerBridge.cast_connected || root.playerBridge.cast_connecting) : false
+                    onClicked: root.castRequested()
+                }
+
+                FsTransportButton {
+                    iconSource: root.rightPaneMode === "queue" ? "qrc:/icons/player/queue-filled.svg" : "qrc:/icons/player/queue.svg"
+                    iconSize: 21
+                    buttonSize: 38
+                    active: root.rightPaneMode === "queue"
+                    onClicked: {
+                        root.langMenuOpen = false
+                        root.rightPaneMode = (root.rightPaneMode === "queue") ? "clean" : "queue"
                     }
                 }
             }

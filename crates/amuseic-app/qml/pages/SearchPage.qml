@@ -18,6 +18,7 @@ ColumnLayout {
     property string searchScope: Theme.searchScope
     property var appBridge: null
     property bool isActiveEntry: false
+    property bool isPortrait: false
     property bool pageActive: true
     property bool hasActiveQuery: false
     property real scrollY: 0
@@ -46,6 +47,10 @@ ColumnLayout {
     }
 
     function focusInput() {
+        if (root.isPortrait) {
+            portraitSearchInput.forceActiveFocus()
+            return
+        }
         focusRequested()
     }
 
@@ -216,12 +221,161 @@ ColumnLayout {
 
     Item {
         id: searchBarSpacer
+        visible: !root.isPortrait
         readonly property bool inlineMode: width >= 660
         Layout.fillWidth: true
         Layout.leftMargin: root.gutter
         Layout.rightMargin: root.gutter
         Layout.topMargin: 14
         Layout.preferredHeight: inlineMode ? 42 : 84
+    }
+
+    ColumnLayout {
+        id: portraitSearchHeader
+        visible: root.isPortrait
+        Layout.fillWidth: true
+        Layout.leftMargin: root.gutter
+        Layout.rightMargin: root.gutter
+        Layout.topMargin: Theme.mobileHeaderHeight + 4
+        spacing: 14
+
+        Text {
+            Layout.fillWidth: true
+            text: Strings.t("ASE.Web.Music.Search.Pageheader")
+            font.family: Typography.fontFamily
+            font.pixelSize: Typography.largeTitleSize
+            font.weight: Font.Bold
+            color: Theme.systemPrimary
+            elide: Text.ElideRight
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 44
+            radius: 22
+            color: Theme.isDark ? "#1affffff" : "#0f000000"
+            border.width: portraitSearchInput.activeFocus ? 1.5 : 1
+            border.color: portraitSearchInput.activeFocus ? Theme.accentColor : Theme.navigationBorderColor
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.IBeamCursor
+                onClicked: portraitSearchInput.forceActiveFocus()
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 12
+                spacing: 10
+
+                SvgIcon {
+                    Layout.preferredWidth: 16
+                    Layout.preferredHeight: 16
+                    iconWidth: 16
+                    iconHeight: 16
+                    source: "qrc:/icons/nav/search.svg"
+                    iconColor: Theme.systemSecondary
+                }
+
+                TextInput {
+                    id: portraitSearchInput
+                    Layout.fillWidth: true
+                    verticalAlignment: TextInput.AlignVCenter
+                    text: root.queryText
+                    onTextEdited: {
+                        root.queryText = text
+                        root.searchEdited(text)
+                    }
+                    onAccepted: root.searchSubmitted(text)
+                    font.family: Typography.fontFamily
+                    font.pixelSize: Typography.bodySize
+                    color: Theme.systemPrimary
+                    clip: true
+                    selectByMouse: true
+                    Keys.onEscapePressed: portraitSearchInput.focus = false
+
+                    Text {
+                        anchors.fill: parent
+                        verticalAlignment: Text.AlignVCenter
+                        visible: portraitSearchInput.text.length === 0
+                        text: Strings.t("ASE.Web.Music.Search.Pageheader")
+                        font: portraitSearchInput.font
+                        color: Theme.systemTertiary
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Rectangle {
+                    visible: root.queryText.length > 0
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                    radius: 11
+                    color: portraitClearM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary
+
+                    SvgIcon {
+                        anchors.centerIn: parent
+                        width: 10
+                        height: 10
+                        iconWidth: 10
+                        iconHeight: 10
+                        source: "qrc:/icons/ui/close.svg"
+                        iconColor: Theme.systemSecondary
+                    }
+
+                    MouseArea {
+                        id: portraitClearM
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.queryText = ""
+                            root.searchCleared()
+                            portraitSearchInput.forceActiveFocus()
+                        }
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            visible: root.isAuthenticated && (root.queryText.length > 0 || root.hasActiveQuery)
+            Layout.fillWidth: true
+            spacing: 8
+
+            Repeater {
+                model: [
+                    { key: "apple_music", label: Strings.t("ASE.Web.Music.AppleMusic") },
+                    { key: "library", label: Strings.t("ASE.Web.Music.Your.Library") }
+                ]
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool selected: root.searchScope === modelData.key
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 32
+                    radius: 16
+                    color: selected ? Theme.accentColor : (Theme.isDark ? "#1affffff" : "#0f000000")
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: modelData.label
+                        font.family: Typography.fontFamily
+                        font.pixelSize: Typography.calloutSize
+                        font.weight: selected ? Font.DemiBold : Font.Medium
+                        color: selected ? "#ffffff" : Theme.systemPrimary
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.searchScope = modelData.key
+                            root.scopeChanged(modelData.key, root.queryText)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Spinner {
@@ -567,18 +721,20 @@ ColumnLayout {
             Flow {
                 id: categoryFlow
                 width: parent.width
-                spacing: 16
+                spacing: root.isPortrait ? 12 : 16
 
                 Repeater {
                     model: root.effectiveCategoryShelf ? (root.effectiveCategoryShelf.items || []) : []
                     delegate: Item {
                         required property var modelData
-                        width: Math.max(170, Math.floor((categoryFlow.width - 48) / 4))
-                        height: Math.round(width * 0.56)
+                        width: root.isPortrait
+                            ? Math.max(120, Math.floor((categoryFlow.width - 12) / 2))
+                            : Math.max(170, Math.floor((categoryFlow.width - 48) / 4))
+                        height: Math.round(width * (root.isPortrait ? 0.62 : 0.56))
 
                         ArtworkImage {
                             anchors.fill: parent
-                            cornerRadius: 10
+                            cornerRadius: root.isPortrait ? 12 : 10
                             sourceUrl: modelData.artwork_url || ""
                             bgColor: modelData.bg_color || ""
                         }

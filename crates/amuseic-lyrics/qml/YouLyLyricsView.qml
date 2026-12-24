@@ -34,7 +34,8 @@ Item {
     readonly property bool _debugDeactivate: bridge.is_debug_deactivate()
     property string fontFamily: Qt.application.font.family
     property real fontSizePx: baseFontSize
-    property real scrollPaddingTopPx: Math.round(height * (fullscreenMode ? 0.36 : 0.25))
+    property real scrollPaddingTopRatio: -1
+    property real scrollPaddingTopPx: Math.round(height * (scrollPaddingTopRatio >= 0 ? scrollPaddingTopRatio : (fullscreenMode ? 0.36 : 0.25)))
     property real blurAmountEm: 0.07
     property real blurAmountNearEm: 0.035
     readonly property real dpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
@@ -776,6 +777,7 @@ Item {
     onHeightChanged: _scheduleResizeRemeasure()
     onFontSizePxChanged: _scheduleResizeRemeasure()
     onFontFamilyChanged: _scheduleResizeRemeasure()
+    onScrollPaddingTopPxChanged: _scheduleResizeRemeasure()
 
     Timer {
         id: remeasureTimer

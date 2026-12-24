@@ -78,6 +78,7 @@ pub enum Route {
         term: String,
         scope: Option<String>,
     },
+    Library,
     LibrarySongs,
     LibraryDownloaded,
     LibraryDownloadedAlbum {
@@ -418,6 +419,7 @@ impl Route {
                 },
                 None => Self::SearchLanding,
             },
+            ["library"] => Self::Library,
             ["library", "songs"] => Self::LibrarySongs,
             ["library", "downloaded"] => Self::LibraryDownloaded,
             ["library", "downloaded", "album", id] => Self::LibraryDownloadedAlbum {
@@ -555,6 +557,7 @@ impl Route {
             Self::SearchResults { term, scope: None } => {
                 format!("/search?term={}", percent_encode_component(term))
             }
+            Self::Library => "/library".into(),
             Self::LibrarySongs => "/library/songs".into(),
             Self::LibraryDownloaded => "/library/downloaded".into(),
             Self::LibraryDownloadedAlbum { id } => format!("/library/downloaded/album/{id}"),
@@ -832,6 +835,7 @@ mod tests {
     fn library_paths_round_trip() {
         let id = || "l.42".to_owned();
         let cases = [
+            ("/library", Route::Library),
             ("/library/songs", Route::LibrarySongs),
             ("/library/downloaded", Route::LibraryDownloaded),
             (

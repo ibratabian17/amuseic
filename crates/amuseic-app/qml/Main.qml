@@ -408,6 +408,7 @@ ApplicationWindow {
     readonly property bool fullscreenCoversMain: fullscreenPlayer.isOpen
         && fullscreenPlayer.item.opacity >= 0.999
         && fullscreenPlayer.item.slideOffsetY <= 0.5
+        && fullscreenPlayer.item.dragOffsetY <= 0.5
     readonly property bool appHidden: Qt.application.state === Qt.ApplicationHidden
         || Qt.application.state === Qt.ApplicationSuspended
     readonly property bool mainWindowVisibleOnScreen: root.visible
@@ -432,8 +433,8 @@ ApplicationWindow {
         && lyricsBridge.has_lyrics
     onKeepAwakeForLyricsChanged: bridge.set_keep_awake(keepAwakeForLyrics)
 
-    readonly property bool isMobileLayout: Theme.isXSmall(width)
-    readonly property int sidebarWidth: Theme.sidebarWidthFor(width)
+    readonly property bool isMobileLayout: Theme.isPortraitLayout(width, height)
+    readonly property int sidebarWidth: Theme.sidebarWidthFor(width, height)
     readonly property bool dockedSidePanel: !isMobileLayout && width >= 760
     readonly property int rightPanelWidth: Theme.layoutSidePanelWidth
     readonly property bool anySidePanelOpen: playerBridge.queue_open || playerBridge.lyrics_open
@@ -1441,18 +1442,21 @@ ApplicationWindow {
             anchors.right: parent.right
             z: Theme.zWebChrome
             drawerOpen: root.mobileDrawerOpen
-            canGoBack: Router.canGoBack
+            canGoBack: Router.canGoBack && !(/^\/(home|new|radio|library|search)\/?$/.test(Router.currentPath || ""))
             hasLeftTrafficLights: root.showMacTrafficLights
             rightWindowInset: root.topRightWindowInset
+            backdropSource: scrollViewportContainer
+            hasAmbientBg: root.effectiveBgHex.length > 0
+            isDarkAmbient: root.effectiveDarkAmbient
             onToggleDrawer: root.mobileDrawerOpen = !root.mobileDrawerOpen
             onGoBackRequested: Router.goBack(pageFlickable.contentY)
-            onAccountRequested: authModal.open()
+            onAccountRequested: authBridge.is_authenticated ? settingsModal.open("") : authModal.open()
         }
 
         Item {
             id: scrollViewportContainer
             visible: !root.fullscreenCoversMain
-            anchors.top: root.isMobileLayout ? mobileHeader.bottom : parent.top
+            anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -1731,7 +1735,8 @@ ApplicationWindow {
                     readonly property var parsedSuggestions: root.safeJsonArray(pageModel.suggestions_json)
                     readonly property string effectiveBgHex: (Theme.effectiveAmbientPageTint && pageModel.bg_color.length > 0) ? Theme.adaptedPageBg(pageModel.bg_color).toString() : ""
                     readonly property bool effectiveDarkAmbient: Theme.effectiveAmbientPageTint ? Theme.adaptedIsDark(pageModel.bg_color, pageModel.is_dark_ambient) : Theme.isDark
-                    readonly property bool artistHeroFlush: !root.isMobileLayout && root.activeSeeAllShelf === null && !pageModel.loading && pageModel.error_message.length === 0 && pageModel.route_kind === "artist"
+                    readonly property bool artistHeroFlush: root.activeSeeAllShelf === null && !pageModel.loading && pageModel.error_message.length === 0 && pageModel.route_kind === "artist"
+                    readonly property bool portraitDetailFlush: root.isMobileLayout && root.activeSeeAllShelf === null && !pageModel.loading && pageModel.error_message.length === 0 && (pageModel.route_kind === "playlist" || pageModel.route_kind === "album" || pageModel.route_kind === "artist")
 
                     visible: isActive || isPeeking
                     enabled: isActive && !scrollViewportContainer.swipeActive && !scrollViewportContainer.swipeAnimating
@@ -1895,7 +1900,7 @@ ApplicationWindow {
                 anchors.topMargin: root.contentTopInset
                 anchors.bottomMargin: root.contentBottomInset
                 contentWidth: width
-                contentHeight: pageContent.isArtistsSplitRoute ? height : Math.max(pageContent.implicitHeight + (root.bottomPlayerBarDocked ? 32 : 112), height)
+                contentHeight: pageContent.isArtistsSplitRoute ? height : Math.max(pageContent.implicitHeight + (root.isMobileLayout ? (playerBridge.has_track ? 184 : 112) : (root.bottomPlayerBarDocked ? 32 : 112)), height)
                 onContentHeightChanged: {
                     if (entryHost.pendingRestoreScrollY >= 0 && !pageModel.loading && contentHeight > height) {
                         const maxY = Math.max(0, contentHeight - height)
@@ -1934,7 +1939,7 @@ ApplicationWindow {
 
                 ColumnLayout {
                     id: pageContent
-                    readonly property bool isArtistsSplitRoute: entryHost.routePath === "/library/artist/all" || entryHost.routePath === "/library/artists" || entryHost.routePath === "/library/artists/"
+                    readonly property bool isArtistsSplitRoute: !root.isMobileLayout && (entryHost.routePath === "/library/artist/all" || entryHost.routePath === "/library/artists" || entryHost.routePath === "/library/artists/")
                     onIsArtistsSplitRouteChanged: if (isArtistsSplitRoute) pageFlickable.contentY = 0
                     x: root.contentLeftInset
                     y: 0
@@ -1981,18 +1986,18 @@ ApplicationWindow {
 
                     Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: entryHost.artistHeroFlush ? 0 : ((pageModel.route_kind === "search" || entryHost.isLibraryRoute) ? (root.isMobileLayout && (Router.canGoBack || Router.canGoForward) ? 36 : 0) : 44)
+                        Layout.preferredHeight: (entryHost.artistHeroFlush || entryHost.portraitDetailFlush) ? 0 : ((pageModel.route_kind === "search" || entryHost.isLibraryRoute) ? 0 : 44)
                         Layout.leftMargin: Theme.bodyGutterFor(root.width)
                         Layout.rightMargin: Theme.bodyGutterFor(root.width)
-                        Layout.topMargin: entryHost.artistHeroFlush ? 0 : (root.isMobileLayout ? 12 : 16)
-                        visible: !entryHost.artistHeroFlush && Layout.preferredHeight > 0
+                        Layout.topMargin: (entryHost.artistHeroFlush || entryHost.portraitDetailFlush) ? 0 : (root.isMobileLayout ? (Theme.mobileHeaderHeight + 2) : 16)
+                        visible: !entryHost.artistHeroFlush && !entryHost.portraitDetailFlush && Layout.preferredHeight > 0
 
                         RowLayout {
                             anchors.fill: parent
                             spacing: 0
 
                             RowLayout {
-                                visible: root.isMobileLayout && (Router.canGoBack || Router.canGoForward)
+                                visible: false
                                 Layout.rightMargin: 12
                                 spacing: 6
 
@@ -2226,6 +2231,7 @@ ApplicationWindow {
                         sourceComponent: Component {
                             SearchPage {
                                 id: searchPage
+                                isPortrait: root.isMobileLayout
                                 pageActive: entryHost.isActive || entryHost.isPeeking
                                 Component.onCompleted: {
                                     if (entryHost._pendingSearchQuery.length > 0) {
@@ -2308,6 +2314,7 @@ ApplicationWindow {
                         visible: active && root.activeSeeAllShelf === null && !pageModel.loading && pageModel.error_message.length === 0
                         sourceComponent: Component {
                             DetailPage {
+                                isPortrait: root.isMobileLayout
                                 externalHeroBackdrop: entryHost.artistHeroFlush
                                 heroBackdropSource: artistViewportBackdropLoader.item ? artistViewportBackdropLoader.item.heroBackdropSource : null
                         heroHeight: root.artistHeroHeight
@@ -2520,6 +2527,9 @@ ApplicationWindow {
                         sourceComponent: Component {
                             LibraryPage {
                                 id: libraryPage
+                                isPortrait: root.isMobileLayout
+                                pinsList: root.parsedPins
+                                onNewPlaylistRequested: root.newPlaylistModalOpen = true
                                 pageActive: entryHost.isActive || entryHost.isPeeking
                                 isAuthenticated: authBridge.is_authenticated
                                 currentPath: entryHost.routePath
@@ -2618,7 +2628,7 @@ ApplicationWindow {
             }
 
         RowLayout {
-            visible: root.isMobileLayout && root.artistHeroFlush && (Router.canGoBack || Router.canGoForward)
+            visible: false
             x: root.sidebarWidth + Theme.bodyGutterFor(root.width)
             y: 14
             spacing: 6
@@ -2782,7 +2792,8 @@ ApplicationWindow {
 
         SearchBarOverlay {
             id: searchBarOverlay
-            visible: !root.fullscreenCoversMain
+            visible: !root.isMobileLayout
+                     && !root.fullscreenCoversMain
                      && root.activeSeeAllShelf === null
                      && root.pageModel.error_message.length === 0
                      && root.pageModel.route_kind === "search"
@@ -2807,7 +2818,8 @@ ApplicationWindow {
 
         LibraryBarOverlay {
             id: libraryBarOverlay
-            visible: !root.fullscreenCoversMain
+            visible: !root.isMobileLayout
+                     && !root.fullscreenCoversMain
                      && root.activeSeeAllShelf === null
                      && !root.pageModel.loading
                      && root.pageModel.error_message.length === 0
@@ -2831,7 +2843,8 @@ ApplicationWindow {
 
         PlaylistBarOverlay {
             id: playlistBarOverlay
-            visible: !root.fullscreenCoversMain
+            visible: !root.isMobileLayout
+                     && !root.fullscreenCoversMain
                      && root.activeSeeAllShelf === null
                      && !root.pageModel.loading
                      && root.pageModel.error_message.length === 0
@@ -2877,7 +2890,7 @@ ApplicationWindow {
 
         PlayerBar {
             id: playerBar
-            visible: (!root.fullscreenCoversMain || playerBar.sleepTimerMenuOpen) && !root.useCustomPlayerBarSlot
+            visible: !root.isMobileLayout && (!root.fullscreenCoversMain || playerBar.sleepTimerMenuOpen) && !root.useCustomPlayerBarSlot
             fullscreen: root.fullscreenCoversMain
             dockMode: root.playerBarDock
             hasLeftTrafficLights: root.showMacTrafficLights
@@ -2910,6 +2923,40 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+
+        MobileMiniPlayer {
+            id: mobileMiniPlayer
+            visible: root.isMobileLayout && playerBridge.has_track && !root.fullscreenCoversMain
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            anchors.bottom: mobileTabBar.top
+            anchors.bottomMargin: 10
+            z: Theme.zPlayerBar
+            playerBridge: playerBridge
+            backdropSource: scrollViewportContainer
+            hasAmbientBg: root.effectiveBgHex.length > 0
+            isDarkAmbient: root.effectiveDarkAmbient
+            onExpandRequested: if (playerBridge.has_track) fullscreenPlayer.open("clean")
+        }
+
+        MobileTabBar {
+            id: mobileTabBar
+            visible: root.isMobileLayout && !root.fullscreenCoversMain
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 14
+            z: Theme.zPlayerBar
+            currentPath: Router.currentPath
+            backdropSource: scrollViewportContainer
+            hasAmbientBg: root.effectiveBgHex.length > 0
+            isDarkAmbient: root.effectiveDarkAmbient
+            onNavigateRequested: (path) => Router.navigate(path, pageFlickable ? pageFlickable.contentY : 0)
         }
 
         Loader {
@@ -2950,7 +2997,7 @@ ApplicationWindow {
                     }
                 }
             }
-            visible: status === Loader.Ready && !root.fullscreenCoversMain
+            visible: !root.isMobileLayout && status === Loader.Ready && !root.fullscreenCoversMain
             x: root.playerBarDocked ? 0 : root.contentLeftInset
             y: root.topPlayerBarDocked
                 ? 0
@@ -3369,8 +3416,8 @@ ApplicationWindow {
                 libraryToastTimer.restart()
             }
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 16 + (playerBar.visible && !root.topPlayerBarDocked ? parent.height - playerBar.y : 0)
-            anchors.horizontalCenter: playerBar.horizontalCenter
+            anchors.bottomMargin: root.isMobileLayout ? (playerBridge.has_track ? 142 : 84) : (16 + (playerBar.visible && !root.topPlayerBarDocked ? parent.height - playerBar.y : 0))
+            anchors.horizontalCenter: root.isMobileLayout ? parent.horizontalCenter : playerBar.horizontalCenter
             width: libraryToastLabel.implicitWidth + 32
             height: 36
             radius: height / 2
@@ -4753,6 +4800,7 @@ ApplicationWindow {
         if (path === "/new") return Strings.t("ASE.Web.Music.New.Pageheader")
         if (path === "/radio") return Strings.t("ASE.Web.Music.Radio.Pageheader")
         if (path.startsWith("/search")) return Strings.t("ASE.Web.Music.Search.Pageheader")
+        if (path === "/library" || path === "/library/") return Strings.t("ASE.Web.Music.Your.Library")
         if (path === "/library/recently-added") return Strings.t("ASE.Web.Music.SideBar.RecentlyAdded")
         if (path.startsWith("/library/artist")) return Strings.t("ASE.Web.Music.SideBar.Artists")
         if (path.startsWith("/library/albums")) return Strings.t("ASE.Web.Music.SideBar.Album")

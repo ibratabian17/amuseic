@@ -66,6 +66,8 @@ pub struct PlayerBridgeRust {
     pub(super) track_artwork_url: QString,
     pub(super) track_bg_color: QString,
     pub(super) track_artwork_video_url: QString,
+    pub(super) track_artwork_video_url_mobile: QString,
+    pub(super) track_hero_artwork_url: QString,
     pub(super) track_artist_id: QString,
     pub(super) track_artists_json: QString,
     pub(super) track_album_id: QString,
@@ -159,6 +161,8 @@ impl Default for PlayerBridgeRust {
             track_artwork_url: QString::default(),
             track_bg_color: QString::default(),
             track_artwork_video_url: QString::default(),
+            track_artwork_video_url_mobile: QString::default(),
+            track_hero_artwork_url: QString::default(),
             track_artist_id: QString::default(),
             track_artists_json: QString::from("[]"),
             track_album_id: QString::default(),
@@ -553,6 +557,10 @@ fn push_snapshot_to_qt(
             qobj.as_mut().set_track_is_favorited(false);
             qobj.as_mut()
                 .set_track_artwork_video_url(QString::default());
+            qobj.as_mut()
+                .set_track_artwork_video_url_mobile(QString::default());
+            qobj.as_mut()
+                .set_track_hero_artwork_url(QString::default());
             let tid = snap.track_id.clone();
             let tkind = snap.track_kind.clone();
             let talb = snap.track_album_id.clone();
@@ -636,9 +644,10 @@ fn push_snapshot_to_qt(
                     });
                 }
                 if !is_synthetic_daap {
-                shared_runtime().spawn(async move {
-                    static ART_VIDEO_CACHE: OnceLock<StdRwLock<HashMap<String, String>>> =
-                        OnceLock::new();
+                    shared_runtime().spawn(async move {
+                        type EditorialMediaCache =
+                            OnceLock<StdRwLock<HashMap<String, (String, String, String)>>>;
+                        static ART_VIDEO_CACHE: EditorialMediaCache = OnceLock::new();
                     let cache = ART_VIDEO_CACHE.get_or_init(|| StdRwLock::new(HashMap::new()));
                     let cache_key = if !talb.is_empty() {
                         talb.clone()
@@ -646,31 +655,42 @@ fn push_snapshot_to_qt(
                         tid.clone()
                     };
                     let cached = cache.read().ok().and_then(|m| m.get(&cache_key).cloned());
-                    let video_url = match cached {
+                    let (sq_url, tall_url, hero_url) = match cached {
                         Some(v) => v,
                         None => {
                             let client = Arc::clone(shared_client());
                             let (sf, lang) = current_locale();
-                            let v = endpoints::fetch_track_editorial_video(
+                            let v = endpoints::fetch_track_editorial_media(
                                 &client, &sf, &lang, &tid, &talb, &tkind,
                             )
                             .await;
                             if let Ok(mut m) = cache.write() {
                                 if m.len() >= 256
-                                    && let Some(evict_key) = m.keys().next().cloned() {
-                                        m.remove(&evict_key);
-                                    }
+                                    && let Some(evict_key) = m.keys().next().cloned()
+                                {
+                                    m.remove(&evict_key);
+                                }
                                 m.insert(cache_key, v.clone());
                             }
                             v
                         }
                     };
-                    if !video_url.is_empty() {
+                    if !sq_url.is_empty() || !tall_url.is_empty() || !hero_url.is_empty() {
                         let expected = QString::from(&tid);
-                        let vq = QString::from(&video_url);
+                        let sq_q = QString::from(&sq_url);
+                        let tall_q = QString::from(&tall_url);
+                        let hero_q = QString::from(&hero_url);
                         let _ = qt_thread_artvid.queue(move |mut q| {
                             if q.track_id() == &expected {
-                                q.as_mut().set_track_artwork_video_url(vq);
+                                if !sq_q.is_empty() {
+                                    q.as_mut().set_track_artwork_video_url(sq_q);
+                                }
+                                if !tall_q.is_empty() {
+                                    q.as_mut().set_track_artwork_video_url_mobile(tall_q);
+                                }
+                                if !hero_q.is_empty() {
+                                    q.as_mut().set_track_hero_artwork_url(hero_q);
+                                }
                             }
                         });
                     }
