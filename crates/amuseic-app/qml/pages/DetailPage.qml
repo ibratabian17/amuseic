@@ -897,7 +897,10 @@ ColumnLayout {
         }
 
         ColumnLayout {
+            id: detailMetaCol
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: 0
             Layout.minimumHeight: root.hasFloatingBar ? 240 : -1
             Layout.alignment: root.hasFloatingBar ? Qt.AlignTop : Qt.AlignVCenter
             spacing: 6
@@ -909,15 +912,21 @@ ColumnLayout {
             }
 
             RowLayout {
+                id: detailTitleRow
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: 8
+                readonly property bool hasTrailingBadge: root.hasFloatingBar || (root.isProfile && root.isVerifiedProfile)
+                readonly property real trailingWidth: (root.hasFloatingBar ? 36 : 0) + (root.isProfile && root.isVerifiedProfile ? 28 : 0)
+                readonly property real maxTitleWidth: Math.max(0, detailMetaCol.width - trailingWidth)
 
                 // @style "DetailPage > .title"
                 Text {
-                    Layout.fillWidth: !(root.isProfile && root.isVerifiedProfile) && !root.hasFloatingBar
-                    Layout.maximumWidth: root.hasFloatingBar ? Math.max(120, parent.width - 36) : 16777215
+                    Layout.fillWidth: !detailTitleRow.hasTrailingBadge
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: detailTitleRow.hasTrailingBadge ? detailTitleRow.maxTitleWidth : 16777215
                     text: root.title
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                     font.family: Typography.fontFamily
                     font.pixelSize: Typography.title1Size
                     font.weight: Font.Bold
@@ -927,6 +936,8 @@ ColumnLayout {
                 Rectangle {
                     visible: root.hasFloatingBar
                     Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
                     width: 28
                     height: 28
                     radius: 14
@@ -955,6 +966,8 @@ ColumnLayout {
                 Rectangle {
                     visible: root.isProfile && root.isVerifiedProfile
                     Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: 20
+                    Layout.preferredHeight: 20
                     width: 20
                     height: 20
                     radius: 10
@@ -972,7 +985,7 @@ ColumnLayout {
                 }
 
                 Item {
-                    visible: (root.isProfile && root.isVerifiedProfile) || root.hasFloatingBar
+                    visible: detailTitleRow.hasTrailingBadge
                     Layout.fillWidth: true
                 }
             }
@@ -981,11 +994,13 @@ ColumnLayout {
                 id: detailSubRow
                 visible: !(root.isPlaylist && (root.subtitle.length === 0 || root.subtitle.toLowerCase() === "playlist"))
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: 8
                 readonly property bool isArtistLink: !root.isPlaylist && !root.isStation && !root.isCurator && !root.isProfile && root.subtitle.length > 0
 
                 Flow {
                     Layout.fillWidth: !root.isProfile
+                    Layout.minimumWidth: 0
                     visible: detailSubRow.isArtistLink && root.artistSegments.length > 0
                     spacing: 0
 
@@ -1012,8 +1027,10 @@ ColumnLayout {
 
                 Text {
                     Layout.fillWidth: !root.isProfile
+                    Layout.minimumWidth: 0
                     visible: !detailSubRow.isArtistLink || root.artistSegments.length === 0
                     text: root.subtitle
+                    wrapMode: Text.Wrap
                     font.family: Typography.fontFamily
                     font.pixelSize: Typography.title2Size
                     color: root.fgSecondary
