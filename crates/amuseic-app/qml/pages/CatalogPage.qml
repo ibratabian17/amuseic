@@ -88,10 +88,10 @@ ColumnLayout {
 
     readonly property var chartKinds: [
         { key: "", label: "All Charts" },
-        { key: "top-songs", label: "Top Songs" },
+        { key: "top-songs", label: Strings.t("Amuseic.Detail.TopSongs") },
         { key: "top-albums", label: "Top Albums" },
         { key: "top-playlists", label: "Top Playlists" },
-        { key: "top-music-videos", label: "Music Videos" },
+        { key: "top-music-videos", label: Strings.t("ASE.Web.Music.SideBar.MusicVideos") },
         { key: "city-charts", label: "City Charts" },
         { key: "daily-top-100", label: "Daily Top 100" }
     ]
@@ -519,7 +519,7 @@ ColumnLayout {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.genreLabelFor(root.concertGenreId, "Genre")
+                        text: root.genreLabelFor(root.concertGenreId, Strings.t("Amuseic.Library.Genres"))
                         font.family: Typography.fontFamily
                         font.pixelSize: Typography.calloutSize
                         font.weight: Font.Medium

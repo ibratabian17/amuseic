@@ -521,7 +521,11 @@ ApplicationWindow {
             authBridge.set_locale(targetSf, resolved)
         }
         if (reloadRoute && resolved !== prevLocale && Router.currentPath && Router.currentPath.length > 0) {
-            pageModel.load_route(Router.currentPath)
+            if (scrollViewportContainer.activeEntry) {
+                scrollViewportContainer.resetStack(Router.currentPath)
+            } else {
+                pageModel.load_route(Router.currentPath)
+            }
         }
     }
 
@@ -3571,6 +3575,8 @@ ApplicationWindow {
                     authBridge.set_locale(sf, lang)
                     if (lang && lang.length > 0 && Theme.appLanguage !== lang) {
                         Theme.appLanguage = lang
+                    } else if (scrollViewportContainer.activeEntry) {
+                        scrollViewportContainer.resetStack(Router.currentPath)
                     } else {
                         pageModel.load_route(Router.currentPath)
                     }

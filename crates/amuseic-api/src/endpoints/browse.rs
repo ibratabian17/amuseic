@@ -2,8 +2,8 @@ use super::catalog::fetch_station_next_tracks;
 use super::mapping::{
     artwork_from_value, attr_str, bg_color_and_dark, detail_static_artwork,
     editorial_artwork_from_value, editorial_video_from_value, editorial_video_with_preview,
-    format_bg_hex, hero_card_artwork_from_value, local_timezone_offset, lockup_artwork_from_value,
-    lockup_from_value, track_with_catalog_fallback,
+    format_bg_hex, hero_card_artwork_from_value, i18n_for_lang, local_timezone_offset,
+    lockup_artwork_from_value, lockup_from_value, track_with_catalog_fallback,
 };
 use crate::client::{AmpClient, ApiError};
 use crate::query::AmpQuery;
@@ -19,8 +19,9 @@ pub async fn fetch_new_page(
 ) -> Result<PageData, ApiError> {
     let body = fetch_grouping(client, sf, lang, "music").await?;
     let shelves = parse_grouping_shelves(&body);
+    let i18n = i18n_for_lang(lang);
     Ok(PageData {
-        title: "New".into(),
+        title: i18n.t("ASE.Web.Music.New.Pageheader", &[]),
         shelves,
         ..Default::default()
     })
@@ -59,8 +60,9 @@ pub async fn fetch_radio_page(
             );
         }
     }
+    let i18n = i18n_for_lang(lang);
     Ok(PageData {
-        title: "Radio".into(),
+        title: i18n.t("ASE.Web.Music.Radio.Pageheader", &[]),
         shelves,
         ..Default::default()
     })
@@ -174,9 +176,10 @@ pub async fn fetch_curator(
             .filter(|l| !l.title.is_empty())
             .collect();
         if !playlists.is_empty() {
+            let i18n = i18n_for_lang(lang);
             shelves.push(ShelfSection {
                 id: format!("curator-playlists-{id}"),
-                title: "Playlists".into(),
+                title: i18n.t("ASE.Web.Music.Library.Playlists", &[]),
                 kind: "lockup".into(),
                 items: playlists,
                 ..Default::default()
@@ -1002,14 +1005,17 @@ pub async fn fetch_home_recommendations(
         .add_to_set("with", &["library", "social", "friendsMix"]);
 
     let body = client.get_json("/v1/me/recommendations", &q).await?;
+    let i18n = i18n_for_lang(lang);
     if body.pointer("/meta/account").and_then(Value::as_str) == Some("OnboardingRequired") {
         return Ok(PageData {
-            title: "Home".into(),
+            title: i18n.t("ASE.Web.Music.Home.Pageheader", &[]),
             subtitle: "Personalize Apple Music to get started.".into(),
             ..Default::default()
         });
     }
-    Ok(parse_recommendations_page(&body))
+    let mut page = parse_recommendations_page(&body);
+    page.title = i18n.t("ASE.Web.Music.Home.Pageheader", &[]);
+    Ok(page)
 }
 
 fn playlist_artist_names(v: &Value) -> String {
@@ -1530,8 +1536,9 @@ pub async fn fetch_home_upsell(
         .get_json(&format!("/v1/engagement/{sf}/upsell/marketing-items"), &q)
         .await;
 
+    let i18n = i18n_for_lang(lang);
     let mut page = PageData {
-        title: "Home".into(),
+        title: i18n.t("ASE.Web.Music.Home.Pageheader", &[]),
         subtitle: "Listen anywhere with Apple Music.".into(),
         ..Default::default()
     };
@@ -1769,24 +1776,25 @@ pub async fn fetch_artist_see_all_page(
     )
     .await?;
 
+    let i18n = i18n_for_lang(lang);
     let default_title = match section_id {
-        "top-songs" => "Top Songs",
-        "full-albums" => "Albums",
-        "singles" => "Singles & EPs",
-        "live-albums" => "Live Albums",
-        "compilation-albums" => "Compilations",
-        "appears-on-albums" => "Appears On",
-        "music-videos" => "Music Videos",
-        "playlists" => "Artist Playlists",
-        "similar-artists" => "Similar Artists",
-        _ => "See All",
+        "top-songs" => i18n.t("Amuseic.Detail.TopSongs", &[]),
+        "full-albums" => i18n.t("ASE.Web.Music.SideBar.Album", &[]),
+        "singles" => "Singles & EPs".to_owned(),
+        "live-albums" => "Live Albums".to_owned(),
+        "compilation-albums" => i18n.t("Amuseic.Library.Compilations", &[]),
+        "appears-on-albums" => "Appears On".to_owned(),
+        "music-videos" => i18n.t("ASE.Web.Music.SideBar.MusicVideos", &[]),
+        "playlists" => "Artist Playlists".to_owned(),
+        "similar-artists" => "Similar Artists".to_owned(),
+        _ => "See All".to_owned(),
     };
     let title = body
         .pointer("/attributes/title")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .unwrap_or(default_title)
-        .to_owned();
+        .map(ToOwned::to_owned)
+        .unwrap_or(default_title);
 
     let mut pages = vec![body];
     for _ in 0..4 {
@@ -2050,8 +2058,9 @@ pub async fn fetch_charts_page(
             }
         }
     }
+    let i18n = i18n_for_lang(lang);
     Ok(PageData {
-        title: "Top Charts".into(),
+        title: i18n.t("FUSE.TopCharts.SectionTitle", &[]),
         genre: genre.unwrap_or("").to_owned(),
         shelves,
         ..Default::default()

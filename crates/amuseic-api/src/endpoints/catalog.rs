@@ -7,8 +7,8 @@ use super::mapping::{
     apply_playlist_collaboration_from_body, artist_hero_bg_color_and_dark, artwork_from_value,
     attr_str, audio_traits_from_album_or_tracks, bg_color_and_dark, detail_static_artwork,
     editorial_video_from_value, extract_resource_artists, hydrate_artist_credits_names,
-    hydrate_catalog_detail_user_states, hydrate_tracks_artists, lockup_from_value,
-    resolve_or_inline, track_with_catalog_fallback, view_lockups, view_values,
+    hydrate_catalog_detail_user_states, hydrate_tracks_artists, i18n_for_lang, lockup_from_value,
+    resolve_or_inline, track_with_catalog_fallback, view_lockups, view_title, view_values,
 };
 use crate::client::{AmpClient, ApiError};
 use crate::query::AmpQuery;
@@ -115,11 +115,13 @@ pub async fn fetch_album(
         }
     }
 
+    let i18n = i18n_for_lang(lang);
+    let music_videos_label = i18n.t("ASE.Web.Music.SideBar.MusicVideos", &[]);
     let mut shelves = Vec::new();
-    for (view_key, title) in [
+    for (view_key, fallback_title) in [
         ("appears-on", "Featured On"),
         ("more-by-artist", "More By Artist"),
-        ("related-videos", "Music Videos"),
+        ("related-videos", music_videos_label.as_str()),
         ("you-might-also-like", "You Might Also Like"),
         ("other-versions", "Other Versions"),
         ("audio-extras", "Audio Extras"),
@@ -129,7 +131,7 @@ pub async fn fetch_album(
         if !items.is_empty() {
             shelves.push(ShelfSection {
                 id: format!("album-{view_key}"),
-                title: title.into(),
+                title: view_title(album, view_key, fallback_title),
                 kind: "lockup".into(),
                 items,
                 tracks: Vec::new(),
@@ -280,7 +282,7 @@ pub async fn fetch_playlist(
     if !featured_artists.is_empty() {
         shelves.push(ShelfSection {
             id: "playlist-featured-artists".into(),
-            title: "Featured Artists".into(),
+            title: view_title(playlist, "featured-artists", "Featured Artists"),
             kind: "lockup".into(),
             items: featured_artists,
             tracks: Vec::new(),
@@ -290,14 +292,14 @@ pub async fn fetch_playlist(
     let more_by_curator = view_lockups(&mapper, playlist, "more-by-curator");
     if !more_by_curator.is_empty() {
         let curator_name = attr_str(playlist, "curatorName");
-        let title = if curator_name.is_empty() {
-            "More by Curator".into()
+        let fallback = if curator_name.is_empty() {
+            "More by Curator".to_owned()
         } else {
             format!("More by {curator_name}")
         };
         shelves.push(ShelfSection {
             id: "playlist-more-by-curator".into(),
-            title,
+            title: view_title(playlist, "more-by-curator", &fallback),
             kind: "lockup".into(),
             items: more_by_curator,
             tracks: Vec::new(),
@@ -387,7 +389,7 @@ pub async fn fetch_artist(
         .get_json(&format!("/v1/catalog/{sf}/artists/{id}"), &q)
         .await?;
 
-    let mut page = parse_artist_response(&body, id)?;
+    let mut page = parse_artist_response_for_lang(&body, id, lang)?;
     for shelf in &mut page.shelves {
         if !shelf.tracks.is_empty() {
             hydrate_tracks_artists(client, sf, lang, &mut shelf.tracks).await;
@@ -398,9 +400,18 @@ pub async fn fetch_artist(
 }
 
 pub(super) fn parse_artist_response(body: &Value, id: &str) -> Result<PageData, ApiError> {
+    parse_artist_response_for_lang(body, id, "en-GB")
+}
+
+pub(super) fn parse_artist_response_for_lang(
+    body: &Value,
+    id: &str,
+    lang: &str,
+) -> Result<PageData, ApiError> {
     let mapper = ResourceMapper::from_response(body);
     let artist =
         super::mapping::primary_resource(body, &mapper, format!("/v1/catalog/artists/{id}"))?;
+    let i18n = i18n_for_lang(lang);
 
     let mut shelves = Vec::new();
 
@@ -418,11 +429,8 @@ pub(super) fn parse_artist_response(body: &Value, id: &str) -> Result<PageData, 
                     item.eyebrow = rel_date;
                 }
                 if track_count > 0 {
-                    item.description = if track_count == 1 {
-                        "1 song".into()
-                    } else {
-                        format!("{track_count} songs")
-                    };
+                    item.description =
+                        i18n.plural("Amuseic.Detail.Duration.Song", track_count as usize, &[]);
                 }
                 item
             })
@@ -431,6 +439,7 @@ pub(super) fn parse_artist_response(body: &Value, id: &str) -> Result<PageData, 
 
     let latest_vals = view_values(&mapper, artist, "latest-release");
     let featured_vals = view_values(&mapper, artist, "featured-release");
+    let latest_fallback = i18n.t("Amuseic.Detail.LatestRelease", &[]);
     let (latest_title, latest_items) = if !featured_vals.is_empty() {
         let ttl = artist
             .pointer("/views/featured-release/attributes/title")
@@ -440,7 +449,10 @@ pub(super) fn parse_artist_response(body: &Value, id: &str) -> Result<PageData, 
             .unwrap_or_else(|| format!("Pinned by {artist_name}"));
         (ttl, map_release_items(featured_vals))
     } else {
-        ("Latest Release".to_owned(), map_release_items(latest_vals))
+        (
+            view_title(artist, "latest-release", &latest_fallback),
+            map_release_items(latest_vals),
+        )
     };
     if !latest_items.is_empty() {
         shelves.push(ShelfSection {
@@ -460,9 +472,10 @@ pub(super) fn parse_artist_response(body: &Value, id: &str) -> Result<PageData, 
         .map(|(i, v)| track_with_catalog_fallback(&mapper, v, (i + 1) as u32))
         .collect();
     if !songs.is_empty() {
+        let top_songs_fallback = i18n.t("Amuseic.Detail.TopSongs", &[]);
         shelves.push(ShelfSection {
             id: "artist-top-songs".into(),
-            title: "Top Songs".into(),
+            title: view_title(artist, "top-songs", &top_songs_fallback),
             kind: "song_grid".into(),
             items: Vec::new(),
             tracks: songs,
@@ -471,13 +484,18 @@ pub(super) fn parse_artist_response(body: &Value, id: &str) -> Result<PageData, 
         });
     }
 
-    for (view_key, title, wide) in [
-        ("full-albums", "Albums", false),
+    let albums_fallback = i18n.t("ASE.Web.Music.SideBar.Album", &[]);
+    let compilations_fallback = i18n.t("Amuseic.Library.Compilations", &[]);
+    let music_videos_fallback = i18n.t("ASE.Web.Music.SideBar.MusicVideos", &[]);
+    let upcoming_concerts_fallback = i18n.t("MusicUI.ArtistConcertsPage.Eyebrow", &[]);
+
+    for (view_key, fallback_title, wide) in [
+        ("full-albums", albums_fallback.as_str(), false),
         ("singles", "Singles & EPs", false),
         ("live-albums", "Live Albums", false),
-        ("compilation-albums", "Compilations", false),
+        ("compilation-albums", compilations_fallback.as_str(), false),
         ("appears-on-albums", "Appears On", false),
-        ("music-videos", "Music Videos", true),
+        ("music-videos", music_videos_fallback.as_str(), true),
         ("playlists", "Artist Playlists", false),
         ("similar-artists", "Similar Artists", false),
     ] {
@@ -490,7 +508,7 @@ pub(super) fn parse_artist_response(body: &Value, id: &str) -> Result<PageData, 
         if !items.is_empty() {
             shelves.push(ShelfSection {
                 id: format!("artist-{view_key}"),
-                title: title.into(),
+                title: view_title(artist, view_key, fallback_title),
                 kind: "lockup".into(),
                 items,
                 tracks: Vec::new(),
@@ -509,7 +527,7 @@ pub(super) fn parse_artist_response(body: &Value, id: &str) -> Result<PageData, 
             if !upcoming_concerts.is_empty() {
                 shelves.push(ShelfSection {
                     id: "artist-upcoming-concerts".into(),
-                    title: "All Upcoming Concerts".into(),
+                    title: view_title(artist, "all-upcoming-concerts", &upcoming_concerts_fallback),
                     kind: "concert_list".into(),
                     see_all_route: format!("/concerts/artist/{id}"),
                     items: upcoming_concerts,
@@ -1435,7 +1453,10 @@ pub async fn fetch_song_credits(
                     .join(" ")
             };
             let cat_kind = attr_str(credit, "kind");
-            if cat_title.eq_ignore_ascii_case("Performing Artists") {
+            if cat_kind.eq_ignore_ascii_case("performing-artists")
+                || cat_kind.eq_ignore_ascii_case("performingArtists")
+                || cat_title.eq_ignore_ascii_case("Performing Artists")
+            {
                 has_performing_artists_cat = true;
             }
             let mut cat_items = Vec::new();
@@ -1532,16 +1553,19 @@ pub async fn fetch_song_credits(
     if credit_category_shelves.is_empty() && !composer.is_empty() {
         lines.push(format!("Composition & Lyrics\n{composer}"));
     }
+    let i18n = i18n_for_lang(lang);
     if let Some(excerpt) = src
         .pointer("/attributes/lyricsExcerpt/text")
         .or_else(|| src.pointer("/attributes/lyricsExcerpt"))
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
     {
-        lines.push(format!("Lyrics\n{}", excerpt.trim()));
+        let lyrics_hdr = i18n.t("ASE.Web.Music.MediaComponents.Lyrics.Header", &[]);
+        lines.push(format!("{lyrics_hdr}\n{}", excerpt.trim()));
     }
     if !album_name.is_empty() {
-        lines.push(format!("Album\n{album_name}"));
+        let album_hdr = i18n.t("ASE.Web.Music.SongsListHeaders.album", &[]);
+        lines.push(format!("{album_hdr}\n{album_name}"));
     }
     if !traits.is_empty() {
         lines.push(format!("Available Audio Quality\n{}", traits.join(" · ")));
@@ -1587,7 +1611,7 @@ pub async fn fetch_song_credits(
     if !mv_items.is_empty() {
         shelves.push(ShelfSection {
             id: format!("credits-mv-{id}"),
-            title: "Music Videos".into(),
+            title: i18n.t("ASE.Web.Music.SideBar.MusicVideos", &[]),
             kind: "lockup".into(),
             items: mv_items,
             ..Default::default()
@@ -1612,7 +1636,7 @@ pub async fn fetch_song_credits(
     let (bg_color, is_dark_ambient) = bg_color_and_dark(src);
     Ok(PageData {
         title: if title.is_empty() {
-            "Credits".into()
+            i18n.t("Amuseic.Routes.Credits", &[])
         } else {
             title
         },

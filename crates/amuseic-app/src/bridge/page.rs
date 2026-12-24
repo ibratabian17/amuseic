@@ -4,6 +4,7 @@ use super::state::{
     shared_hls_backend, shared_library_store, shared_runtime, wait_for_session_boot,
 };
 use amuseic_api::endpoints;
+use amuseic_core::i18n::I18nCatalog;
 use amuseic_core::models::{LockupItem, PageData, ShelfSection, TrackItem};
 use amuseic_core::router::Route;
 use amuseic_musickit::library_store::LibraryDetailKind;
@@ -434,6 +435,8 @@ impl qobject::PageModel {
         shared_runtime().spawn(async move {
             wait_for_session_boot().await;
             let (sf, lang) = current_locale();
+            let i18n = I18nCatalog::for_locale(&lang)
+                .unwrap_or_else(|_| I18nCatalog::en_gb().expect("bundled en-GB.json must load"));
             let is_mock = *mock_auth_state().read().unwrap_or_else(|e| e.into_inner());
             let has_user = client.has_user_token().await;
             let is_daap_session = shared_hls_backend().apple_store().is_signed_in();
@@ -546,7 +549,7 @@ impl qobject::PageModel {
                     {
                         Ok(snip) => Ok(PageData {
                             title: if snip.song_name.is_empty() {
-                                "Lyrics".into()
+                                i18n.t("ASE.Web.Music.MediaComponents.Lyrics.Header", &[])
                             } else {
                                 snip.song_name
                             },
@@ -697,15 +700,16 @@ impl qobject::PageModel {
                     .await
                     .map_err(|e| e.to_string()),
                 Route::LibraryRecentlyAdded => {
+                    let title = i18n.t("ASE.Web.Music.SideBar.RecentlyAdded", &[]);
                     if is_mock {
-                        Ok(mock_library_page("Recently Added"))
+                        Ok(mock_library_page(&title))
                     } else if has_user {
                         if let Some(cached) = shared_library_store().recently_added_page() {
                             Ok(cached)
                         } else if is_daap_session {
                             super::library_sync::spawn_library_sync(false);
                             Ok(PageData {
-                                title: "Recently Added".into(),
+                                title,
                                 ..Default::default()
                             })
                         } else {
@@ -723,19 +727,20 @@ impl qobject::PageModel {
                             }
                         }
                     } else {
-                        Ok(unauthenticated_library_page("Recently Added"))
+                        Ok(unauthenticated_library_page(&title))
                     }
                 }
                 Route::LibraryArtist { id } if id == "all" => {
+                    let title = i18n.t("ASE.Web.Music.SideBar.Artists", &[]);
                     if is_mock {
-                        Ok(mock_library_page("Artists"))
+                        Ok(mock_library_page(&title))
                     } else if has_user {
                         if let Some(cached) = shared_library_store().artists_page() {
                             Ok(cached)
                         } else if is_daap_session {
                             super::library_sync::spawn_library_sync(false);
                             Ok(PageData {
-                                title: "Artists".into(),
+                                title,
                                 ..Default::default()
                             })
                         } else {
@@ -753,10 +758,11 @@ impl qobject::PageModel {
                             }
                         }
                     } else {
-                        Ok(unauthenticated_library_page("Artists"))
+                        Ok(unauthenticated_library_page(&title))
                     }
                 }
                 Route::LibraryArtist { id } => {
+                    let title = i18n.t("ASE.Web.Music.SongsListHeaders.artist", &[]);
                     if has_user {
                         let prefer_local = is_daap_session || id.starts_with("daap-");
                         if prefer_local {
@@ -771,7 +777,7 @@ impl qobject::PageModel {
                             } else {
                                 super::library_sync::spawn_library_sync(false);
                                 Ok(PageData {
-                                    title: "Artist".into(),
+                                    title,
                                     resource_id: id,
                                     resource_kind: "library-artists".into(),
                                     in_library: true,
@@ -800,19 +806,20 @@ impl qobject::PageModel {
                             }
                         }
                     } else {
-                        Ok(unauthenticated_library_page("Artist"))
+                        Ok(unauthenticated_library_page(&title))
                     }
                 }
                 Route::LibraryAlbums => {
+                    let title = i18n.t("ASE.Web.Music.SideBar.Album", &[]);
                     if is_mock {
-                        Ok(mock_library_page("Albums"))
+                        Ok(mock_library_page(&title))
                     } else if has_user {
                         if let Some(cached) = shared_library_store().albums_page() {
                             Ok(cached)
                         } else if is_daap_session {
                             super::library_sync::spawn_library_sync(false);
                             Ok(PageData {
-                                title: "Albums".into(),
+                                title,
                                 ..Default::default()
                             })
                         } else {
@@ -830,10 +837,11 @@ impl qobject::PageModel {
                             }
                         }
                     } else {
-                        Ok(unauthenticated_library_page("Albums"))
+                        Ok(unauthenticated_library_page(&title))
                     }
                 }
                 Route::LibraryAlbum { id } => {
+                    let title = i18n.t("ASE.Web.Music.SongsListHeaders.album", &[]);
                     if is_mock {
                         Ok(mock_library_album_detail(&id))
                     } else if has_user {
@@ -854,7 +862,7 @@ impl qobject::PageModel {
                             } else {
                                 super::library_sync::spawn_library_sync(false);
                                 Ok(PageData {
-                                    title: "Album".into(),
+                                    title,
                                     resource_id: id,
                                     resource_kind: "library-albums".into(),
                                     in_library: true,
@@ -886,10 +894,11 @@ impl qobject::PageModel {
                             }
                         }
                     } else {
-                        Ok(unauthenticated_library_page("Album"))
+                        Ok(unauthenticated_library_page(&title))
                     }
                 }
                 Route::LibrarySongs => {
+                    let title = i18n.t("ASE.Web.Music.SideBar.Songs", &[]);
                     if is_mock {
                         Ok(mock_library_songs_page())
                     } else if has_user {
@@ -898,7 +907,7 @@ impl qobject::PageModel {
                         {
                             library_songs_raw_count = Some(raw_count);
                             Ok(PageData {
-                                title: "Songs".into(),
+                                title,
                                 tracks,
                                 ..Default::default()
                             })
@@ -906,7 +915,7 @@ impl qobject::PageModel {
                             super::library_sync::spawn_library_sync(false);
                             library_songs_raw_count = Some(0);
                             Ok(PageData {
-                                title: "Songs".into(),
+                                title,
                                 ..Default::default()
                             })
                         } else {
@@ -922,7 +931,7 @@ impl qobject::PageModel {
                             .map(|(tracks, raw_count)| {
                                 library_songs_raw_count = Some(raw_count);
                                 PageData {
-                                    title: "Songs".into(),
+                                    title,
                                     tracks,
                                     ..Default::default()
                                 }
@@ -930,10 +939,11 @@ impl qobject::PageModel {
                             .map_err(|e| e.to_string())
                         }
                     } else {
-                        Ok(unauthenticated_library_page("Songs"))
+                        Ok(unauthenticated_library_page(&title))
                     }
                 }
                 Route::LibraryDownloaded => {
+                    let title = i18n.t("Amuseic.Offline.Downloaded", &[]);
                     let ctrl = shared_controller();
                     let tracks = ctrl.list_downloaded_tracks();
                     let stats = ctrl.offline_storage_stats();
@@ -961,14 +971,14 @@ impl qobject::PageModel {
                     } else {
                         vec![ShelfSection {
                             id: "downloaded-albums".into(),
-                            title: "Downloaded".into(),
+                            title: title.clone(),
                             kind: "albums".into(),
                             items: albums,
                             ..Default::default()
                         }]
                     };
                     Ok(PageData {
-                        title: "Downloaded".into(),
+                        title,
                         subtitle,
                         shelves,
                         ..Default::default()
@@ -996,7 +1006,7 @@ impl qobject::PageModel {
                                 t.title.clone()
                             }
                         })
-                        .unwrap_or_else(|| "Downloaded".into());
+                        .unwrap_or_else(|| i18n.t("Amuseic.Offline.Downloaded", &[]));
                     let subtitle = first
                         .map(|t| t.artist_name.clone())
                         .unwrap_or_default();
@@ -1023,8 +1033,9 @@ impl qobject::PageModel {
                     })
                 }
                 Route::LibraryMadeForYou { sort } => {
+                    let title = i18n.t("ASE.Web.Music.MadeForYou", &[]);
                     if is_mock {
-                        Ok(mock_library_page("Made for You"))
+                        Ok(mock_library_page(&title))
                     } else if has_user {
                         if sort.is_none() {
                             if let Some(cached) = shared_library_store().made_for_you_page() {
@@ -1051,19 +1062,20 @@ impl qobject::PageModel {
                                 .map_err(|e| e.to_string())
                         }
                     } else {
-                        Ok(unauthenticated_library_page("Made for You"))
+                        Ok(unauthenticated_library_page(&title))
                     }
                 }
                 Route::LibraryAllPlaylists => {
+                    let title = i18n.t("ASE.Web.Music.AllPlaylists.Pageheader", &[]);
                     if is_mock {
-                        Ok(mock_library_page("All Playlists"))
+                        Ok(mock_library_page(&title))
                     } else if has_user {
                         if let Some(cached) = shared_library_store().playlists_page() {
                             Ok(cached)
                         } else if is_daap_session {
                             super::library_sync::spawn_library_sync(false);
                             Ok(PageData {
-                                title: "All Playlists".into(),
+                                title,
                                 ..Default::default()
                             })
                         } else {
@@ -1081,7 +1093,7 @@ impl qobject::PageModel {
                             }
                         }
                     } else {
-                        Ok(unauthenticated_library_page("All Playlists"))
+                        Ok(unauthenticated_library_page(&title))
                     }
                 }
                 Route::LibraryPlaylistFolder { id } => {
@@ -1163,19 +1175,22 @@ impl qobject::PageModel {
                             }
                         }
                     } else {
-                        Ok(unauthenticated_library_page("Playlist"))
+                        Ok(unauthenticated_library_page(
+                            &i18n.t("ASE.Web.Music.IXDisplayableKind.playlist.one", &[]),
+                        ))
                     }
                 }
                 Route::LibraryMusicVideos => {
+                    let title = i18n.t("ASE.Web.Music.SideBar.MusicVideos", &[]);
                     if is_mock {
-                        Ok(unauthenticated_library_page("Music Videos"))
+                        Ok(unauthenticated_library_page(&title))
                     } else if has_user {
                         if let Some(cached) = shared_library_store().music_videos_page() {
                             Ok(cached)
                         } else if is_daap_session {
                             super::library_sync::spawn_library_sync(false);
                             Ok(PageData {
-                                title: "Music Videos".into(),
+                                title,
                                 ..Default::default()
                             })
                         } else {
@@ -1194,52 +1209,56 @@ impl qobject::PageModel {
                             }
                         }
                     } else {
-                        Ok(unauthenticated_library_page("Music Videos"))
+                        Ok(unauthenticated_library_page(&title))
                     }
                 }
                 Route::LibraryComposers => {
+                    let title = i18n.t("Amuseic.Library.Composers", &[]);
                     if is_mock || !has_user {
-                        Ok(unauthenticated_library_page("Composers"))
+                        Ok(unauthenticated_library_page(&title))
                     } else {
                         Ok(shared_library_store().composers_page().unwrap_or_else(|| {
                             PageData {
-                                title: "Composers".into(),
+                                title,
                                 ..Default::default()
                             }
                         }))
                     }
                 }
                 Route::LibraryGenres => {
+                    let title = i18n.t("Amuseic.Library.Genres", &[]);
                     if is_mock || !has_user {
-                        Ok(unauthenticated_library_page("Genres"))
+                        Ok(unauthenticated_library_page(&title))
                     } else {
                         Ok(shared_library_store().genres_page().unwrap_or_else(|| {
                             PageData {
-                                title: "Genres".into(),
+                                title,
                                 ..Default::default()
                             }
                         }))
                     }
                 }
                 Route::LibraryCompilations => {
+                    let title = i18n.t("Amuseic.Library.Compilations", &[]);
                     if is_mock || !has_user {
-                        Ok(unauthenticated_library_page("Compilations"))
+                        Ok(unauthenticated_library_page(&title))
                     } else {
                         Ok(shared_library_store().compilations_page().unwrap_or_else(|| {
                             PageData {
-                                title: "Compilations".into(),
+                                title,
                                 ..Default::default()
                             }
                         }))
                     }
                 }
                 Route::LibraryTvAndMovies => {
+                    let title = i18n.t("Amuseic.Library.TvAndMovies", &[]);
                     if is_mock || !has_user {
-                        Ok(unauthenticated_library_page("TV & Movies"))
+                        Ok(unauthenticated_library_page(&title))
                     } else {
                         Ok(shared_library_store().tv_and_movies_page().unwrap_or_else(|| {
                             PageData {
-                                title: "TV & Movies".into(),
+                                title,
                                 ..Default::default()
                             }
                         }))

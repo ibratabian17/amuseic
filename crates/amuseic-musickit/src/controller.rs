@@ -221,7 +221,11 @@ impl MusicKitController {
             duration_ms: 0,
             active_play_started_ms: None,
             locale_sf: instance.config.storefront.clone(),
-            locale_lang: "en-GB".into(),
+            locale_lang: if instance.config.language.trim().is_empty() {
+                "en-GB".into()
+            } else {
+                instance.config.language.clone()
+            },
             status_notice: String::new(),
             is_video: false,
             loading_video: false,

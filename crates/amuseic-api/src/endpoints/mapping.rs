@@ -2,10 +2,25 @@ use super::library::normalize_resource_type;
 use crate::client::{AmpClient, ApiError};
 use crate::query::AmpQuery;
 use amuseic_core::artwork::{ArtworkFormat, format_artwork_url, format_artwork_url_js};
+use amuseic_core::i18n::I18nCatalog;
 use amuseic_core::models::{ArtistCredit, LockupItem, PageData, PlaylistCollaborator, TrackItem};
 use amuseic_core::resource_map::{ResourceMapper, extract_data_identifiers};
 use serde_json::Value;
 use std::collections::HashMap;
+
+pub(super) fn i18n_for_lang(lang: &str) -> I18nCatalog {
+    I18nCatalog::for_locale(lang)
+        .unwrap_or_else(|_| I18nCatalog::en_gb().expect("bundled en-GB.json must load"))
+}
+
+pub(super) fn view_title(resource: &Value, view_key: &str, fallback: &str) -> String {
+    resource
+        .pointer(&format!("/views/{view_key}/attributes/title"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(fallback)
+        .to_owned()
+}
 
 pub(super) fn primary_resource_opt<'a>(
     body: &'a Value,

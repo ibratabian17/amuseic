@@ -1730,7 +1730,7 @@ Item {
                 spacing: 10
 
                 Text {
-                    text: "Zoom"
+                    text: Strings.t("Amuseic.Social.Zoom")
                     font.family: Typography.fontFamily
                     font.pixelSize: Typography.caption1Size
                     font.weight: Font.DemiBold
@@ -1803,7 +1803,7 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
-                        text: "Reset"
+                        text: Strings.t("Amuseic.PlaylistEditor.Reset")
                         font.family: Typography.fontFamily
                         font.pixelSize: Typography.caption1Size
                         color: Theme.systemPrimary

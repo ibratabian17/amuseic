@@ -89,11 +89,12 @@ pub(super) fn shared_controller() -> &'static Arc<MusicKitController> {
     static CTRL: OnceLock<Arc<MusicKitController>> = OnceLock::new();
     CTRL.get_or_init(|| {
         let _guard = shared_runtime().enter();
-        let (sf, _) = current_locale();
+        let (sf, lang) = current_locale();
         let sk = Arc::clone(shared_storekit());
         let instance = Arc::clone(MusicKitInstance::configure(
             MusicKitConfig {
                 storefront: sf,
+                language: lang,
                 autoplay_enabled: true,
                 ..Default::default()
             },
@@ -209,6 +210,9 @@ fn normalize_amp_language(
         }) {
             return (*by_base).to_owned();
         }
+        // Follow Apple Music Android: keep the user's requested language tag instead of
+        // silently overriding it with the storefront default when not listed in candidates.
+        return req.to_owned();
     }
 
     if let Some(def) = default_lang.map(str::trim).filter(|s| !s.is_empty()) {
@@ -341,6 +345,25 @@ pub(super) fn set_shared_locale(sf: &str, lang: &str) {
     }
     if !lang.trim().is_empty() {
         g.ui_language = lang.trim().to_owned();
+    }
+    g.language = normalize_amp_language(
+        &g.storefront,
+        &g.ui_language,
+        &g.supported_languages,
+        g.default_language.as_deref(),
+    );
+}
+
+pub(super) fn set_shared_storefront(sf: &str) {
+    let sf_clean = sf.trim().to_ascii_lowercase();
+    if sf_clean.is_empty() {
+        return;
+    }
+    let mut g = shared_locale().write().unwrap_or_else(|e| e.into_inner());
+    if g.storefront != sf_clean {
+        g.storefront = sf_clean;
+        g.supported_languages.clear();
+        g.default_language = None;
     }
     g.language = normalize_amp_language(
         &g.storefront,
@@ -593,4 +616,34 @@ pub fn set_local_cast_flag(enabled: bool) {
 
 pub fn is_local_cast_flag_enabled() -> bool {
     LOCAL_CAST_FLAG.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_amp_language_canonicalizes_matching_tags() {
+        assert_eq!(normalize_amp_language("us", "en-us", &[], None), "en-US");
+        assert_eq!(normalize_amp_language("us", "fr", &[], None), "fr-FR");
+        assert_eq!(normalize_amp_language("us", "es", &[], None), "es-MX");
+        assert_eq!(normalize_amp_language("id", "en", &[], None), "en-GB");
+    }
+
+    #[test]
+    fn normalize_amp_language_preserves_unlisted_app_language() {
+        assert_eq!(normalize_amp_language("us", "id", &[], Some("en-US")), "id");
+        assert_eq!(normalize_amp_language("us", "ja", &[], Some("en-US")), "ja");
+        let supported = vec!["en-US".to_owned(), "es-MX".to_owned()];
+        assert_eq!(
+            normalize_amp_language("us", "id", &supported, Some("en-US")),
+            "id"
+        );
+    }
+
+    #[test]
+    fn normalize_amp_language_falls_back_only_when_empty() {
+        assert_eq!(normalize_amp_language("us", "", &[], Some("en-US")), "en-US");
+        assert_eq!(normalize_amp_language("id", "   ", &[], None), "id");
+    }
 }

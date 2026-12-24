@@ -2,8 +2,9 @@ use super::page::mock_playlists_list;
 use super::qobject;
 use super::state::{
     current_locale, is_mock_auth_enabled, log_error, log_info, mark_session_boot_ready,
-    mock_auth_state, mock_pins_state, set_shared_locale, shared_client, shared_controller,
-    shared_hls_backend, shared_runtime, shared_storekit, sync_storefront_supported_languages,
+    mock_auth_state, mock_pins_state, set_shared_locale, set_shared_storefront, shared_client,
+    shared_controller, shared_hls_backend, shared_runtime, shared_storekit,
+    sync_storefront_supported_languages,
 };
 use amuseic_api::client::AmpClient;
 use amuseic_api::endpoints;
@@ -198,11 +199,10 @@ impl qobject::AuthBridge {
             }
             let status = sk.authorization_status().await;
             let ut = sk.user_token().await;
-            let (_, lang) = current_locale();
 
             if let Some(tok) = ut.filter(|_| status.is_authorized()) {
                 let sf = sk.storefront_country_code().await;
-                set_shared_locale(&sf, &lang);
+                set_shared_storefront(&sf);
                 client.set_user_token(Some(tok)).await;
                 sync_storefront_supported_languages(&client).await;
                 let (eff_sf, eff_lang) = current_locale();
@@ -214,11 +214,13 @@ impl qobject::AuthBridge {
                     .and_then(|items| serde_json::to_string(&items).ok());
                 super::library_sync::spawn_library_sync(false);
 
-                let sf_imm = sf.clone();
+                let sf_imm = eff_sf.clone();
+                let lang_imm = eff_lang.clone();
                 let _ = qt_thread.queue(move |mut qobj| {
                     qobj.as_mut().set_is_authenticated(true);
                     qobj.as_mut().set_authorization_status(status as i32);
                     qobj.as_mut().set_storefront(QString::from(&sf_imm));
+                    qobj.as_mut().set_language(QString::from(&lang_imm));
                     if let Some(json) = cached_playlists_json {
                         qobj.as_mut().set_playlists_json(QString::from(&json));
                     }
@@ -257,7 +259,9 @@ impl qobject::AuthBridge {
                 };
                 let active_status = sk.authorization_status().await;
                 let sf_after = sk.storefront_country_code().await;
-                set_shared_locale(&sf_after, &lang);
+                set_shared_storefront(&sf_after);
+                let (final_sf, final_lang) = current_locale();
+                shared_controller().set_locale(&final_sf, &final_lang).await;
 
                 let pins_json = serde_json::to_string(&pins).unwrap_or_else(|_| "[]".into());
                 let playlists_json = if daap_signed_in {
@@ -272,7 +276,8 @@ impl qobject::AuthBridge {
                 let _ = qt_thread.queue(move |mut qobj| {
                     qobj.as_mut().set_is_authenticated(is_auth);
                     qobj.as_mut().set_authorization_status(active_status as i32);
-                    qobj.as_mut().set_storefront(QString::from(&sf_after));
+                    qobj.as_mut().set_storefront(QString::from(&final_sf));
+                    qobj.as_mut().set_language(QString::from(&final_lang));
                     if let Some(s) = summary {
                         qobj.as_mut()
                             .set_user_display_name(QString::from(&s.display_name));
@@ -548,23 +553,36 @@ impl qobject::AuthBridge {
         if sf.is_empty() {
             return;
         }
-        let effective_lang = if lang.is_empty() {
-            "en-GB".to_owned()
+        let (prev_sf, _) = current_locale();
+        let sf_changed = prev_sf != sf;
+        if lang.is_empty() {
+            set_shared_storefront(&sf);
         } else {
-            lang
-        };
-        set_shared_locale(&sf, &effective_lang);
+            set_shared_locale(&sf, &lang);
+        }
         let (eff_sf, eff_lang) = current_locale();
         self.as_mut().set_storefront(QString::from(&eff_sf));
         self.as_mut().set_language(QString::from(&eff_lang));
 
+        let qt_thread = self.qt_thread();
         let sk = Arc::clone(shared_storekit());
         let client = Arc::clone(shared_client());
         let ctrl = Arc::clone(shared_controller());
-        shared_runtime().spawn(async move {
-            sk.set_storefront_country_code(&eff_sf).await;
+        shared_runtime().block_on(async {
             client.clear_cache().await;
             ctrl.set_locale(&eff_sf, &eff_lang).await;
+        });
+        shared_runtime().spawn(async move {
+            sk.set_storefront_country_code(&eff_sf).await;
+            if sf_changed {
+                sync_storefront_supported_languages(&client).await;
+                let (synced_sf, synced_lang) = current_locale();
+                ctrl.set_locale(&synced_sf, &synced_lang).await;
+                let _ = qt_thread.queue(move |mut qobj| {
+                    qobj.as_mut().set_storefront(QString::from(&synced_sf));
+                    qobj.as_mut().set_language(QString::from(&synced_lang));
+                });
+            }
         });
     }
 
@@ -3601,9 +3619,8 @@ async fn hydrate_after_auth(
         client.set_user_token(Some(tok)).await;
     }
     let summary = sk.me().await.ok();
-    let (_, lang) = current_locale();
     let sf = sk.storefront_country_code().await;
-    set_shared_locale(&sf, &lang);
+    set_shared_storefront(&sf);
     // A fresh sign-in may be a different account: drop the cached library and
     // build this account's snapshot from scratch.
     super::library_sync::reset_library_sync();
@@ -3650,6 +3667,7 @@ async fn hydrate_after_auth(
         qobj.as_mut().set_is_authenticated(is_auth);
         qobj.as_mut().set_authorization_status(status as i32);
         qobj.as_mut().set_storefront(QString::from(&sf));
+        qobj.as_mut().set_language(QString::from(&lang));
         if let Some(s) = summary {
             qobj.as_mut()
                 .set_user_display_name(QString::from(&s.display_name));

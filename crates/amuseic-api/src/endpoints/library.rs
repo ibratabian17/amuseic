@@ -4,7 +4,8 @@ use super::mapping::{
     editorial_artwork_from_value, editorial_video_from_value, extract_resource_artists,
     fetch_library_user_states, format_bg_hex, hydrate_artist_credits_names,
     hydrate_library_detail_user_states, hydrate_playlist_collaboration_metadata,
-    hydrate_tracks_artists, lockup_from_value, resolve_or_inline, track_with_catalog_fallback,
+    hydrate_tracks_artists, i18n_for_lang, lockup_from_value, resolve_or_inline,
+    track_with_catalog_fallback,
 };
 use crate::client::{AmpClient, AmpHost, AmpResponse, ApiError};
 use crate::query::AmpQuery;
@@ -130,12 +131,13 @@ pub async fn fetch_library_recently_added(
     let items =
         collect_paginated_library_items(client, "/v1/me/library/recently-added", &q, body, 4)
             .await?;
+    let title = i18n_for_lang(lang).t("ASE.Web.Music.SideBar.RecentlyAdded", &[]);
     let shelves = if items.is_empty() {
         Vec::new()
     } else {
         vec![ShelfSection {
             id: "library-recently-added".into(),
-            title: "Recently Added".into(),
+            title: title.clone(),
             kind: "lockup".into(),
             items,
             tracks: Vec::new(),
@@ -143,7 +145,7 @@ pub async fn fetch_library_recently_added(
         }]
     };
     Ok(PageData {
-        title: "Recently Added".into(),
+        title,
         shelves,
         ..Default::default()
     })
@@ -166,12 +168,13 @@ pub async fn fetch_library_artists(
     let body = client.get_json("/v1/me/library/artists", &q).await?;
     let items =
         collect_paginated_library_items(client, "/v1/me/library/artists", &q, body, 10).await?;
+    let title = i18n_for_lang(lang).t("ASE.Web.Music.SideBar.Artists", &[]);
     let shelves = if items.is_empty() {
         Vec::new()
     } else {
         vec![ShelfSection {
             id: "library-artists".into(),
-            title: "Artists".into(),
+            title: title.clone(),
             kind: "lockup".into(),
             items,
             tracks: Vec::new(),
@@ -179,7 +182,7 @@ pub async fn fetch_library_artists(
         }]
     };
     Ok(PageData {
-        title: "Artists".into(),
+        title,
         shelves,
         ..Default::default()
     })
@@ -239,7 +242,7 @@ pub async fn fetch_library_artist_detail(
     } else {
         vec![ShelfSection {
             id: "library-artist-albums".into(),
-            title: "Albums".into(),
+            title: i18n_for_lang(lang).t("ASE.Web.Music.SideBar.Album", &[]),
             kind: "lockup".into(),
             items: albums,
             tracks: Vec::new(),
@@ -302,12 +305,13 @@ pub async fn fetch_library_albums(
     let body = client.get_json("/v1/me/library/albums", &q).await?;
     let items =
         collect_paginated_library_items(client, "/v1/me/library/albums", &q, body, 10).await?;
+    let title = i18n_for_lang(lang).t("ASE.Web.Music.SideBar.Album", &[]);
     let shelves = if items.is_empty() {
         Vec::new()
     } else {
         vec![ShelfSection {
             id: "library-albums".into(),
-            title: "Albums".into(),
+            title: title.clone(),
             kind: "lockup".into(),
             items,
             tracks: Vec::new(),
@@ -315,7 +319,7 @@ pub async fn fetch_library_albums(
         }]
     };
     Ok(PageData {
-        title: "Albums".into(),
+        title,
         shelves,
         ..Default::default()
     })
@@ -487,7 +491,7 @@ pub async fn fetch_library_songs(
     }
 
     Ok(PageData {
-        title: "Songs".into(),
+        title: i18n_for_lang(lang).t("ASE.Web.Music.SideBar.Songs", &[]),
         tracks,
         ..Default::default()
     })
@@ -543,12 +547,13 @@ pub async fn fetch_library_made_for_you(
 
     let body = client.get_json("/v1/me/library/playlists", &q).await?;
     let items = map_library_items(&body);
+    let title = i18n_for_lang(lang).t("ASE.Web.Music.MadeForYou", &[]);
     let shelves = if items.is_empty() {
         Vec::new()
     } else {
         vec![ShelfSection {
             id: "library-made-for-you".into(),
-            title: "Made for You".into(),
+            title: title.clone(),
             kind: "lockup".into(),
             items,
             tracks: Vec::new(),
@@ -556,7 +561,7 @@ pub async fn fetch_library_made_for_you(
         }]
     };
     Ok(PageData {
-        title: "Made for You".into(),
+        title,
         shelves,
         ..Default::default()
     })
@@ -613,7 +618,7 @@ pub async fn fetch_library_playlist_folder(
     let body = client.get_json(&path, &q).await?;
     let items = collect_paginated_library_items(client, &path, &q, body, 10).await?;
     let title = if folder_id == "p.playlistsroot" {
-        "All Playlists".to_owned()
+        i18n_for_lang(lang).t("ASE.Web.Music.AllPlaylists.Pageheader", &[])
     } else {
         "Playlist Folder".to_owned()
     };
@@ -757,7 +762,9 @@ pub async fn fetch_library_playlist_detail_for_storefront(
         subtitle: cat
             .map(|c| attr_str(c, "curatorName"))
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "Playlist".into()),
+            .unwrap_or_else(|| {
+                i18n_for_lang(lang).t("ASE.Web.Music.IXDisplayableKind.playlist.one", &[])
+            }),
         artwork_url: hi_art,
         video_url,
         video_url_mobile,
@@ -875,7 +882,7 @@ pub async fn fetch_playlist_suggested_songs_shelf(
     }
     Ok(ShelfSection {
         id: "playlist-suggested-songs".into(),
-        title: "Suggested Songs".into(),
+        title: i18n_for_lang(lang).t("ASE.Web.Music.Library.Playlists.Suggested", &[]),
         kind: "suggested_songs".into(),
         items: Vec::new(),
         tracks: suggested_tracks,
@@ -932,19 +939,20 @@ pub async fn fetch_library_music_videos(
         };
         cur = Some(next_body);
     }
+    let title = i18n_for_lang(lang).t("ASE.Web.Music.SideBar.MusicVideos", &[]);
     let shelves = if items.is_empty() {
         Vec::new()
     } else {
         vec![ShelfSection {
             id: "lib-music-videos".into(),
-            title: "Music Videos".into(),
+            title: title.clone(),
             kind: "lockup".into(),
             items,
             ..Default::default()
         }]
     };
     Ok(PageData {
-        title: "Music Videos".into(),
+        title,
         subtitle: if tracks.is_empty() {
             "Music videos you add to your library will appear here.".into()
         } else {
@@ -980,6 +988,7 @@ pub async fn fetch_library_search(
 
     let body = client.get_json("/v1/me/library/search", &q).await?;
     let mapper = ResourceMapper::from_response(&body);
+    let i18n = i18n_for_lang(lang);
     let mut shelves = Vec::new();
 
     if !query.is_empty() {
@@ -988,7 +997,7 @@ pub async fn fetch_library_search(
         if !song_tracks.is_empty() {
             shelves.push(ShelfSection {
                 id: "library-search-songs".into(),
-                title: "Songs".into(),
+                title: i18n.t("ASE.Web.Music.SideBar.Songs", &[]),
                 kind: "song_grid".into(),
                 items: Vec::new(),
                 tracks: song_tracks,
@@ -999,10 +1008,16 @@ pub async fn fetch_library_search(
 
     if let Some(results) = body.get("results").and_then(Value::as_object) {
         for (key, label) in [
-            ("library-albums", "Albums"),
-            ("library-artists", "Artists"),
-            ("library-music-videos", "Music Videos"),
-            ("library-playlists", "Playlists"),
+            ("library-albums", i18n.t("ASE.Web.Music.SideBar.Album", &[])),
+            ("library-artists", i18n.t("ASE.Web.Music.SideBar.Artists", &[])),
+            (
+                "library-music-videos",
+                i18n.t("ASE.Web.Music.SideBar.MusicVideos", &[]),
+            ),
+            (
+                "library-playlists",
+                i18n.t("ASE.Web.Music.Library.Playlists", &[]),
+            ),
         ] {
             let Some(data) = results
                 .get(key)
@@ -1024,7 +1039,7 @@ pub async fn fetch_library_search(
             if !items.is_empty() {
                 shelves.push(ShelfSection {
                     id: format!("library-search-{key}"),
-                    title: label.into(),
+                    title: label,
                     kind: "lockup".into(),
                     items,
                     tracks: Vec::new(),
@@ -1036,7 +1051,7 @@ pub async fn fetch_library_search(
 
     Ok(PageData {
         title: format!("Results for “{term}”"),
-        subtitle: "Your Library".into(),
+        subtitle: i18n.t("ASE.Web.Music.Your.Library", &[]),
         shelves,
         ..Default::default()
     })
@@ -1942,7 +1957,7 @@ pub async fn fetch_library_songs_page(
         })
         .collect();
     Ok(PageData {
-        title: "Songs".into(),
+        title: i18n_for_lang(lang).t("ASE.Web.Music.SideBar.Songs", &[]),
         tracks,
         ..Default::default()
     })
@@ -2025,19 +2040,20 @@ pub async fn fetch_library_albums_page(
     }
     let body = client.get_json("/v1/me/library/albums", &q).await?;
     let items = map_library_items(&body);
+    let title = i18n_for_lang(lang).t("ASE.Web.Music.SideBar.Album", &[]);
     let shelves = if items.is_empty() {
         Vec::new()
     } else {
         vec![ShelfSection {
             id: "library-albums".into(),
-            title: "Albums".into(),
+            title: title.clone(),
             kind: "lockup".into(),
             items,
             ..Default::default()
         }]
     };
     Ok(PageData {
-        title: "Albums".into(),
+        title,
         shelves,
         ..Default::default()
     })

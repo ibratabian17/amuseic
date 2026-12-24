@@ -1,4 +1,4 @@
-use super::mapping::{artwork_from_value, attr_str, lockup_from_value};
+use super::mapping::{artwork_from_value, attr_str, i18n_for_lang, lockup_from_value, view_title};
 use crate::client::{AmpClient, ApiError};
 use amuseic_core::models::{LockupItem, PageData, ShelfSection};
 use amuseic_core::resource_map::ResourceMapper;
@@ -387,8 +387,9 @@ pub async fn fetch_concerts_page(
             }
         }
         shelves.sort_by_key(|s| std::cmp::Reverse(s.items.len()));
+        let i18n = i18n_for_lang(lang);
         return Ok(PageData {
-            title: "Concerts".into(),
+            title: i18n.t("Amuseic.Routes.Concerts", &[]),
             concert_geo_hash: String::new(),
             concert_date_preset: "all".into(),
             shelves,
@@ -419,6 +420,7 @@ pub async fn fetch_concerts_page(
     )
     .await?;
 
+    let i18n = i18n_for_lang(lang);
     let mut shelves = parse_concerts_hub_containers(&body);
     if shelves.is_empty() {
         let mapper = ResourceMapper::from_response(&body);
@@ -431,7 +433,7 @@ pub async fn fetch_concerts_page(
         if !items.is_empty() {
             shelves.push(ShelfSection {
                 id: "concerts-hub".into(),
-                title: "Upcoming Concerts".into(),
+                title: i18n.t("MusicUI.ArtistConcertsPage.Eyebrow", &[]),
                 kind: "lockup".into(),
                 items,
                 ..Default::default()
@@ -440,7 +442,7 @@ pub async fn fetch_concerts_page(
     }
 
     Ok(PageData {
-        title: "Concerts".into(),
+        title: i18n.t("Amuseic.Routes.Concerts", &[]),
         concert_geo_hash: clean_geo.unwrap_or("").to_owned(),
         concert_date_preset: date_preset.unwrap_or("all").to_owned(),
         shelves,
@@ -553,6 +555,7 @@ pub async fn fetch_concert_detail_page(
         });
     }
 
+    let i18n = i18n_for_lang(lang);
     let artist_items: Vec<LockupItem> = artists
         .into_iter()
         .map(lockup_from_value)
@@ -561,7 +564,7 @@ pub async fn fetch_concert_detail_page(
     if !artist_items.is_empty() {
         shelves.push(ShelfSection {
             id: "concert-artists".into(),
-            title: "Artists".into(),
+            title: i18n.t("ASE.Web.Music.SideBar.Artists", &[]),
             kind: "circle_lockup".into(),
             items: artist_items,
             ..Default::default()
@@ -576,7 +579,7 @@ pub async fn fetch_concert_detail_page(
     if !more_items.is_empty() {
         shelves.push(ShelfSection {
             id: "concert-more-upcoming".into(),
-            title: "More Upcoming Concerts".into(),
+            title: view_title(c, "more-upcoming-concerts", "More Upcoming Concerts"),
             kind: "concert_list".into(),
             see_all_route: if !artist_id.is_empty() {
                 format!("/concerts/artist/{artist_id}")
@@ -638,11 +641,13 @@ pub async fn fetch_artist_concerts_page(
         .map(|a| artwork_from_value(a, 300))
         .unwrap_or_default();
 
+    let i18n = i18n_for_lang(lang);
+    let upcoming_fallback = i18n.t("MusicUI.ArtistConcertsPage.Eyebrow", &[]);
     let mut shelves = Vec::new();
     if let Some(a) = artist {
         for (view_key, label) in [
             ("nearby-upcoming-concerts", "Nearby Upcoming Concerts"),
-            ("all-upcoming-concerts", "All Upcoming Concerts"),
+            ("all-upcoming-concerts", upcoming_fallback.as_str()),
         ] {
             let items: Vec<LockupItem> = concert_view_resources(&mapper, a, view_key)
                 .into_iter()
@@ -652,7 +657,7 @@ pub async fn fetch_artist_concerts_page(
             if !items.is_empty() {
                 shelves.push(ShelfSection {
                     id: format!("artist-{view_key}"),
-                    title: label.into(),
+                    title: view_title(a, view_key, label),
                     kind: "concert_list".into(),
                     items,
                     ..Default::default()

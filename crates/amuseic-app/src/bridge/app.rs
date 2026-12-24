@@ -120,7 +120,7 @@ impl qobject::AppBridge {
             let (eff_sf, eff_lang) = current_locale();
             let client = Arc::clone(shared_client());
             let ctrl = Arc::clone(shared_controller());
-            shared_runtime().spawn(async move {
+            shared_runtime().block_on(async {
                 client.clear_cache().await;
                 ctrl.set_locale(&eff_sf, &eff_lang).await;
             });

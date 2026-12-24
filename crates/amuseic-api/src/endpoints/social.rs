@@ -1,4 +1,4 @@
-use super::mapping::{artwork_from_value, attr_str, lockup_from_value};
+use super::mapping::{artwork_from_value, attr_str, i18n_for_lang, lockup_from_value};
 use crate::client::{AmpClient, ApiError};
 use amuseic_core::models::{LockupItem, PageData, ShelfSection};
 use amuseic_core::resource_map::{ResourceMapper, extract_data_identifiers};
@@ -109,6 +109,7 @@ pub async fn fetch_social_profile_page(
             }
         });
 
+    let i18n = i18n_for_lang(lang);
     let title = prof
         .map(|p| attr_str(p, "name"))
         .filter(|s| !s.is_empty())
@@ -116,7 +117,7 @@ pub async fn fetch_social_profile_page(
             if !handle_out.is_empty() {
                 format!("@{handle_out}")
             } else {
-                "Profile".to_owned()
+                i18n.t("Amuseic.Routes.Profile", &[])
             }
         });
 
@@ -168,7 +169,7 @@ pub async fn fetch_social_profile_page(
                 }
                 shelves.push(ShelfSection {
                     id: "profile-pending-followers".into(),
-                    title: "Follow Requests".into(),
+                    title: i18n.t("Amuseic.Detail.FollowRequests", &[]),
                     kind: "pending_followers".into(),
                     items: pending_items,
                     ..Default::default()
@@ -176,11 +177,13 @@ pub async fn fetch_social_profile_page(
             }
         }
 
+        let playlists_label = i18n.t("ASE.Web.Music.Library.Playlists", &[]);
+        let following_label = i18n.t("ASE.Web.Music.Following", &[]);
         for (rel, label, shelf_kind) in [
             ("listening-to", "Listening To", "lockup"),
-            ("shared-playlists", "Playlists", "lockup"),
+            ("shared-playlists", playlists_label.as_str(), "lockup"),
             ("followers", "Followers", "circle_lockup"),
-            ("followees", "Following", "circle_lockup"),
+            ("followees", following_label.as_str(), "circle_lockup"),
         ] {
             let items: Vec<LockupItem> = pmap
                 .related(p, rel)

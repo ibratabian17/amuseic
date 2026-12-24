@@ -269,7 +269,7 @@ ColumnLayout {
     property string playlistSearchQuery: ""
     property bool playlistSortMenuOpen: false
     readonly property var playlistSortOptions: [
-        { key: "default", label: "Default" },
+        { key: "default", label: Strings.t("Amuseic.Video.DefaultAudio") },
         { key: "title", label: Strings.t("ASE.Web.Music.SongsListHeaders.song") },
         { key: "artist", label: Strings.t("ASE.Web.Music.SongsListHeaders.artist") },
         { key: "album", label: Strings.t("ASE.Web.Music.SongsListHeaders.album") },

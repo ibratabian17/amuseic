@@ -45,6 +45,7 @@ pub struct MusicKitConfig {
     pub app_name: String,
     pub app_build: String,
     pub storefront: String,
+    pub language: String,
     pub autoplay_enabled: bool,
 }
 
@@ -55,6 +56,7 @@ impl Default for MusicKitConfig {
             app_name: "AMuseic".into(),
             app_build: "1.0".into(),
             storefront: "us".into(),
+            language: "en-GB".into(),
             autoplay_enabled: true,
         }
     }

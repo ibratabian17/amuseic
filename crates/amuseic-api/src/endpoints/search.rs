@@ -1,6 +1,6 @@
 use super::mapping::{
     artwork_from_value, attr_str, editorial_artwork_from_value, extract_resource_artists,
-    lockup_from_value, resolve_or_inline, track_with_catalog_fallback,
+    i18n_for_lang, lockup_from_value, resolve_or_inline, track_with_catalog_fallback,
 };
 use crate::client::{AmpClient, ApiError};
 use crate::query::AmpQuery;
@@ -114,10 +114,12 @@ pub async fn fetch_search_landing(
             }
         }
     }
+    let i18n = i18n_for_lang(lang);
+    let browse_categories_label = i18n.t("Amuseic.Search.BrowseCategories", &[]);
     if !merged_items.is_empty() {
         shelves.push(ShelfSection {
             id: "search-landing-categories".into(),
-            title: merged_title.unwrap_or_else(|| "Browse Categories".into()),
+            title: merged_title.unwrap_or_else(|| browse_categories_label.clone()),
             kind: "category_grid".into(),
             items: merged_items,
             tracks: Vec::new(),
@@ -139,7 +141,7 @@ pub async fn fetch_search_landing(
         if !items.is_empty() {
             shelves.push(ShelfSection {
                 id: "search-landing-categories".into(),
-                title: "Browse Categories".into(),
+                title: browse_categories_label,
                 kind: "category_grid".into(),
                 items,
                 tracks: Vec::new(),
@@ -149,7 +151,7 @@ pub async fn fetch_search_landing(
     }
 
     Ok(PageData {
-        title: "Search".into(),
+        title: i18n.t("ASE.Web.Music.Search.Pageheader", &[]),
         shelves,
         ..Default::default()
     })
@@ -206,11 +208,19 @@ pub async fn fetch_search_suggestion_items(
         .get_edge_json(&format!("/v1/catalog/{sf}/search/suggestions"), &q)
         .await?;
 
-    Ok(parse_search_suggestion_items(&body))
+    Ok(parse_search_suggestion_items_for_lang(&body, lang))
 }
 
 pub fn parse_search_suggestion_items(body: &Value) -> Vec<SearchSuggestionItem> {
+    parse_search_suggestion_items_for_lang(body, "en-GB")
+}
+
+pub fn parse_search_suggestion_items_for_lang(
+    body: &Value,
+    lang: &str,
+) -> Vec<SearchSuggestionItem> {
     let mapper = ResourceMapper::from_response(body);
+    let i18n = i18n_for_lang(lang);
     let mut items = Vec::new();
     let mut seen_terms = std::collections::HashSet::new();
     let mut seen_ids = std::collections::HashSet::new();
@@ -246,13 +256,13 @@ pub fn parse_search_suggestion_items(body: &Value) -> Vec<SearchSuggestionItem> 
                     let artist = attr_str(res, "artistName");
                     let curator = attr_str(res, "curatorName");
                     let type_label = match rtype.as_str() {
-                        "songs" => "Song",
-                        "albums" => "Album",
-                        "artists" => "Artist",
-                        "playlists" => "Playlist",
-                        "music-videos" => "Music Video",
-                        "stations" => "Station",
-                        _ => "",
+                        "songs" => i18n.t("ASE.Web.Music.SongsListHeaders.song", &[]),
+                        "albums" => i18n.t("ASE.Web.Music.SongsListHeaders.album", &[]),
+                        "artists" => i18n.t("ASE.Web.Music.SongsListHeaders.artist", &[]),
+                        "playlists" => i18n.t("ASE.Web.Music.IXDisplayableKind.playlist.one", &[]),
+                        "music-videos" => i18n.t("Amuseic.Search.Kind.MusicVideo", &[]),
+                        "stations" => i18n.t("Amuseic.Search.Kind.Station", &[]),
+                        _ => String::new(),
                     };
                     let subtitle = if !artist.is_empty() && !type_label.is_empty() {
                         format!("{type_label} \u{00B7} {artist}")
@@ -261,7 +271,7 @@ pub fn parse_search_suggestion_items(body: &Value) -> Vec<SearchSuggestionItem> 
                     } else if !artist.is_empty() {
                         artist
                     } else {
-                        type_label.to_owned()
+                        type_label
                     };
                     let route = match rtype.as_str() {
                         "albums" => format!("/album/{id}"),
@@ -651,11 +661,20 @@ pub async fn fetch_search_results(
         }
     }
 
-    Ok(parse_search_results_page(&body, term))
+    Ok(parse_search_results_page_for_lang(&body, term, lang))
 }
 
 pub(super) fn parse_search_results_page(body: &Value, term: &str) -> PageData {
+    parse_search_results_page_for_lang(body, term, "en-GB")
+}
+
+pub(super) fn parse_search_results_page_for_lang(
+    body: &Value,
+    term: &str,
+    lang: &str,
+) -> PageData {
     let mapper = ResourceMapper::from_response(body);
+    let i18n = i18n_for_lang(lang);
     let mut shelves = Vec::new();
     let mut subtitle = String::new();
 
@@ -734,28 +753,28 @@ pub(super) fn parse_search_results_page(body: &Value, term: &str) -> PageData {
             continue;
         }
         let fallback_title = match group_key.as_str() {
-            "top" => "Top Results",
-            "song" => "Songs",
-            "artist" => "Artists",
-            "album" => "Albums",
-            "playlist" => "Playlists",
-            "profile" => "Profiles",
-            "curator" => "Curators",
-            "category" => "Categories",
-            "radio_show" => "Radio Shows",
-            "radio_episode" => "Radio Episodes",
-            "record_label" => "Record Labels",
-            "station" => "Stations",
-            "music_video" => "Music Videos",
-            "video_extra" => "Video Extras",
-            _ => "Results",
+            "top" => "Top Results".to_owned(),
+            "song" => i18n.t("ASE.Web.Music.SideBar.Songs", &[]),
+            "artist" => i18n.t("ASE.Web.Music.SideBar.Artists", &[]),
+            "album" => i18n.t("ASE.Web.Music.SideBar.Album", &[]),
+            "playlist" => i18n.t("ASE.Web.Music.Library.Playlists", &[]),
+            "profile" => "Profiles".to_owned(),
+            "curator" => "Curators".to_owned(),
+            "category" => "Categories".to_owned(),
+            "radio_show" => "Radio Shows".to_owned(),
+            "radio_episode" => "Radio Episodes".to_owned(),
+            "record_label" => "Record Labels".to_owned(),
+            "station" => "Stations".to_owned(),
+            "music_video" => i18n.t("ASE.Web.Music.SideBar.MusicVideos", &[]),
+            "video_extra" => "Video Extras".to_owned(),
+            _ => "Results".to_owned(),
         };
         let title = sec
             .get("name")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-            .unwrap_or(fallback_title)
-            .to_owned();
+            .map(ToOwned::to_owned)
+            .unwrap_or(fallback_title);
 
         let norm_group_key = match group_key.as_str() {
             "song" => "songs",
