@@ -643,7 +643,10 @@ mod tests {
 
     #[test]
     fn normalize_amp_language_falls_back_only_when_empty() {
-        assert_eq!(normalize_amp_language("us", "", &[], Some("en-US")), "en-US");
+        assert_eq!(
+            normalize_amp_language("us", "", &[], Some("en-US")),
+            "en-US"
+        );
         assert_eq!(normalize_amp_language("id", "   ", &[], None), "id");
     }
 }

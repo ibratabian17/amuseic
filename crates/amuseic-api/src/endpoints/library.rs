@@ -1009,7 +1009,10 @@ pub async fn fetch_library_search(
     if let Some(results) = body.get("results").and_then(Value::as_object) {
         for (key, label) in [
             ("library-albums", i18n.t("ASE.Web.Music.SideBar.Album", &[])),
-            ("library-artists", i18n.t("ASE.Web.Music.SideBar.Artists", &[])),
+            (
+                "library-artists",
+                i18n.t("ASE.Web.Music.SideBar.Artists", &[]),
+            ),
             (
                 "library-music-videos",
                 i18n.t("ASE.Web.Music.SideBar.MusicVideos", &[]),

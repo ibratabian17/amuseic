@@ -7,6 +7,7 @@ Item {
     clip: true
 
     property string artworkUrl: ""
+    property string serverBgColor: ""
     property bool isDark: true
     property var themeConfig: ({})
     property int baseThemeRevision: 0
@@ -31,15 +32,33 @@ Item {
     property var _cachedSeed: null
 
     onArtworkUrlChanged: _sync()
+    onServerBgColorChanged: _sync()
     onIsDarkChanged: _sync()
     onDynamicEnabledChanged: _sync()
     onSchemeVariantChanged: _sync()
     onBaseThemeRevisionChanged: _sync()
     Component.onCompleted: _sync()
 
+    function _parseHexRgb(hex) {
+        const clean = String(hex || "").trim().replace(/^#/, "")
+        if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null
+        return {
+            r: parseInt(clean.slice(0, 2), 16),
+            g: parseInt(clean.slice(2, 4), 16),
+            b: parseInt(clean.slice(4, 6), 16)
+        }
+    }
+
     function _sync() {
         if (!dynamicEnabled) {
             paletteCleared()
+            return
+        }
+        // Utamakan bgColor dari server DAAP/AMP sebelum sampling piksel lokal.
+        const srv = _parseHexRgb(serverBgColor)
+        if (srv) {
+            const hct = _rgbToHct(srv.r, srv.g, srv.b)
+            _emitFromHct(hct.h, hct.c, hct.t)
             return
         }
         const url = String(artworkUrl || "").trim()

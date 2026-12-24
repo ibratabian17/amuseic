@@ -669,11 +669,7 @@ pub(super) fn parse_search_results_page(body: &Value, term: &str) -> PageData {
     parse_search_results_page_for_lang(body, term, "en-GB")
 }
 
-pub(super) fn parse_search_results_page_for_lang(
-    body: &Value,
-    term: &str,
-    lang: &str,
-) -> PageData {
+pub(super) fn parse_search_results_page_for_lang(body: &Value, term: &str, lang: &str) -> PageData {
     let mapper = ResourceMapper::from_response(body);
     let i18n = i18n_for_lang(lang);
     let mut shelves = Vec::new();

@@ -873,11 +873,7 @@ pub async fn fetch_concerts_page(
 
     let (hub_res, genres_json) = tokio::join!(
         crate::extended_endpoints::fetch_concerts_hub_with_options(
-            client,
-            lang,
-            hub_id,
-            containers,
-            opts,
+            client, lang, hub_id, containers, opts,
         ),
         fetch_concert_genres_json(client, hub_id, lang),
     );

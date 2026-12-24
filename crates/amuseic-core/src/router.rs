@@ -947,7 +947,10 @@ mod tests {
         );
         assert_routes(&[
             (path, filtered),
-            ("/concerts?geo=&loc=&date=&genre=", concerts(None, None, None, None)),
+            (
+                "/concerts?geo=&loc=&date=&genre=",
+                concerts(None, None, None, None),
+            ),
             ("/concerts/55", Route::ConcertDetail { id: "55".into() }),
             (
                 "/concerts/artist/55",

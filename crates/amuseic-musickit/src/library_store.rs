@@ -12,7 +12,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const LIBRARY_STORE_VERSION: u32 = 2;
-pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 13;
+pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 14;
 pub const DETAIL_STORE_VERSION: u32 = 11;
 pub const FULL_RECONCILE_TTL_SECS: u64 = 24 * 3600;
 pub const RECENTLY_ADDED_PROBE_LIMIT: usize = 15;
@@ -1424,21 +1424,24 @@ impl LibraryStore {
 
     pub fn apply_daap_groups_metadata(
         &self,
-        albums_meta: &[(String, String, bool, u64)],
+        albums_meta: &[(String, String, bool, u64, String)],
         artists_meta: &[(String, String, bool)],
     ) {
         if albums_meta.is_empty() && artists_meta.is_empty() {
             return;
         }
-        let mut album_by_id: HashMap<&str, (bool, u64)> = HashMap::new();
-        let mut album_by_title: HashMap<String, (bool, u64)> = HashMap::new();
-        for (cloud_id, name, is_fav, date_added) in albums_meta {
+        let mut album_by_id: HashMap<&str, (bool, u64, &str)> = HashMap::new();
+        let mut album_by_title: HashMap<String, (bool, u64, &str)> = HashMap::new();
+        for (cloud_id, name, is_fav, date_added, bg_color) in albums_meta {
+            let bg = bg_color.trim();
             if !cloud_id.trim().is_empty() {
-                album_by_id.insert(cloud_id.trim(), (*is_fav, *date_added));
+                album_by_id.insert(cloud_id.trim(), (*is_fav, *date_added, bg));
             }
             let key = name.trim().to_ascii_lowercase();
             if !key.is_empty() {
-                album_by_title.entry(key).or_insert((*is_fav, *date_added));
+                album_by_title
+                    .entry(key)
+                    .or_insert((*is_fav, *date_added, bg));
             }
         }
         let mut artist_by_id: HashMap<&str, bool> = HashMap::new();
@@ -1464,13 +1467,17 @@ impl LibraryStore {
                         .get(&a.title.trim().to_ascii_lowercase())
                         .copied()
                 });
-                if let Some((is_fav, date_added)) = matched {
+                if let Some((is_fav, date_added, bg_color)) = matched {
                     if is_fav && !a.is_favorited {
                         a.is_favorited = true;
                         changed = true;
                     }
                     if date_added > a.date_added_unix {
                         a.date_added_unix = date_added;
+                        changed = true;
+                    }
+                    if !bg_color.is_empty() && a.bg_color != bg_color {
+                        a.bg_color = bg_color.to_owned();
                         changed = true;
                     }
                 }
@@ -1510,13 +1517,17 @@ impl LibraryStore {
                         .get(&item.title.trim().to_ascii_lowercase())
                         .copied()
                 });
-                if let Some((is_fav, date_added)) = matched {
+                if let Some((is_fav, date_added, bg_color)) = matched {
                     if is_fav && !item.is_favorited {
                         item.is_favorited = true;
                         changed = true;
                     }
                     if date_added > item.date_added_unix {
                         item.date_added_unix = date_added;
+                        changed = true;
+                    }
+                    if !bg_color.is_empty() && item.bg_color != bg_color {
+                        item.bg_color = bg_color.to_owned();
                         changed = true;
                     }
                 }
@@ -1778,7 +1789,7 @@ impl LibraryStore {
         };
         let mut missing_ids: HashSet<&str> = albums
             .iter()
-            .filter(|a| a.artwork_url.is_empty())
+            .filter(|a| a.artwork_url.is_empty() || a.bg_color.is_empty())
             .map(|a| a.id.as_str())
             .collect();
         if missing_ids.is_empty() {
@@ -2312,7 +2323,7 @@ impl LibraryStore {
         };
         let mut missing_album_ids: HashSet<&str> = albums
             .iter()
-            .filter(|a| a.artwork_url.is_empty())
+            .filter(|a| a.artwork_url.is_empty() || a.bg_color.is_empty())
             .map(|a| a.id.as_str())
             .collect();
         if missing_album_ids.is_empty() {
@@ -5470,6 +5481,39 @@ mod tests {
             "https://example.test/sayang.jpg"
         );
         assert_eq!(detail.tracks[0].artwork_colors, vec!["#aa1122"]);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn albums_missing_artwork_includes_albums_missing_bg_color() {
+        let base = std::env::temp_dir().join(format!(
+            "amuseic-missing-bg-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let store = LibraryStore::new(Some(base.clone()));
+        let album = LockupItem {
+            id: "l.alb1".to_owned(),
+            title: "Has Art No Bg".to_owned(),
+            artwork_url: "https://example.test/art.jpg".to_owned(),
+            bg_color: String::new(),
+            ..Default::default()
+        };
+        store.save_albums(vec![album]);
+
+        let song = TrackItem {
+            id: "i.song1".to_owned(),
+            album_id: "l.alb1".to_owned(),
+            album_name: "Has Art No Bg".to_owned(),
+            ..Default::default()
+        };
+        store.apply_daap_songs_sync(vec![(7001, song)], &[], true);
+
+        let (lib_albums, _) = store.albums_missing_library_artwork();
+        assert_eq!(lib_albums, vec!["l.alb1".to_owned()]);
 
         let _ = std::fs::remove_dir_all(&base);
     }

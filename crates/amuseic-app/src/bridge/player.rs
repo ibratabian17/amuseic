@@ -64,6 +64,7 @@ pub struct PlayerBridgeRust {
     pub(super) track_artist: QString,
     pub(super) track_album: QString,
     pub(super) track_artwork_url: QString,
+    pub(super) track_bg_color: QString,
     pub(super) track_artwork_video_url: QString,
     pub(super) track_artist_id: QString,
     pub(super) track_artists_json: QString,
@@ -156,6 +157,7 @@ impl Default for PlayerBridgeRust {
             track_artist: QString::default(),
             track_album: QString::default(),
             track_artwork_url: QString::default(),
+            track_bg_color: QString::default(),
             track_artwork_video_url: QString::default(),
             track_artist_id: QString::default(),
             track_artists_json: QString::from("[]"),
@@ -495,6 +497,8 @@ fn push_snapshot_to_qt(
             .set_track_album(QString::from(&snap.track_album));
         qobj.as_mut()
             .set_track_artwork_url(QString::from(&snap.track_artwork_url));
+        qobj.as_mut()
+            .set_track_bg_color(QString::from(&snap.track_bg_color));
         qobj.as_mut()
             .set_track_artist_id(QString::from(&snap.track_artist_id));
         qobj.as_mut()

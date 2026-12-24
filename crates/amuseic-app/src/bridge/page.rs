@@ -247,13 +247,12 @@ fn apply_page_data_to_qt(
         } else {
             &data.concert_date_preset
         }));
-    qobj.as_mut().set_concert_genres_json(QString::from(
-        if data.concert_genres_json.is_empty() {
+    qobj.as_mut()
+        .set_concert_genres_json(QString::from(if data.concert_genres_json.is_empty() {
             "[]"
         } else {
             &data.concert_genres_json
-        },
-    ));
+        }));
     qobj.as_mut().set_shelves_json(QString::from(shelves));
     qobj.as_mut().set_tracks_json(QString::from(tracks));
     mirror_page(qobj.as_ref());
@@ -498,9 +497,9 @@ impl qobject::PageModel {
             let is_daap_session = shared_hls_backend().apple_store().is_signed_in();
 
             let is_library_songs = matches!(route, Route::LibrarySongs);
-            let playlist_bg_target: Option<Option<String>> = match &route {
-                Route::LibraryPlaylist { id } => Some(Some(id.clone())),
-                Route::Playlist { .. } => Some(None),
+            let playlist_bg_target: Option<(Option<String>, String)> = match &route {
+                Route::LibraryPlaylist { id } => Some((Some(id.clone()), id.clone())),
+                Route::Playlist { id } => Some((None, id.clone())),
                 _ => None,
             };
             let mut library_songs_raw_count: Option<usize> = None;
@@ -1373,12 +1372,22 @@ impl qobject::PageModel {
                 }
             };
 
-            let extract_bg_job = playlist_bg_target.and_then(|lib_playlist_id| {
-                res.as_ref().ok().and_then(|data| {
-                    (data.bg_color.is_empty() && !data.artwork_url.is_empty())
-                        .then(|| (lib_playlist_id, data.artwork_url.clone()))
-                })
-            });
+            let extract_bg_job =
+                playlist_bg_target.and_then(|(lib_playlist_id, route_playlist_id)| {
+                    res.as_ref().ok().and_then(|data| {
+                        let needs_server_refresh =
+                            data.bg_color.is_empty() || lib_playlist_id.is_some();
+                        needs_server_refresh.then(|| {
+                            (
+                                lib_playlist_id,
+                                route_playlist_id,
+                                data.catalog_id.clone(),
+                                data.artwork_url.clone(),
+                                data.bg_color.clone(),
+                            )
+                        })
+                    })
+                });
 
             let prepared = res.map(|data| {
                 let shelves = serde_json::to_string(&data.shelves).unwrap_or_else(|_| "[]".into());
@@ -1413,22 +1422,49 @@ impl qobject::PageModel {
                 mirror_page(qobj.as_ref());
             });
 
-            if let Some((lib_playlist_id, artwork_url)) = extract_bg_job
-                && let Some(hex) =
-                    crate::artwork_color::extract_dominant_hex_from_url(&artwork_url).await
+            if let Some((
+                lib_playlist_id,
+                route_playlist_id,
+                catalog_id,
+                artwork_url,
+                current_bg_color,
+            )) = extract_bg_job
             {
-                let is_dark = amuseic_musickit::library_store::is_hex_color_dark(&hex);
-                if let Some(pid) = lib_playlist_id {
-                    shared_library_store().update_playlist_bg_color(&pid, &hex);
+                // Utamakan bgColor dari server AMP (menimpa cache/recipe lama) sebelum fallback lokal.
+                let mut resolved = endpoints::fetch_playlist_bg_color(
+                    &client,
+                    &sf,
+                    &lang,
+                    &route_playlist_id,
+                    &catalog_id,
+                )
+                .await;
+
+                if resolved.is_none()
+                    && current_bg_color.is_empty()
+                    && !artwork_url.is_empty()
+                    && let Some(hex) =
+                        crate::artwork_color::extract_dominant_hex_from_url(&artwork_url).await
+                {
+                    let is_dark = amuseic_musickit::library_store::is_hex_color_dark(&hex);
+                    resolved = Some((hex, is_dark));
                 }
-                let _ = qt_for_bg.queue(move |mut qobj| {
-                    if qobj.as_ref().active_request_id != next_id {
-                        return;
+
+                if let Some((hex, is_dark)) = resolved
+                    && !hex.eq_ignore_ascii_case(&current_bg_color)
+                {
+                    if let Some(pid) = lib_playlist_id {
+                        shared_library_store().update_playlist_bg_color(&pid, &hex);
                     }
-                    qobj.as_mut().set_bg_color(QString::from(&hex));
-                    qobj.as_mut().set_is_dark_ambient(is_dark);
-                    mirror_page(qobj.as_ref());
-                });
+                    let _ = qt_for_bg.queue(move |mut qobj| {
+                        if qobj.as_ref().active_request_id != next_id {
+                            return;
+                        }
+                        qobj.as_mut().set_bg_color(QString::from(&hex));
+                        qobj.as_mut().set_is_dark_ambient(is_dark);
+                        mirror_page(qobj.as_ref());
+                    });
+                }
             }
         });
     }

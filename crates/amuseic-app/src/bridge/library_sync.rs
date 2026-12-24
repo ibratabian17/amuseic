@@ -610,6 +610,7 @@ pub(super) fn daap_track_to_track_item(t: &DaapTrack) -> TrackItem {
         contributor_handle: t.contributor_handle.clone(),
         contributor_artwork_url: t.contributor_artwork_url.clone(),
         reactions: t.reactions.clone(),
+        artwork_colors: t.artwork_colors.clone(),
         ..Default::default()
     }
 }
@@ -1092,7 +1093,9 @@ async fn try_run_daap_sync(
                 .iter()
                 .filter_map(|(_, _, item)| {
                     if item.is_folder
-                        || (!item.title.trim().is_empty() && !item.artwork_url.is_empty())
+                        || (!item.title.trim().is_empty()
+                            && !item.artwork_url.is_empty()
+                            && !item.bg_color.is_empty())
                     {
                         return None;
                     }
@@ -1169,7 +1172,7 @@ async fn try_run_daap_sync(
             store.rebuild_daap_derived_collections();
         }
         if !daap_res.upserted_albums.is_empty() || !daap_res.upserted_artists.is_empty() {
-            let albums_meta: Vec<(String, String, bool, u64)> = daap_res
+            let albums_meta: Vec<(String, String, bool, u64, String)> = daap_res
                 .upserted_albums
                 .iter()
                 .map(|a| {
@@ -1178,6 +1181,7 @@ async fn try_run_daap_sync(
                         a.name.clone(),
                         a.liked_state == 2,
                         a.date_added_unix,
+                        a.bg_color.clone(),
                     )
                 })
                 .collect();
@@ -1458,6 +1462,9 @@ pub(super) async fn load_daap_playlist_detail(
                     cached.is_collaborative_host,
                     &cached.catalog_id,
                 );
+                if !cached.bg_color.is_empty() {
+                    store.update_playlist_bg_color(id, &cached.bg_color);
+                }
                 dirty = true;
             }
             if dirty {
@@ -1494,6 +1501,9 @@ pub(super) async fn load_daap_playlist_detail(
                     page.is_collaborative_host,
                     &page.catalog_id,
                 );
+                if !page.bg_color.is_empty() {
+                    store.update_playlist_bg_color(id, &page.bg_color);
+                }
             }
             store.save_detail(LibraryDetailKind::Playlist, id, lang, page.clone());
             Ok(page)
@@ -1517,6 +1527,9 @@ pub(super) async fn load_daap_playlist_detail(
                     page.is_collaborative_host,
                     &page.catalog_id,
                 );
+                if !page.bg_color.is_empty() {
+                    store.update_playlist_bg_color(id, &page.bg_color);
+                }
             }
             store.save_detail(LibraryDetailKind::Playlist, id, lang, page.clone());
             Ok(page)

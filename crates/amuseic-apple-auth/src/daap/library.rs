@@ -46,6 +46,7 @@ pub struct DaapTrack {
     pub contributor_handle: String,
     pub contributor_artwork_url: String,
     pub reactions: Vec<String>,
+    pub artwork_colors: Vec<String>,
 }
 
 impl DaapTrack {
@@ -171,6 +172,7 @@ pub struct DaapAlbum {
     pub liked_state: u8,
     pub item_count: u32,
     pub date_added_unix: u64,
+    pub bg_color: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -344,7 +346,7 @@ pub(crate) fn sync_library(
                     let key = c.daap_id.to_string();
                     if let Some(entries) = art_map.get(&key) {
                         let (url, bg) = extract_artwork_url_and_bg(entries);
-                        if !url.is_empty() {
+                        if c.artwork_url.is_empty() && !url.is_empty() {
                             c.artwork_url = url;
                         }
                         if c.bg_color.is_empty() && !bg.is_empty() {
@@ -466,6 +468,46 @@ pub(crate) fn fetch_items_artwork(
         }
     }
 
+    Ok(out)
+}
+
+pub(crate) fn fetch_containers_artwork(
+    client: *mut aauth_client,
+    session: *mut aauth_store_session,
+    container_daap_ids: &[u32],
+) -> Result<HashMap<String, (String, String)>, AppleStoreError> {
+    let mut ids: Vec<u32> = container_daap_ids
+        .iter()
+        .copied()
+        .filter(|&id| id > 0)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let bag = resolve_cloud_bag_urls(client, session)?;
+    let daap = DaapSession::open(client, session, &bag.daap_base_url)?;
+    let server_revision = daap.update_revision()?;
+    let db_id = daap.database_id(server_revision)?;
+
+    let mut out: HashMap<String, (String, String)> = HashMap::new();
+    for chunk in ids.chunks(50) {
+        match fetch_cloud_artwork_info(&daap, db_id, 1, chunk, &[]) {
+            Ok(art_map) => {
+                for (key, entries) in art_map {
+                    let (url, bg) = extract_artwork_url_and_bg(&entries);
+                    if !url.is_empty() || !bg.is_empty() {
+                        out.insert(key, (url, bg));
+                    }
+                }
+            }
+            Err(err) => {
+                eprintln!("[amuseic-daap] container cloud-artwork-info batch failed: {err}");
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -1199,6 +1241,12 @@ fn parse_track_mlit(buf: &[u8]) -> Option<DaapTrack> {
                     }
                 }
             }
+            b"ajAC" => {
+                let colors = parse_artwork_joe_colors(val);
+                if !colors.is_empty() {
+                    track.artwork_colors = colors;
+                }
+            }
             _ => {}
         }
     }
@@ -1444,6 +1492,14 @@ fn parse_album_mlit(buf: &[u8]) -> Option<DaapAlbum> {
                     && let Some(v) = dmap::decode_uint(val)
                 {
                     a.date_added_unix = v;
+                }
+            }
+            b"ajAv" => {
+                if let Some(s) = dmap::decode_str(val) {
+                    let bg = extract_bg_color_from_artwork_variants(&s);
+                    if !bg.is_empty() {
+                        a.bg_color = bg;
+                    }
                 }
             }
             _ => {}
@@ -1755,14 +1811,78 @@ fn extract_artwork_url_and_bg(entries: &HashMap<String, String>) -> (String, Str
 }
 
 fn extract_bg_color_from_recipe(recipe: &str) -> String {
+    // Sesuai referensi Apple Music Android (E7/c.java), coverArtworkRecipe memakai color4 untuk latar.
     if let Ok(val) = serde_json::from_str::<serde_json::Value>(recipe) {
         for path in [
+            val.pointer("/colorInfo/color4"),
+            val.pointer("/color4"),
+            val.pointer("/bgColor"),
             val.pointer("/colorInfo/color1"),
             val.pointer("/color1"),
-            val.pointer("/bgColor"),
         ] {
             if let Some(raw) = path.and_then(|v| v.as_str()) {
                 let hex = normalize_hex_color(raw);
+                if !hex.is_empty() {
+                    return hex;
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+fn parse_artwork_joe_colors(buf: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    fn walk(buf: &[u8], out: &mut Vec<String>) {
+        for (tag, val) in dmap::iter_atoms(buf) {
+            if &tag == b"mdvl" {
+                if let Some(s) = dmap::decode_str(val) {
+                    let hex = normalize_hex_color(&s);
+                    if !hex.is_empty() {
+                        out.push(hex);
+                    } else {
+                        for part in s.split(',') {
+                            let part_hex = normalize_hex_color(part);
+                            if !part_hex.is_empty() {
+                                out.push(part_hex);
+                            }
+                        }
+                    }
+                }
+            } else if matches!(&tag, b"mdcl" | b"mlcl") {
+                walk(val, out);
+            }
+        }
+    }
+    walk(buf, &mut out);
+    out
+}
+
+fn extract_bg_color_from_artwork_variants(raw: &str) -> String {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return String::new();
+    };
+    for ptr in [
+        "/artworkContentMap/motion-square/joeColor/bgColor",
+        "/artworkContentMap/static-square/joeColor/bgColor",
+        "/artworkContentMap/motion-3x4/joeColor/bgColor",
+        "/artworkContentMap/static-3x4/joeColor/bgColor",
+        "/artworkContentMap/motionSquare/joeColor/bgColor",
+        "/artworkContentMap/staticSquare/joeColor/bgColor",
+        "/artworkContentMap/motion3x4/joeColor/bgColor",
+        "/artworkContentMap/static3x4/joeColor/bgColor",
+    ] {
+        if let Some(s) = val.pointer(ptr).and_then(|v| v.as_str()) {
+            let hex = normalize_hex_color(s);
+            if !hex.is_empty() {
+                return hex;
+            }
+        }
+    }
+    if let Some(map) = val.get("artworkContentMap").and_then(|v| v.as_object()) {
+        for entry in map.values() {
+            if let Some(s) = entry.pointer("/joeColor/bgColor").and_then(|v| v.as_str()) {
+                let hex = normalize_hex_color(s);
                 if !hex.is_empty() {
                     return hex;
                 }
@@ -1816,6 +1936,7 @@ pub fn parse_subscribed_containers_response(data: &[u8]) -> Vec<DaapSubscribedCo
 
 fn parse_container_mlit(buf: &[u8]) -> Option<DaapContainer> {
     let mut c = DaapContainer::default();
+    let mut has_variants_bg = false;
     for (tag, val) in dmap::iter_atoms(buf) {
         match &tag {
             b"miid" => {
@@ -1861,11 +1982,20 @@ fn parse_container_mlit(buf: &[u8]) -> Option<DaapContainer> {
                     c.artwork_url = s.trim().to_owned();
                 }
             }
+            b"ajAv" => {
+                if let Some(s) = dmap::decode_str(val) {
+                    let bg = extract_bg_color_from_artwork_variants(&s);
+                    if !bg.is_empty() {
+                        c.bg_color = bg;
+                        has_variants_bg = true;
+                    }
+                }
+            }
             b"ajAR" => {
                 if let Some(s) = dmap::decode_str(val)
                     && !s.trim().is_empty()
                 {
-                    if c.bg_color.is_empty() {
+                    if !has_variants_bg && c.bg_color.is_empty() {
                         let bg = extract_bg_color_from_recipe(&s);
                         if !bg.is_empty() {
                             c.bg_color = bg;
@@ -2820,5 +2950,61 @@ mod tests {
         assert_eq!(containers.len(), 2);
         assert_eq!(containers[0].date_added_unix, 1_768_000_000);
         assert_eq!(containers[1].date_added_unix, 1_767_000_000);
+    }
+
+    #[test]
+    fn extract_bg_color_from_recipe_prefers_color4_over_color1() {
+        let recipe = r#"{"colorInfo":{"color1":"112233","color4":"aabbcc"}}"#;
+        assert_eq!(extract_bg_color_from_recipe(recipe), "#aabbcc");
+
+        let fallback = r#"{"colorInfo":{"color1":"112233"}}"#;
+        assert_eq!(extract_bg_color_from_recipe(fallback), "#112233");
+    }
+
+    #[test]
+    fn parses_ajav_variants_over_ajar_and_ajac_track_colors() {
+        let variants = br#"{"artworkContentMap":{"static-square":{"joeColor":{"bgColor":"012345","textColor1":"ffffff"}}}}"#;
+        let recipe = br#"{"colorInfo":{"color4":"abcdef"}}"#;
+
+        let mut pl_ajar_first = Vec::new();
+        pl_ajar_first.extend_from_slice(&atom(b"miid", &101u32.to_be_bytes()));
+        pl_ajar_first.extend_from_slice(&atom(b"minm", b"Recipe First"));
+        pl_ajar_first.extend_from_slice(&atom(b"ajAR", recipe));
+        pl_ajar_first.extend_from_slice(&atom(b"ajAv", variants));
+
+        let mut pl_ajav_first = Vec::new();
+        pl_ajav_first.extend_from_slice(&atom(b"miid", &102u32.to_be_bytes()));
+        pl_ajav_first.extend_from_slice(&atom(b"minm", b"Variants First"));
+        pl_ajav_first.extend_from_slice(&atom(b"ajAv", variants));
+        pl_ajav_first.extend_from_slice(&atom(b"ajAR", recipe));
+
+        let mut mlcl = Vec::new();
+        mlcl.extend_from_slice(&atom(b"mlit", &pl_ajar_first));
+        mlcl.extend_from_slice(&atom(b"mlit", &pl_ajav_first));
+        let (containers, _) = parse_containers_response(&atom(b"aply", &atom(b"mlcl", &mlcl)));
+        assert_eq!(containers.len(), 2);
+        assert_eq!(containers[0].bg_color, "#012345");
+        assert_eq!(containers[1].bg_color, "#012345");
+
+        let mut alb_mlit = Vec::new();
+        alb_mlit.extend_from_slice(&atom(b"miid", &201u32.to_be_bytes()));
+        alb_mlit.extend_from_slice(&atom(b"ajAi", b"l.ALB_VAR"));
+        alb_mlit.extend_from_slice(&atom(b"ajAv", variants));
+        let (albums, _) =
+            parse_albums_response(&atom(b"agal", &atom(b"mlcl", &atom(b"mlit", &alb_mlit))));
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].bg_color, "#012345");
+
+        let mut mdcl = Vec::new();
+        mdcl.extend_from_slice(&atom(b"mdvl", b"102030"));
+        mdcl.extend_from_slice(&atom(b"mdvl", b"f0e0d0"));
+        let mut track_mlit = Vec::new();
+        track_mlit.extend_from_slice(&atom(b"miid", &301u32.to_be_bytes()));
+        track_mlit.extend_from_slice(&atom(b"minm", b"Colored Track"));
+        track_mlit.extend_from_slice(&atom(b"ajAC", &atom(b"mdcl", &mdcl)));
+        let (tracks, _) =
+            parse_items_response(&atom(b"adbs", &atom(b"mlcl", &atom(b"mlit", &track_mlit))));
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].artwork_colors, vec!["#102030", "#f0e0d0"]);
     }
 }

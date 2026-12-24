@@ -18,7 +18,8 @@ pub use library::{
     parse_pins_response as parse_daap_pins_response,
 };
 pub(crate) use library::{
-    check_revision, fetch_container_items, fetch_items_artwork, sync_library,
+    check_revision, fetch_container_items, fetch_containers_artwork, fetch_items_artwork,
+    sync_library,
 };
 pub use mutations::{
     DaapAddTarget, DaapMutationResult, DaapPinEditCommand, DaapPinEntity, DaapPinPositionType,

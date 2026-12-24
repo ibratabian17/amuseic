@@ -49,6 +49,8 @@ pub struct MediaItem {
     #[serde(default)]
     pub album_id: String,
     pub artwork_url: String,
+    #[serde(default)]
+    pub artwork_colors: Vec<String>,
     pub preview_url: String,
     #[serde(default)]
     pub share_url: String,
@@ -95,6 +97,7 @@ impl MediaItem {
             artists: t.artists.clone(),
             album_id: t.album_id.clone(),
             artwork_url: t.artwork_url.clone(),
+            artwork_colors: t.artwork_colors.clone(),
             preview_url: t.preview_url.clone(),
             share_url: t.share_url.clone(),
             duration_ms: t.duration_ms,

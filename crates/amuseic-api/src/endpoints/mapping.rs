@@ -94,10 +94,30 @@ fn parse_bg_hex(raw: &str) -> Option<(String, bool)> {
 }
 
 pub(super) fn bg_color_and_dark(v: &Value) -> (String, bool) {
-    v.pointer("/attributes/artwork/bgColor")
-        .and_then(Value::as_str)
-        .and_then(parse_bg_hex)
-        .unwrap_or_else(|| (String::new(), false))
+    // Sesuai referensi Apple Music Android (E7/c.java, controller/b.java):
+    // utamakan editorialVideo/editorialArtwork bgColor sebelum artwork.bgColor standar.
+    const BG_POINTERS: &[&str] = &[
+        "/attributes/editorialVideo/motionDetailSquare/previewFrame/bgColor",
+        "/attributes/editorialVideo/motionSquareVideo1x1/previewFrame/bgColor",
+        "/attributes/editorialVideo/motionDetailTall/previewFrame/bgColor",
+        "/attributes/editorialArtwork/staticDetailSquare/bgColor",
+        "/attributes/editorialArtwork/superHeroTall/bgColor",
+        "/attributes/editorialArtwork/superHeroWide/bgColor",
+        "/attributes/editorialArtwork/subscriptionHero/bgColor",
+        "/attributes/editorialArtwork/storeFlowcase/bgColor",
+        "/attributes/editorialArtwork/centeredFullscreenBackground/bgColor",
+        "/attributes/artwork/bgColor",
+    ];
+    for ptr in BG_POINTERS {
+        if let Some(parsed) = v
+            .pointer(ptr)
+            .and_then(Value::as_str)
+            .and_then(parse_bg_hex)
+        {
+            return parsed;
+        }
+    }
+    (String::new(), false)
 }
 
 pub(super) fn artwork_colors_from_value(v: &Value) -> Vec<String> {
@@ -651,45 +671,49 @@ fn parse_iso8601_unix(raw: &str) -> u64 {
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return 0;
     }
-    let (hour, minute, second, offset_secs) = if bytes.len() >= 19 && (bytes[10] == b'T' || bytes[10] == b' ') {
-        if bytes[13] != b':' || bytes[16] != b':' {
-            return 0;
-        }
-        let Ok(h) = s[11..13].parse::<i64>() else {
-            return 0;
-        };
-        let Ok(m) = s[14..16].parse::<i64>() else {
-            return 0;
-        };
-        let Ok(sec) = s[17..19].parse::<i64>() else {
-            return 0;
-        };
-        if !(0..=23).contains(&h) || !(0..=59).contains(&m) || !(0..=60).contains(&sec) {
-            return 0;
-        }
-        let mut rest = &s[19..];
-        if let Some(after_dot) = rest.strip_prefix('.') {
-            let digits = after_dot.bytes().take_while(|b| b.is_ascii_digit()).count();
-            rest = &after_dot[digits..];
-        }
-        let tz = if rest.is_empty() || rest == "Z" || rest == "z" {
-            0i64
-        } else if rest.len() >= 6 && (rest.starts_with('+') || rest.starts_with('-')) && rest.as_bytes()[3] == b':' {
-            let sign = if rest.starts_with('-') { -1i64 } else { 1i64 };
-            let Ok(oh) = rest[1..3].parse::<i64>() else {
+    let (hour, minute, second, offset_secs) =
+        if bytes.len() >= 19 && (bytes[10] == b'T' || bytes[10] == b' ') {
+            if bytes[13] != b':' || bytes[16] != b':' {
+                return 0;
+            }
+            let Ok(h) = s[11..13].parse::<i64>() else {
                 return 0;
             };
-            let Ok(om) = rest[4..6].parse::<i64>() else {
+            let Ok(m) = s[14..16].parse::<i64>() else {
                 return 0;
             };
-            sign * (oh * 3600 + om * 60)
+            let Ok(sec) = s[17..19].parse::<i64>() else {
+                return 0;
+            };
+            if !(0..=23).contains(&h) || !(0..=59).contains(&m) || !(0..=60).contains(&sec) {
+                return 0;
+            }
+            let mut rest = &s[19..];
+            if let Some(after_dot) = rest.strip_prefix('.') {
+                let digits = after_dot.bytes().take_while(|b| b.is_ascii_digit()).count();
+                rest = &after_dot[digits..];
+            }
+            let tz = if rest.is_empty() || rest == "Z" || rest == "z" {
+                0i64
+            } else if rest.len() >= 6
+                && (rest.starts_with('+') || rest.starts_with('-'))
+                && rest.as_bytes()[3] == b':'
+            {
+                let sign = if rest.starts_with('-') { -1i64 } else { 1i64 };
+                let Ok(oh) = rest[1..3].parse::<i64>() else {
+                    return 0;
+                };
+                let Ok(om) = rest[4..6].parse::<i64>() else {
+                    return 0;
+                };
+                sign * (oh * 3600 + om * 60)
+            } else {
+                0i64
+            };
+            (h, m, sec, tz)
         } else {
-            0i64
+            (0, 0, 0, 0)
         };
-        (h, m, sec, tz)
-    } else {
-        (0, 0, 0, 0)
-    };
     // Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
     let y = year - i64::from(month <= 2);
     let era = y.div_euclid(400);
@@ -1712,20 +1736,7 @@ pub fn local_timezone_offset() -> String {
 }
 
 pub(super) fn format_bg_hex(v: &Value) -> String {
-    let raw = v
-        .pointer("/attributes/artwork/bgColor")
-        .or_else(|| v.pointer("/attributes/editorialArtwork/superHeroTall/bgColor"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
-    if raw.is_empty() {
-        return String::new();
-    }
-    if raw.starts_with('#') {
-        raw.to_owned()
-    } else {
-        format!("#{raw}")
-    }
+    bg_color_and_dark(v).0
 }
 
 fn collaborator_from_value(v: &Value, meta_role: Option<&str>) -> PlaylistCollaborator {
@@ -1771,6 +1782,11 @@ pub(super) fn apply_playlist_collaboration_from_body(body: &Value, page: &mut Pa
         return;
     };
 
+    let (bg, is_dark) = bg_color_and_dark(playlist);
+    if !bg.is_empty() {
+        page.bg_color = bg;
+        page.is_dark_ambient = is_dark;
+    }
     if playlist
         .pointer("/attributes/hasCollaboration")
         .and_then(Value::as_bool)
@@ -1976,6 +1992,17 @@ pub async fn hydrate_daap_playlist_collaboration(
         {
             let mapper = ResourceMapper::from_response(&body);
             if let Some(pl) = primary_resource_opt(&body, &mapper) {
+                let (bg, is_dark) = bg_color_and_dark(pl);
+                if !bg.is_empty() {
+                    page.bg_color = bg;
+                    page.is_dark_ambient = is_dark;
+                } else if let Some(cat) = mapper.related(pl, "catalog").into_iter().next() {
+                    let (cbg, cdark) = bg_color_and_dark(cat);
+                    if !cbg.is_empty() {
+                        page.bg_color = cbg;
+                        page.is_dark_ambient = cdark;
+                    }
+                }
                 if let Some(has_c) = pl
                     .pointer("/attributes/hasCollaboration")
                     .and_then(Value::as_bool)
@@ -2010,6 +2037,74 @@ pub async fn hydrate_daap_playlist_collaboration(
     if !cid.is_empty() {
         hydrate_playlist_collaboration_metadata(client, sf, lang, &cid, page).await;
     }
+}
+
+/// Fetches a playlist's server-provided background color from AMP (library playlist
+/// endpoint first when `playlist_id` is `p.*`, then catalog playlist endpoint for `pl.*`).
+pub async fn fetch_playlist_bg_color(
+    client: &AmpClient,
+    sf: &str,
+    lang: &str,
+    playlist_id: &str,
+    catalog_id: &str,
+) -> Option<(String, bool)> {
+    let trimmed = playlist_id.trim();
+    let mut resolved_cid = catalog_id.trim().to_owned();
+    if trimmed.starts_with("p.") && client.has_user_token().await {
+        let q = AmpQuery::new(lang)
+            .param("include", "catalog")
+            .param("omit[resource]", "autos");
+        if let Ok(body) = client
+            .get_json(&format!("/v1/me/library/playlists/{trimmed}"), &q)
+            .await
+        {
+            let mapper = ResourceMapper::from_response(&body);
+            if let Some(pl) = primary_resource_opt(&body, &mapper) {
+                let (bg, is_dark) = bg_color_and_dark(pl);
+                if !bg.is_empty() {
+                    return Some((bg, is_dark));
+                }
+                if let Some(cat) = mapper.related(pl, "catalog").into_iter().next() {
+                    let (cbg, cdark) = bg_color_and_dark(cat);
+                    if !cbg.is_empty() {
+                        return Some((cbg, cdark));
+                    }
+                }
+                if resolved_cid.is_empty()
+                    && let Some(cid) = pl
+                        .pointer("/relationships/catalog/data/0/id")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                {
+                    resolved_cid = cid.to_owned();
+                }
+            }
+        }
+    }
+    let cid = if resolved_cid.starts_with("pl.") {
+        resolved_cid.as_str()
+    } else if trimmed.starts_with("pl.") {
+        trimmed
+    } else {
+        ""
+    };
+    if !cid.is_empty() {
+        let q = AmpQuery::new(lang).param("omit[resource]", "autos");
+        if let Ok(body) = client
+            .get_json(&format!("/v1/catalog/{sf}/playlists/{cid}"), &q)
+            .await
+        {
+            let mapper = ResourceMapper::from_response(&body);
+            if let Some(pl) = primary_resource_opt(&body, &mapper) {
+                let (bg, is_dark) = bg_color_and_dark(pl);
+                if !bg.is_empty() {
+                    return Some((bg, is_dark));
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -2223,8 +2318,14 @@ mod tests {
     #[test]
     fn parses_iso8601_date_added_for_lockups_and_tracks() {
         assert_eq!(parse_iso8601_unix("2026-12-23T09:16:25Z"), 1_798_017_385);
-        assert_eq!(parse_iso8601_unix("2026-12-23T16:16:25+07:00"), 1_798_017_385);
-        assert_eq!(parse_iso8601_unix("2026-12-23T09:16:25.500Z"), 1_798_017_385);
+        assert_eq!(
+            parse_iso8601_unix("2026-12-23T16:16:25+07:00"),
+            1_798_017_385
+        );
+        assert_eq!(
+            parse_iso8601_unix("2026-12-23T09:16:25.500Z"),
+            1_798_017_385
+        );
         assert_eq!(parse_iso8601_unix("1970-01-01T00:00:00Z"), 0);
 
         let album = lockup_from_value(&json!({
@@ -2249,5 +2350,55 @@ mod tests {
             1,
         );
         assert_eq!(song.date_added_unix, 1_798_017_385);
+    }
+
+    #[test]
+    fn bg_color_and_dark_prefers_editorial_over_artwork() {
+        let with_video = json!({
+            "attributes": {
+                "editorialVideo": {
+                    "motionDetailSquare": { "previewFrame": { "bgColor": "112233" } }
+                },
+                "editorialArtwork": {
+                    "superHeroTall": { "bgColor": "445566" }
+                },
+                "artwork": { "bgColor": "778899" }
+            }
+        });
+        assert_eq!(bg_color_and_dark(&with_video).0, "#112233");
+
+        let with_editorial = json!({
+            "attributes": {
+                "editorialArtwork": {
+                    "superHeroTall": { "bgColor": "445566" }
+                },
+                "artwork": { "bgColor": "778899" }
+            }
+        });
+        assert_eq!(bg_color_and_dark(&with_editorial).0, "#445566");
+
+        let artwork_only = json!({
+            "attributes": {
+                "artwork": { "bgColor": "AABBCC" }
+            }
+        });
+        assert_eq!(bg_color_and_dark(&artwork_only).0, "#AABBCC");
+    }
+
+    #[test]
+    fn apply_playlist_collaboration_fills_missing_bg_color() {
+        let body = json!({
+            "data": [{
+                "id": "pl.test",
+                "type": "playlists",
+                "attributes": {
+                    "artwork": { "bgColor": "123456" }
+                }
+            }]
+        });
+        let mut page = PageData::default();
+        apply_playlist_collaboration_from_body(&body, &mut page);
+        assert_eq!(page.bg_color, "#123456");
+        assert!(page.is_dark_ambient);
     }
 }

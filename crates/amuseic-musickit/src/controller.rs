@@ -58,6 +58,8 @@ pub struct PlaybackSnapshot {
     pub track_artist: String,
     pub track_album: String,
     pub track_artwork_url: String,
+    #[serde(default)]
+    pub track_bg_color: String,
     pub track_artist_id: String,
     #[serde(default)]
     pub track_artists: Vec<ArtistCredit>,
@@ -480,6 +482,9 @@ impl MusicKitController {
             track_artist: eff_artist,
             track_album: eff_album,
             track_artwork_url: eff_artwork,
+            track_bg_color: cur
+                .and_then(|c| c.artwork_colors.first().cloned())
+                .unwrap_or_default(),
             track_artist_id: cur.map(|c| c.artist_id.clone()).unwrap_or_default(),
             track_artists: cur.map(|c| c.artists.clone()).unwrap_or_default(),
             track_album_id: cur.map(|c| c.album_id.clone()).unwrap_or_default(),

@@ -2925,6 +2925,7 @@ ApplicationWindow {
             onLoaded: {
                 if (!item) return
                 if (item.hasOwnProperty("artworkUrl")) item.artworkUrl = Qt.binding(() => playerBridge.track_artwork_url || "")
+                if (item.hasOwnProperty("serverBgColor")) item.serverBgColor = Qt.binding(() => playerBridge.track_bg_color || "")
                 if (item.hasOwnProperty("isDark")) item.isDark = Qt.binding(() => Theme.isDark)
                 if (item.hasOwnProperty("themeConfig")) item.themeConfig = Qt.binding(() => Theme.themeConfigFor(Theme.activeThemeId))
                 if (item.hasOwnProperty("baseThemeRevision")) item.baseThemeRevision = Qt.binding(() => Theme.baseThemeRevision)

@@ -760,6 +760,24 @@ impl AppleMusicStore {
         Ok(res)
     }
 
+    pub fn daap_fetch_containers_artwork(
+        &self,
+        container_daap_ids: &[u32],
+    ) -> Result<HashMap<String, (String, String)>, AppleStoreError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
+        let state = guard.as_mut().ok_or(AppleStoreError::NotSignedIn)?;
+        if state.session.is_null() {
+            return Err(AppleStoreError::NotSignedIn);
+        }
+        let res =
+            crate::daap::fetch_containers_artwork(state.client, state.session, container_daap_ids)?;
+        checkpoint_state(state.client, state.session, &self.state_path)?;
+        Ok(res)
+    }
+
     pub fn daap_add_to_library(
         &self,
         target: &crate::daap::DaapAddTarget,
