@@ -612,8 +612,96 @@ pub(super) fn lockup_from_value(v: &Value) -> LockupItem {
         classical_url: attr_str(v, "classicalUrl"),
         lyrics_snippet: String::new(),
         children: Vec::new(),
-        date_added_unix: 0,
+        date_added_unix: date_added_unix_from_value(v, &kind),
     }
+}
+
+fn parse_iso8601_unix(raw: &str) -> u64 {
+    let s = raw.trim();
+    let bytes = s.as_bytes();
+    if bytes.len() < 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return 0;
+    }
+    let Ok(year) = s[0..4].parse::<i64>() else {
+        return 0;
+    };
+    let Ok(month) = s[5..7].parse::<u32>() else {
+        return 0;
+    };
+    let Ok(day) = s[8..10].parse::<u32>() else {
+        return 0;
+    };
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return 0;
+    }
+    let (hour, minute, second, offset_secs) = if bytes.len() >= 19 && (bytes[10] == b'T' || bytes[10] == b' ') {
+        if bytes[13] != b':' || bytes[16] != b':' {
+            return 0;
+        }
+        let Ok(h) = s[11..13].parse::<i64>() else {
+            return 0;
+        };
+        let Ok(m) = s[14..16].parse::<i64>() else {
+            return 0;
+        };
+        let Ok(sec) = s[17..19].parse::<i64>() else {
+            return 0;
+        };
+        if !(0..=23).contains(&h) || !(0..=59).contains(&m) || !(0..=60).contains(&sec) {
+            return 0;
+        }
+        let mut rest = &s[19..];
+        if let Some(after_dot) = rest.strip_prefix('.') {
+            let digits = after_dot.bytes().take_while(|b| b.is_ascii_digit()).count();
+            rest = &after_dot[digits..];
+        }
+        let tz = if rest.is_empty() || rest == "Z" || rest == "z" {
+            0i64
+        } else if rest.len() >= 6 && (rest.starts_with('+') || rest.starts_with('-')) && rest.as_bytes()[3] == b':' {
+            let sign = if rest.starts_with('-') { -1i64 } else { 1i64 };
+            let Ok(oh) = rest[1..3].parse::<i64>() else {
+                return 0;
+            };
+            let Ok(om) = rest[4..6].parse::<i64>() else {
+                return 0;
+            };
+            sign * (oh * 3600 + om * 60)
+        } else {
+            0i64
+        };
+        (h, m, sec, tz)
+    } else {
+        (0, 0, 0, 0)
+    };
+    // Howard Hinnant's civil-from-days inverse (days since 1970-01-01).
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = (y - era * 400) as u64;
+    let m = u64::from(month);
+    let d = u64::from(day);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + (doe as i64) - 719_468;
+    let total = days * 86_400 + hour * 3600 + minute * 60 + second - offset_secs;
+    if total <= 0 { 0 } else { total as u64 }
+}
+
+fn date_added_unix_from_value(v: &Value, kind: &str) -> u64 {
+    if let Some(raw) = v.pointer("/attributes/dateAdded").and_then(Value::as_str) {
+        let ts = parse_iso8601_unix(raw);
+        if ts > 0 {
+            return ts;
+        }
+    }
+    if kind == "library-playlists"
+        && let Some(raw) = v
+            .pointer("/attributes/lastModifiedDate")
+            .and_then(Value::as_str)
+        && !raw.starts_with("1970-01-01")
+    {
+        return parse_iso8601_unix(raw);
+    }
+    0
 }
 
 fn resource_has_playable_params(v: &Value) -> bool {
@@ -691,6 +779,7 @@ pub(super) fn track_from_value(v: &Value, fallback_num: u32) -> TrackItem {
         .pointer("/attributes/inLibrary")
         .and_then(Value::as_bool)
         .unwrap_or_else(|| kind.starts_with("library-"));
+    let date_added_unix = date_added_unix_from_value(v, &kind);
     TrackItem {
         id,
         track_number,
@@ -746,7 +835,7 @@ pub(super) fn track_from_value(v: &Value, fallback_num: u32) -> TrackItem {
             .unwrap_or(0),
         classical_url: attr_str(v, "classicalUrl"),
         lyrics_snippet: String::new(),
-        date_added_unix: 0,
+        date_added_unix,
         is_compilation: v
             .pointer("/attributes/isCompilation")
             .and_then(Value::as_bool)
@@ -2112,5 +2201,36 @@ mod tests {
         assert_eq!(page.tracks[0].contributor_name, "Friend User");
         assert_eq!(page.tracks[0].contributor_handle, "frienduser");
         assert_eq!(page.tracks[0].reactions, vec!["🔥".to_owned()]);
+    }
+
+    #[test]
+    fn parses_iso8601_date_added_for_lockups_and_tracks() {
+        assert_eq!(parse_iso8601_unix("2026-12-23T09:16:25Z"), 1_798_017_385);
+        assert_eq!(parse_iso8601_unix("2026-12-23T16:16:25+07:00"), 1_798_017_385);
+        assert_eq!(parse_iso8601_unix("2026-12-23T09:16:25.500Z"), 1_798_017_385);
+        assert_eq!(parse_iso8601_unix("1970-01-01T00:00:00Z"), 0);
+
+        let album = lockup_from_value(&json!({
+            "id": "l.1",
+            "type": "library-albums",
+            "attributes": {
+                "name": "Test Album",
+                "dateAdded": "2026-12-23T09:16:25Z"
+            }
+        }));
+        assert_eq!(album.date_added_unix, 1_798_017_385);
+
+        let song = track_from_value(
+            &json!({
+                "id": "i.1",
+                "type": "library-songs",
+                "attributes": {
+                    "name": "Test Song",
+                    "dateAdded": "2026-12-23T09:16:25Z"
+                }
+            }),
+            1,
+        );
+        assert_eq!(song.date_added_unix, 1_798_017_385);
     }
 }

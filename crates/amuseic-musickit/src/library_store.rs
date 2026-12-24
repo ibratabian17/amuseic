@@ -12,7 +12,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const LIBRARY_STORE_VERSION: u32 = 2;
-pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 12;
+pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 13;
 pub const DETAIL_STORE_VERSION: u32 = 11;
 pub const FULL_RECONCILE_TTL_SECS: u64 = 24 * 3600;
 pub const RECENTLY_ADDED_PROBE_LIMIT: usize = 15;
@@ -712,6 +712,9 @@ impl LibraryStore {
                 if track.share_url.is_empty() {
                     track.share_url = prev.share_url;
                 }
+                if track.date_added_unix == 0 {
+                    track.date_added_unix = prev.date_added_unix;
+                }
             }
             if track.artwork_url.is_empty() {
                 if !track.album_id.is_empty()
@@ -831,6 +834,9 @@ impl LibraryStore {
                 }
                 if track.share_url.is_empty() && !p.share_url.is_empty() {
                     track.share_url = p.share_url.clone();
+                }
+                if track.date_added_unix == 0 && p.date_added_unix > 0 {
+                    track.date_added_unix = p.date_added_unix;
                 }
             }
             track
@@ -4053,13 +4059,19 @@ fn song_artist_key<'a>(song: Song<'a>) -> Cow<'a, str> {
 
 fn fill_album_metadata_from_songs(items: &mut [LockupItem], songs: &SongList) {
     let mut wanted: HashMap<String, usize> = HashMap::new();
+    let mut fill_date: HashSet<usize> = HashSet::new();
     for (idx, item) in items.iter().enumerate() {
+        let needs_date = item.date_added_unix == 0;
         if item.kind != "library-albums"
             || (!item.subtitle.is_empty()
                 && !item.artwork_url.is_empty()
-                && !item.bg_color.is_empty())
+                && !item.bg_color.is_empty()
+                && !needs_date)
         {
             continue;
+        }
+        if needs_date {
+            fill_date.insert(idx);
         }
         if !item.id.is_empty() {
             wanted.entry(item.id.clone()).or_insert(idx);
@@ -4090,6 +4102,9 @@ fn fill_album_metadata_from_songs(items: &mut [LockupItem], songs: &SongList) {
             && let Some(bg) = song.artwork_colors().next()
         {
             item.bg_color = bg.to_owned();
+        }
+        if fill_date.contains(&idx) && song.date_added_unix() > item.date_added_unix {
+            item.date_added_unix = song.date_added_unix();
         }
     }
 }

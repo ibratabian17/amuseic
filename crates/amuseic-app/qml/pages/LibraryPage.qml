@@ -249,6 +249,7 @@ ColumnLayout {
                 }))
                 .sort((a, b) => {
                     if (a.date !== b.date) return (a.date - b.date) * dir
+                    if (a.date === 0 && isRecentlyAddedView) return sortAsc ? (b.index - a.index) : (a.index - b.index)
                     if (a.title < b.title) return -1
                     if (a.title > b.title) return 1
                     return a.index - b.index

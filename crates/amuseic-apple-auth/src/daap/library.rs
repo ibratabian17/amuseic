@@ -5,8 +5,8 @@ use crate::cloud_bag::resolve_cloud_bag_urls;
 use crate::ffi::{aauth_client, aauth_store_session};
 use std::collections::HashMap;
 
-const DAAP_ITEMS_META: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap.itemkind,dmap.itemdateadded,daap.songartist,daap.songalbum,daap.songalbumartist,daap.songgenre,daap.songcomposer,daap.songcompilation,daap.songtime,daap.songtracknumber,daap.songdiscnumber,daap.songuserrating,daap.songcontentrating,com.apple.itunes.cloud-id,com.apple.itunes.adam-id,com.apple.itunes.store.subscription-adam-id,com.apple.itunes.store.asset-adam-id,com.apple.itunes.store.reporting-adam-id,com.apple.itunes.store.universal-library-id,com.apple.itunes.extended-media-kind,com.apple.itunes.liked-state,com.apple.itunes.store.cloud-album-id,com.apple.itunes.store.cloud-artist-id,com.apple.itunes.store.is-playlist-only";
-const DAAP_ITEMS_META_MINIMAL: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap.itemkind,dmap.itemdateadded,daap.songartist,daap.songalbum,daap.songalbumartist,daap.songtime,daap.songtracknumber,daap.songdiscnumber,com.apple.itunes.adam-id,com.apple.itunes.store.subscription-adam-id,com.apple.itunes.store.universal-library-id,com.apple.itunes.extended-media-kind,com.apple.itunes.liked-state";
+const DAAP_ITEMS_META: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap.itemkind,dmap.itemdateadded,daap.songdatemodified,daap.songartist,daap.songalbum,daap.songalbumartist,daap.songgenre,daap.songcomposer,daap.songcompilation,daap.songtime,daap.songtracknumber,daap.songdiscnumber,daap.songuserrating,daap.songcontentrating,com.apple.itunes.cloud-id,com.apple.itunes.adam-id,com.apple.itunes.store.subscription-adam-id,com.apple.itunes.store.asset-adam-id,com.apple.itunes.store.reporting-adam-id,com.apple.itunes.store.universal-library-id,com.apple.itunes.extended-media-kind,com.apple.itunes.liked-state,com.apple.itunes.store.cloud-album-id,com.apple.itunes.store.cloud-artist-id,com.apple.itunes.store.is-playlist-only";
+const DAAP_ITEMS_META_MINIMAL: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap.itemkind,dmap.itemdateadded,daap.songdatemodified,daap.songartist,daap.songalbum,daap.songalbumartist,daap.songtime,daap.songtracknumber,daap.songdiscnumber,com.apple.itunes.adam-id,com.apple.itunes.store.subscription-adam-id,com.apple.itunes.store.universal-library-id,com.apple.itunes.extended-media-kind,com.apple.itunes.liked-state";
 const DAAP_CONTAINERS_META_FALLBACK: &str = "dmap.itemid,dmap.itemname,dmap.itemhidden,dmap.parentcontainerid,dmap.itemdateadded,daap.baseplaylist,com.apple.itunes.cloud-id,com.apple.itunes.is-folder,com.apple.itunes.liked-state,com.apple.itunes.store.universal-library-id";
 
 const MAX_DAAP_ITEM_PAGES: usize = 200;
@@ -1133,7 +1133,8 @@ fn parse_track_mlit(buf: &[u8]) -> Option<DaapTrack> {
                     track.user_rating = v as u8;
                 }
             }
-            b"asda" => {
+            // libmedialibrarycore.so DAAPCodeForImportPropertyKey: 0x20 -> `meia` (`dmap.itemdateadded`).
+            b"meia" | b"asda" => {
                 if let Some(v) = dmap::decode_uint(val) {
                     track.date_added_unix = v;
                 }
@@ -1433,8 +1434,15 @@ fn parse_album_mlit(buf: &[u8]) -> Option<DaapAlbum> {
                     a.item_count = v as u32;
                 }
             }
-            b"asda" | b"medc" => {
+            b"meia" | b"asda" | b"medc" => {
                 if let Some(v) = dmap::decode_uint(val) {
+                    a.date_added_unix = v;
+                }
+            }
+            b"asdm" => {
+                if a.date_added_unix == 0
+                    && let Some(v) = dmap::decode_uint(val)
+                {
                     a.date_added_unix = v;
                 }
             }
@@ -1998,12 +2006,13 @@ fn parse_container_mlit(buf: &[u8]) -> Option<DaapContainer> {
                     c.liked_state = v as u8;
                 }
             }
-            b"asda" | b"medc" => {
+            // libmedialibrarycore.so DAAPContainerImportItem: 0x10f -> `meia` (date added), 0x110 -> `ajLU` (last updated).
+            b"meia" | b"asda" | b"medc" => {
                 if let Some(v) = dmap::decode_uint(val) {
                     c.date_added_unix = v;
                 }
             }
-            b"asdm"
+            b"ajLU" | b"asdm"
                 if c.date_added_unix == 0
                     && let Some(v) = dmap::decode_uint(val) =>
             {
@@ -2752,5 +2761,64 @@ mod tests {
         assert_eq!(tracks.len(), 2);
         assert_eq!(tracks[0].item_available, Some(true));
         assert_eq!(tracks[1].item_available, Some(false));
+    }
+
+    #[test]
+    fn daap_meta_requests_itemdateadded_and_parses_meia_timestamps() {
+        for meta in [
+            DAAP_ITEMS_META,
+            DAAP_ITEMS_META_MINIMAL,
+            DAAP_CONTAINERS_META_FALLBACK,
+        ] {
+            assert!(meta.contains("dmap.itemdateadded"));
+            assert!(!meta.contains("daap.songdateadded"));
+        }
+
+        let mut mlit_meia = Vec::new();
+        mlit_meia.extend_from_slice(&atom(b"miid", &1u32.to_be_bytes()));
+        mlit_meia.extend_from_slice(&atom(b"minm", b"Newest"));
+        mlit_meia.extend_from_slice(&atom(b"meia", &1_766_000_000u32.to_be_bytes()));
+        mlit_meia.extend_from_slice(&atom(b"asdm", &1_765_000_000u32.to_be_bytes()));
+
+        let mut mlit_asdm = Vec::new();
+        mlit_asdm.extend_from_slice(&atom(b"miid", &2u32.to_be_bytes()));
+        mlit_asdm.extend_from_slice(&atom(b"minm", b"Fallback"));
+        mlit_asdm.extend_from_slice(&atom(b"asdm", &1_764_000_000u32.to_be_bytes()));
+
+        let mut mlcl = Vec::new();
+        mlcl.extend_from_slice(&atom(b"mlit", &mlit_meia));
+        mlcl.extend_from_slice(&atom(b"mlit", &mlit_asdm));
+        let (tracks, _) = parse_items_response(&atom(b"adbs", &atom(b"mlcl", &mlcl)));
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].date_added_unix, 1_766_000_000);
+        assert_eq!(tracks[1].date_added_unix, 1_764_000_000);
+
+        let mut alb_mlit = Vec::new();
+        alb_mlit.extend_from_slice(&atom(b"miid", &10u32.to_be_bytes()));
+        alb_mlit.extend_from_slice(&atom(b"ajAi", b"l.ALB1"));
+        alb_mlit.extend_from_slice(&atom(b"meia", &1_767_000_000u32.to_be_bytes()));
+        let (albums, _) =
+            parse_albums_response(&atom(b"agal", &atom(b"mlcl", &atom(b"mlit", &alb_mlit))));
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].date_added_unix, 1_767_000_000);
+
+        let mut pl_meia = Vec::new();
+        pl_meia.extend_from_slice(&atom(b"miid", &20u32.to_be_bytes()));
+        pl_meia.extend_from_slice(&atom(b"minm", b"Playlist A"));
+        pl_meia.extend_from_slice(&atom(b"meia", &1_768_000_000u32.to_be_bytes()));
+        pl_meia.extend_from_slice(&atom(b"ajLU", &1_767_500_000u32.to_be_bytes()));
+
+        let mut pl_ajlu = Vec::new();
+        pl_ajlu.extend_from_slice(&atom(b"miid", &21u32.to_be_bytes()));
+        pl_ajlu.extend_from_slice(&atom(b"minm", b"Playlist B"));
+        pl_ajlu.extend_from_slice(&atom(b"ajLU", &1_767_000_000u32.to_be_bytes()));
+
+        let mut pl_mlcl = Vec::new();
+        pl_mlcl.extend_from_slice(&atom(b"mlit", &pl_meia));
+        pl_mlcl.extend_from_slice(&atom(b"mlit", &pl_ajlu));
+        let (containers, _) = parse_containers_response(&atom(b"aply", &atom(b"mlcl", &pl_mlcl)));
+        assert_eq!(containers.len(), 2);
+        assert_eq!(containers[0].date_added_unix, 1_768_000_000);
+        assert_eq!(containers[1].date_added_unix, 1_767_000_000);
     }
 }
