@@ -58,6 +58,7 @@ jobs:
     name: macOS arm64
     needs: version
     uses: ./.github/workflows/reusable-bundle.yml
+    secrets: inherit
     with:
       platform: macos-arm64
       artifact-name: nightly-macos-arm64
@@ -67,6 +68,7 @@ jobs:
     name: macOS x86_64
     needs: version
     uses: ./.github/workflows/reusable-bundle.yml
+    secrets: inherit
     with:
       platform: macos-x86_64
       artifact-name: nightly-macos-x86_64

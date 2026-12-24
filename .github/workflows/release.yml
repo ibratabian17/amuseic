@@ -70,6 +70,7 @@ jobs:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     uses: ./.github/workflows/reusable-bundle.yml
+    secrets: inherit
     with:
       platform: macos-arm64
       artifact-name: AMuseic-macos-arm64
@@ -80,6 +81,7 @@ jobs:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     uses: ./.github/workflows/reusable-bundle.yml
+    secrets: inherit
     with:
       platform: macos-x86_64
       artifact-name: AMuseic-macos-x86_64

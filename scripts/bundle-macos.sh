@@ -256,9 +256,26 @@ if command -v strip >/dev/null 2>&1; then
 fi
 
 if command -v codesign >/dev/null 2>&1; then
-    echo "==> Applying ad-hoc codesign (${BUNDLE_ID})..."
-    codesign --force --sign - --identifier "${BUNDLE_ID}.auth-helper" "${CONTENTS}/MacOS/amuseic-auth-helper"
-    codesign --force --deep --sign - --identifier "${BUNDLE_ID}" "${APP_BUNDLE}"
+    SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:-}"
+    if [[ -z "${SIGN_IDENTITY}" ]] && command -v security >/dev/null 2>&1; then
+        IDENTITIES="$(security find-identity -p codesigning 2>/dev/null || true)"
+        for candidate in "AMuseic" "AMuseic Dev"; do
+            if printf '%s\n' "${IDENTITIES}" | grep -Fq "\"${candidate}\""; then
+                SIGN_IDENTITY="${candidate}"
+                break
+            fi
+        done
+    fi
+    if [[ -z "${SIGN_IDENTITY}" ]]; then
+        SIGN_IDENTITY="-"
+    fi
+    if [[ "${SIGN_IDENTITY}" == "-" ]]; then
+        echo "==> Applying ad-hoc codesign (${BUNDLE_ID})..."
+    else
+        echo "==> Signing bundle with '${SIGN_IDENTITY}' (${BUNDLE_ID})..."
+    fi
+    codesign --force --sign "${SIGN_IDENTITY}" --identifier "${BUNDLE_ID}.auth-helper" "${CONTENTS}/MacOS/amuseic-auth-helper"
+    codesign --force --deep --sign "${SIGN_IDENTITY}" --identifier "${BUNDLE_ID}" "${APP_BUNDLE}"
     codesign --verify --deep --strict "${APP_BUNDLE}"
 fi
 

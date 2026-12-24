@@ -57,8 +57,9 @@ Options:
   -h, --help  Show this help message
 
 Environment:
-  QMAKE       Override path to Qt 6 qmake6 / qmake (auto-detected if unset)
-  QSB_PATH    Override path to Qt Shader Baker qsb (auto-detected if unset)
+  QMAKE                Override path to Qt 6 qmake6 / qmake (auto-detected if unset)
+  QSB_PATH             Override path to Qt Shader Baker qsb (auto-detected if unset)
+  MACOS_SIGN_IDENTITY  macOS codesign identity (auto-detects "AMuseic", else ad-hoc)
 
 Examples:
   ./build.sh doctor
@@ -217,6 +218,36 @@ cargo_profile_flag() {
     fi
 }
 
+resolve_macos_sign_identity() {
+    if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
+        echo "${MACOS_SIGN_IDENTITY}"
+        return 0
+    fi
+    if command -v security >/dev/null 2>&1 \
+        && security find-identity -p codesigning 2>/dev/null | grep -Fq '"AMuseic"'; then
+        echo "AMuseic"
+        return 0
+    fi
+    echo "-"
+}
+
+sign_macos_binaries() {
+    [[ "${OS_NAME}" == "Darwin" ]] || return 0
+    command -v codesign >/dev/null 2>&1 || return 0
+    local sign_id
+    sign_id="$(resolve_macos_sign_identity)"
+    [[ "${sign_id}" != "-" ]] || return 0
+
+    local bin_dir="${CARGO_TARGET_DIR:-target}/${PROFILE}"
+    info "Signing macOS binaries with '${sign_id}'..."
+    if [[ -f "${bin_dir}/amuseic-auth-helper" ]]; then
+        codesign --force --sign "${sign_id}" --identifier "com.amuseic.app.auth-helper" "${bin_dir}/amuseic-auth-helper"
+    fi
+    if [[ -f "${bin_dir}/AMuseic" ]]; then
+        codesign --force --sign "${sign_id}" --identifier "com.amuseic.app" "${bin_dir}/AMuseic"
+    fi
+}
+
 # ---------------------------------------------------------------------------
 # Commands
 # ---------------------------------------------------------------------------
@@ -309,6 +340,7 @@ cmd_build() {
     info "Building AMuseic (${PROFILE}, QMAKE=${QMAKE})..."
     # shellcheck disable=SC2086
     cargo build ${flag} -p amuseic-app -p amuseic-auth-helper ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+    sign_macos_binaries
     if [[ "${IS_WINDOWS}" -eq 1 ]]; then
         ok "Build succeeded -> target/${PROFILE}/AMuseic.exe"
     else
@@ -321,6 +353,13 @@ cmd_run() {
     require_qt
     local flag
     flag="$(cargo_profile_flag)"
+    if [[ "${OS_NAME}" == "Darwin" ]] && [[ "$(resolve_macos_sign_identity)" != "-" ]]; then
+        info "Building and signing AMuseic (${PROFILE}, QMAKE=${QMAKE})..."
+        # shellcheck disable=SC2086
+        cargo build ${flag} -p amuseic-app -p amuseic-auth-helper
+        sign_macos_binaries
+        exec "${CARGO_TARGET_DIR:-target}/${PROFILE}/AMuseic" ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+    fi
     info "Building auth helper and running AMuseic (${PROFILE}, QMAKE=${QMAKE})..."
     # shellcheck disable=SC2086
     cargo build ${flag} -p amuseic-auth-helper
