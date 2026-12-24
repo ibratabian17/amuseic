@@ -241,10 +241,10 @@ sign_macos_binaries() {
     local bin_dir="${CARGO_TARGET_DIR:-target}/${PROFILE}"
     info "Signing macOS binaries with '${sign_id}'..."
     if [[ -f "${bin_dir}/amuseic-auth-helper" ]]; then
-        codesign --force --sign "${sign_id}" --identifier "com.amuseic.app.auth-helper" "${bin_dir}/amuseic-auth-helper"
+        codesign --force --sign "${sign_id}" --identifier "com.amuseic.app.auth-helper" -r="designated => identifier \"com.amuseic.app.auth-helper\"" "${bin_dir}/amuseic-auth-helper"
     fi
     if [[ -f "${bin_dir}/AMuseic" ]]; then
-        codesign --force --sign "${sign_id}" --identifier "com.amuseic.app" "${bin_dir}/AMuseic"
+        codesign --force --sign "${sign_id}" --identifier "com.amuseic.app" -r="designated => identifier \"com.amuseic.app\"" "${bin_dir}/AMuseic"
     fi
 }
 
