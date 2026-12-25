@@ -667,6 +667,10 @@
     "description": "Error shown when a line of the pasted tracklist cannot be read.",
     "value": "Kunne ikke lese denne linjen: @@line@@"
   },
+  "Amuseic.EditInfo.Tool.CountDiffers": {
+    "description": "Shown when the pasted tracklist has more or fewer songs than are open.",
+    "value": "Antall sanger på listen: @@listed@@. Antall sanger her: @@songs@@."
+  },
   "Amuseic.EditInfo.Tool.FindReplace": {
     "description": "Tool that finds and replaces text in every song title.",
     "value": "Finn og erstatt"
@@ -683,20 +687,12 @@
     "description": "Tool that removes a word from every song title.",
     "value": "Fjern ord"
   },
-  "Amuseic.EditInfo.Tool.SetNumbers": {
-    "description": "Button that sets track numbers from the pasted tracklist.",
-    "value": "Angi spornumre"
-  },
-  "Amuseic.EditInfo.Tool.SetTitles": {
-    "description": "Button that sets song titles from the pasted tracklist.",
-    "value": "Angi titler"
-  },
   "Amuseic.EditInfo.Tool.TitleCase": {
     "description": "Tool that capitalises every song title like a headline.",
     "value": "Stor forbokstav"
   },
   "Amuseic.EditInfo.Tool.Tracklist": {
-    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "description": "Tool that sets titles and track numbers from a pasted tracklist.",
     "value": "Lim inn sangliste"
   },
   "Amuseic.EditInfo.Tool.TracklistHint": {

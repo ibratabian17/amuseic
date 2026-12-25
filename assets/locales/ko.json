@@ -667,6 +667,10 @@
     "description": "Error shown when a line of the pasted tracklist cannot be read.",
     "value": "이 줄을 읽을 수 없습니다: @@line@@"
   },
+  "Amuseic.EditInfo.Tool.CountDiffers": {
+    "description": "Shown when the pasted tracklist has more or fewer songs than are open.",
+    "value": "목록의 노래 수: @@listed@@. 여기 있는 노래 수: @@songs@@."
+  },
   "Amuseic.EditInfo.Tool.FindReplace": {
     "description": "Tool that finds and replaces text in every song title.",
     "value": "찾기 및 바꾸기"
@@ -683,20 +687,12 @@
     "description": "Tool that removes a word from every song title.",
     "value": "단어 제거"
   },
-  "Amuseic.EditInfo.Tool.SetNumbers": {
-    "description": "Button that sets track numbers from the pasted tracklist.",
-    "value": "트랙 번호 설정"
-  },
-  "Amuseic.EditInfo.Tool.SetTitles": {
-    "description": "Button that sets song titles from the pasted tracklist.",
-    "value": "제목 설정"
-  },
   "Amuseic.EditInfo.Tool.TitleCase": {
     "description": "Tool that capitalises every song title like a headline.",
     "value": "단어 첫 글자 대문자로"
   },
   "Amuseic.EditInfo.Tool.Tracklist": {
-    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "description": "Tool that sets titles and track numbers from a pasted tracklist.",
     "value": "트랙 목록 붙여넣기"
   },
   "Amuseic.EditInfo.Tool.TracklistHint": {

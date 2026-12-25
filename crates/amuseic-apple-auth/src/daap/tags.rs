@@ -129,12 +129,9 @@ fn build_song_tags_url(base_url: &str, db_id: u32, session_id: u32, daap_id: u32
     )
 }
 
-/// `None` when nothing changed. Omitted tags keep their value on Apple's side.
-fn build_edit_song_tags_dmap(
-    revision: u32,
-    timestamp: u32,
-    edit: &DaapSongTagsEdit,
-) -> Option<Vec<u8>> {
+/// The song's `miid` and changed tags. `None` when nothing changed. Omitted tags keep their
+/// value on Apple's side.
+fn build_song_edit(edit: &DaapSongTagsEdit) -> Option<Vec<u8>> {
     let mut mlit = Vec::new();
     dmap::push_atom(&mut mlit, b"miid", &edit.daap_id.to_be_bytes());
     let id_only = mlit.len();
@@ -143,7 +140,13 @@ fn build_edit_song_tags_dmap(
             dmap::push_atom(&mut mlit, tag, &after);
         }
     }
-    (mlit.len() > id_only).then(|| build_item_edit_dmap(2, revision, timestamp, &mlit))
+    (mlit.len() > id_only).then_some(mlit)
+}
+
+/// Whether the reply to an edit request says that this song was saved.
+fn is_saved(reply: &[u8], daap_id: u32) -> bool {
+    find_item(reply, daap_id).and_then(|item| dmap::parse_u32_recursive(item, *b"mstt"))
+        == Some(200)
 }
 
 /// Reads the tags of each song, in the order of `daap_ids`. Calls `on_song` after each
@@ -169,43 +172,45 @@ pub(crate) fn fetch_song_tags(
         .collect()
 }
 
-/// Saves each edit that changes something, counts it in `saved` and calls `on_saved` with
-/// the count. A failure stops the batch; the error says how many songs were saved before it.
+/// Saves the edits that change something, all in one request. Calls `on_saved` with the
+/// DAAP ID of each saved song, also when Apple rejects others.
 pub(crate) fn edit_song_tags(
     client: *mut aauth_client,
     session: *mut aauth_store_session,
     edits: &[DaapSongTagsEdit],
-    saved: &mut usize,
-    on_saved: &mut dyn FnMut(usize),
+    on_saved: &mut dyn FnMut(u32),
 ) -> Result<(), AppleStoreError> {
-    let (daap, db_id, mut revision) = open_session_and_db(client, session)?;
+    let (changed, items): (Vec<_>, Vec<_>) = edits
+        .iter()
+        .filter_map(|edit| Some((edit, build_song_edit(edit)?)))
+        .unzip();
+    if items.is_empty() {
+        return Ok(());
+    }
+    let (daap, db_id, revision) = open_session_and_db(client, session)?;
     let url = format!(
         "{}/databases/{db_id}/items/edit?session-id={}",
         daap.base_url(),
         daap.session_id()
     );
-    for edit in edits {
-        let Some(payload) = build_edit_song_tags_dmap(revision, unix_timestamp_u32(), edit) else {
-            continue;
-        };
-        let result = daap
-            .post_dmap_raw(&url, &payload)
-            .and_then(|(status, body)| {
-                parse_mutation_response(status, &body, "DAAP song tags edit")
-            })
-            .map_err(|err| {
-                AppleStoreError::Store(format!(
-                    "could not save \u{201c}{}\u{201d} ({saved} songs saved before it): {err}",
-                    edit.original.title
-                ))
-            })?;
-        if result.server_revision != 0 {
-            revision = result.server_revision;
+    let payload = build_item_edit_dmap(2, revision, unix_timestamp_u32(), &items);
+    let (status, reply) = daap.post_dmap_raw(&url, &payload)?;
+    parse_mutation_response(status, &reply, "DAAP song tags edit")?;
+    let mut rejected = Vec::new();
+    for edit in changed {
+        if is_saved(&reply, edit.daap_id) {
+            on_saved(edit.daap_id);
+        } else {
+            rejected.push(edit.original.title.as_str());
         }
-        *saved += 1;
-        on_saved(*saved);
     }
-    Ok(())
+    if rejected.is_empty() {
+        return Ok(());
+    }
+    Err(AppleStoreError::Store(format!(
+        "Apple did not save: {}",
+        rejected.join(", ")
+    )))
 }
 
 #[cfg(test)]
@@ -297,20 +302,25 @@ mod tests {
             atom(b"asco", &[0]),
         ]
         .concat();
-        let expected = atom(
-            b"mebs",
-            &[
-                atom(b"mikd", &[2]),
-                atom(b"musr", &[0, 0, 0, 9]),
-                atom(b"mstc", &[0, 0, 0, 5]),
-                atom(b"mlcl", &atom(b"mlit", &mlit)),
-            ]
-            .concat(),
-        );
+        assert_eq!(build_song_edit(&edit(&edited)), Some(mlit));
+        assert_eq!(build_song_edit(&edit(&original)), None);
+    }
+
+    #[test]
+    fn a_rejected_song_does_not_hide_the_saved_ones() {
+        let song = |id: u8, status: u32| {
+            let item = [
+                atom(b"miid", &[0, 0, 0, id]),
+                atom(b"mstt", &status.to_be_bytes()),
+            ];
+            atom(b"mlit", &item.concat())
+        };
+        let songs = [song(1, 200), song(2, 500), song(3, 200)].concat();
+        let reply = [atom(b"mstt", &200_u32.to_be_bytes()), atom(b"mlcl", &songs)].concat();
+        let reply = atom(b"mebp", &reply);
         assert_eq!(
-            build_edit_song_tags_dmap(9, 5, &edit(&edited)),
-            Some(expected)
+            [1, 2, 3, 4].map(|id| is_saved(&reply, id)),
+            [true, false, true, false]
         );
-        assert_eq!(build_edit_song_tags_dmap(9, 5, &edit(&original)), None);
     }
 }

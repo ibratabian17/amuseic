@@ -32,10 +32,8 @@ pub enum TitleTool {
     AddToEnd {
         text: String,
     },
-    TracklistNumbers {
-        tracklist: String,
-    },
-    TracklistTitles {
+    /// Sets the title and number of each song the tracklist names.
+    Tracklist {
         tracklist: String,
     },
 }
@@ -46,6 +44,8 @@ pub struct ToolResult {
     pub songs: Vec<SongTitle>,
     /// Tracklist titles that fit no song, or more than one.
     pub unmatched: Vec<String>,
+    /// How many songs the tracklist has.
+    pub listed: usize,
 }
 
 /// A tracklist line that is neither a title nor a number.
@@ -97,6 +97,7 @@ pub fn apply(tool: &TitleTool, songs: &[SongTitle]) -> Result<ToolResult, Trackl
             })
             .collect(),
         unmatched: Vec::new(),
+        listed: 0,
     };
     Ok(match tool {
         TitleTool::NumberFromTitle => ToolResult {
@@ -111,6 +112,7 @@ pub fn apply(tool: &TitleTool, songs: &[SongTitle]) -> Result<ToolResult, Trackl
                 })
                 .collect(),
             unmatched: Vec::new(),
+            listed: 0,
         },
         TitleTool::TitleCase => retitle(&title_case),
         TitleTool::RemoveDownloadId => retitle(&remove_download_id),
@@ -119,16 +121,7 @@ pub fn apply(tool: &TitleTool, songs: &[SongTitle]) -> Result<ToolResult, Trackl
         }
         TitleTool::RemoveWord { word } => retitle(&|title| remove_word(title, word)),
         TitleTool::AddToEnd { text } => retitle(&|title| clean_spaces(&format!("{title} {text}"))),
-        TitleTool::TracklistNumbers { tracklist } => {
-            from_tracklist(tracklist, songs, |song, entry| {
-                song.track_number = entry.number;
-            })?
-        }
-        TitleTool::TracklistTitles { tracklist } => {
-            from_tracklist(tracklist, songs, |song, entry| {
-                song.title = clean_spaces(&entry.title);
-            })?
-        }
+        TitleTool::Tracklist { tracklist } => from_tracklist(tracklist, songs)?,
     })
 }
 
@@ -312,22 +305,27 @@ fn folded_words(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn from_tracklist(
-    tracklist: &str,
-    songs: &[SongTitle],
-    edit: impl Fn(&mut SongTitle, &Entry),
-) -> Result<ToolResult, TracklistError> {
+fn from_tracklist(tracklist: &str, songs: &[SongTitle]) -> Result<ToolResult, TracklistError> {
     let entries = parse_tracklist(tracklist)?;
     let titles: Vec<&str> = songs.iter().map(|song| song.title.as_str()).collect();
     let mut songs = songs.to_vec();
     let mut unmatched = Vec::new();
     for (entry, song) in entries.iter().zip(match_entries(&titles, &entries)) {
         match song {
-            Some(index) => edit(&mut songs[index], entry),
+            Some(index) => {
+                songs[index] = SongTitle {
+                    title: clean_spaces(&entry.title),
+                    track_number: entry.number,
+                }
+            }
             None => unmatched.push(entry.title.clone()),
         }
     }
-    Ok(ToolResult { songs, unmatched })
+    Ok(ToolResult {
+        songs,
+        unmatched,
+        listed: entries.len(),
+    })
 }
 
 /// Finds the one title for each entry: an equal one, else one that starts with it.
@@ -499,39 +497,24 @@ mod tests {
     }
 
     #[test]
-    fn tracklist_tools_change_only_their_own_part() {
-        let songs = [
-            SongTitle {
-                title: "beta (live)".into(),
-                track_number: 0,
-            },
-            SongTitle {
-                title: "Alpha".into(),
-                track_number: 7,
-            },
-        ];
-        let tracklist = String::from("1. Alpha 3:45\n2. Beta\n3. Gamma");
-        let titles = |result: &ToolResult| -> Vec<(String, u16)> {
-            result
-                .songs
-                .iter()
-                .map(|song| (song.title.clone(), song.track_number))
-                .collect()
+    fn a_tracklist_sets_titles_and_numbers_of_the_songs_it_names() {
+        let songs =
+            [("beta (live)", 0), ("Alpha", 7), ("Delta", 4)].map(|(title, number)| SongTitle {
+                title: title.into(),
+                track_number: number,
+            });
+        let tool = TitleTool::Tracklist {
+            tracklist: "1. Alpha 3:45\n2. Beta\n3. Gamma\n5. Epsilon".into(),
         };
-        let numbers = apply(
-            &TitleTool::TracklistNumbers {
-                tracklist: tracklist.clone(),
-            },
-            &songs,
-        )
-        .unwrap();
-        assert_eq!(
-            titles(&numbers),
-            [("beta (live)".into(), 2), ("Alpha".into(), 1)]
-        );
-        assert_eq!(numbers.unmatched, ["Gamma"]);
-        let renamed = apply(&TitleTool::TracklistTitles { tracklist }, &songs).unwrap();
-        assert_eq!(titles(&renamed), [("Beta".into(), 0), ("Alpha".into(), 7)]);
+        let result = apply(&tool, &songs).unwrap();
+        let changed: Vec<(&str, u16)> = result
+            .songs
+            .iter()
+            .map(|song| (song.title.as_str(), song.track_number))
+            .collect();
+        assert_eq!(changed, [("Beta", 2), ("Alpha", 1), ("Delta", 4)]);
+        assert_eq!(result.unmatched, ["Gamma", "Epsilon"]);
+        assert_eq!(result.listed, 4);
     }
 
     #[test]
