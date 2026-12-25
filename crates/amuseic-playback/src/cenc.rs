@@ -91,6 +91,40 @@ pub fn extract_fmp4_timing(init: &[u8], seg: &[u8]) -> Option<(u32, u64, u64)> {
     Some((timescale, elst_media_time, seg_tfdt))
 }
 
+/// Apple's HLS audio starts at 10 s on the media timeline, with AAC priming placed just before it.
+const APPLE_TIMELINE_ORIGIN_SECS: u64 = 10;
+
+/// Source frames to drop from the start of `seg` so AAC playback begins exactly at `target_ms`,
+/// leaving out the encoder priming. `seg_start_ms` is the segment's position in the playlist.
+/// `None` when the fragment's timeline does not line up with the playlist (e.g. live streams).
+pub fn aac_skip_frames(
+    init: &[u8],
+    seg: &[u8],
+    seg_start_ms: u64,
+    target_ms: u64,
+    src_rate: u32,
+) -> Option<u64> {
+    let (timescale, elst_media_time) = extract_init_timing(init)?;
+    let ts = u64::from(timescale);
+    let tfdt = extract_seg_tfdt(seg).unwrap_or(0);
+    let to_media = |ms: u64| ms.saturating_mul(ts) / 1000;
+    let seg_start = to_media(seg_start_ms);
+    let lines_up = |origin: u64| tfdt.abs_diff(origin.saturating_add(seg_start)) <= ts / 8;
+
+    let apple_origin = APPLE_TIMELINE_ORIGIN_SECS * ts;
+    let origin = if lines_up(apple_origin) {
+        apple_origin
+    } else if lines_up(0) {
+        elst_media_time
+    } else {
+        return None;
+    };
+    let skip = origin
+        .saturating_add(to_media(target_ms))
+        .saturating_sub(tfdt);
+    Some(skip.saturating_mul(u64::from(src_rate)) / ts)
+}
+
 fn extract_init_timing(buf: &[u8]) -> Option<(u32, u64)> {
     let mut timescale = None;
     let mut elst_media_time = 0u64;
@@ -1128,4 +1162,73 @@ fn parse_sbgp(p: &[u8]) -> Vec<u32> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mp4_box(fourcc: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut out = ((payload.len() + 8) as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(fourcc);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn init(timescale: u32, elst_media_time: Option<u32>) -> Vec<u8> {
+        let mut mdhd = vec![0u8; 12];
+        mdhd.extend_from_slice(&timescale.to_be_bytes());
+        mdhd.extend_from_slice(&[0; 8]);
+        let mut trak = Vec::new();
+        if let Some(media_time) = elst_media_time {
+            let mut elst = vec![0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+            elst.extend_from_slice(&media_time.to_be_bytes());
+            elst.extend_from_slice(&[0, 1, 0, 0]);
+            trak.extend(mp4_box(b"edts", &mp4_box(b"elst", &elst)));
+        }
+        trak.extend(mp4_box(b"mdia", &mp4_box(b"mdhd", &mdhd)));
+        mp4_box(b"moov", &mp4_box(b"trak", &trak))
+    }
+
+    fn segment(tfdt: u64) -> Vec<u8> {
+        let mut payload = vec![1, 0, 0, 0];
+        payload.extend_from_slice(&tfdt.to_be_bytes());
+        mp4_box(b"moof", &mp4_box(b"traf", &mp4_box(b"tfdt", &payload)))
+    }
+
+    #[test]
+    fn apple_track_start_skips_priming_before_the_ten_second_origin() {
+        let skip = aac_skip_frames(&init(44_100, None), &segment(438_888), 0, 0, 44_100);
+        assert_eq!(skip, Some(2112));
+    }
+
+    #[test]
+    fn apple_seek_lands_on_the_exact_frame_of_a_later_segment() {
+        let skip = aac_skip_frames(
+            &init(44_100, None),
+            &segment(879_208),
+            9_985,
+            12_000,
+            44_100,
+        );
+        assert_eq!(skip, Some(90_992));
+    }
+
+    #[test]
+    fn edit_list_priming_is_skipped_on_a_zero_based_timeline() {
+        let skip = aac_skip_frames(&init(44_100, Some(2112)), &segment(0), 0, 0, 44_100);
+        assert_eq!(skip, Some(2112));
+    }
+
+    #[test]
+    fn track_without_priming_info_keeps_every_frame() {
+        let skip = aac_skip_frames(&init(44_100, None), &segment(0), 0, 0, 44_100);
+        assert_eq!(skip, Some(0));
+    }
+
+    #[test]
+    fn unrelated_live_timeline_is_left_alone() {
+        let skip = aac_skip_frames(&init(44_100, None), &segment(987_654_321), 0, 0, 44_100);
+        assert_eq!(skip, None);
+    }
 }
