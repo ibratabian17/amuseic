@@ -15,11 +15,6 @@ layout(std140, binding = 0) uniform buf {
 layout(binding = 1) uniform sampler2D source;
 layout(binding = 2) uniform sampler2D bgSource;
 
-float smootherstep(float edge0, float edge1, float x) {
-    float t = clamp((x - edge0) / max(0.0001, edge1 - edge0), 0.0, 1.0);
-    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-}
-
 void main() {
     vec4 fg = texture(source, qt_TexCoord0);
     if (uEdgeFade > 0.5) {
@@ -51,8 +46,8 @@ void main() {
                 fadeBot = mix(a2, 0.0, (u - p2) / max(0.0001, 1.0 - p2));
             }
         } else {
-            fadeTop = smootherstep(0.0, 0.24, qt_TexCoord0.y);
-            fadeBot = pow(max(0.0, 1.0 - smootherstep(0.70, 1.0, qt_TexCoord0.y)), 1.15);
+            fadeTop = clamp(qt_TexCoord0.y / 0.26, 0.0, 1.0);
+            fadeBot = clamp((1.0 - qt_TexCoord0.y) / 0.30, 0.0, 1.0);
         }
         fg *= (fadeTop * fadeBot);
     }
