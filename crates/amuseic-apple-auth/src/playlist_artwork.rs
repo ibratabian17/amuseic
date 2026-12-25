@@ -76,20 +76,20 @@ pub(crate) fn upload_playlist_artwork_inner(
         &cuid,
         &troveid,
         dsid,
-        cloud_id,
+        &[cloud_id],
         &image_bytes,
     )
 }
 
-/// Uploads the image as the cover of the library song `daap_id`, which the artwork
-/// service takes as the song's cloud ID.
+/// Uploads the image once as the cover of all these library songs. The artwork service
+/// takes a DAAP ID as the song's cloud ID.
 pub(crate) fn upload_song_artwork_inner(
     client: *mut aauth_client,
     session: *mut aauth_store_session,
     guid: &str,
     account_id: &str,
     cached_cloud_info: &mut Option<(String, String)>,
-    daap_id: u32,
+    daap_ids: &[u32],
     image_bytes: &[u8],
 ) -> Result<String, AppleStoreError> {
     validate_artwork(image_bytes)?;
@@ -109,7 +109,7 @@ pub(crate) fn upload_song_artwork_inner(
         &cuid,
         &troveid,
         dsid,
-        i64::from(daap_id),
+        &daap_ids.iter().copied().map(i64::from).collect::<Vec<_>>(),
         image_bytes,
     )
 }
@@ -211,9 +211,13 @@ fn upload_artwork_bytes_with_ctx(
     cuid: &str,
     troveid: &str,
     dsid: i64,
-    cloud_id: i64,
+    cloud_ids: &[i64],
     image_bytes: &[u8],
 ) -> Result<String, AppleStoreError> {
+    // Apple answers with work for the first ID and links the others to it.
+    let &cloud_id = cloud_ids
+        .first()
+        .ok_or_else(|| AppleStoreError::Store("Artwork upload needs a cloud ID".into()))?;
     let md5 = md5_hex(image_bytes);
     let sha256 = sha256_hex(image_bytes);
 
@@ -221,7 +225,7 @@ fn upload_artwork_bytes_with_ctx(
         cuid,
         troveid,
         dsid,
-        cloud_id,
+        cloud_ids,
         image_bytes.len(),
         &md5,
         &sha256,
@@ -736,7 +740,7 @@ fn build_initiate_plist(
     cuid: &str,
     troveid: &str,
     dsid: i64,
-    cloud_id: i64,
+    cloud_ids: &[i64],
     file_size: usize,
     md5: &str,
     sha2: &str,
@@ -755,7 +759,12 @@ fn build_initiate_plist(
     let mut payload = plist::Dictionary::new();
     payload.insert(
         "cloud-ids".into(),
-        plist::Value::Array(vec![plist::Value::Integer(cloud_id.into())]),
+        plist::Value::Array(
+            cloud_ids
+                .iter()
+                .map(|&id| plist::Value::Integer(id.into()))
+                .collect(),
+        ),
     );
     payload.insert("artwork".into(), plist::Value::Dictionary(artwork));
 
@@ -1334,6 +1343,18 @@ mod tests {
         let mebp = dmap_atom(b"mebp", &mebp_inner);
         assert_eq!(dmap::parse_u32_recursive(&mebp, *b"mstt"), Some(200));
         assert_eq!(dmap::parse_u32_recursive(&mebp, *b"musr"), Some(13));
+    }
+
+    #[test]
+    fn one_upload_names_every_song() {
+        let plist = build_initiate_plist("c", "t", 1, &[7, 8], 3, "md5", "sha");
+        let ids = plist.as_dictionary().unwrap()["payload"]
+            .as_dictionary()
+            .unwrap()["cloud-ids"]
+            .as_array()
+            .unwrap();
+        let ids: Vec<_> = ids.iter().filter_map(|id| id.as_signed_integer()).collect();
+        assert_eq!(ids, [7, 8]);
     }
 
     #[test]

@@ -13,8 +13,7 @@ use amuseic_core::title_tools::{self, SongTitle, TitleTool};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use serde_json::json;
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -159,7 +158,7 @@ impl qobject::AppBridge {
         QString::from(&json!(names).to_string())
     }
 
-    /// Runs a [`TitleTool`] on `[{title, track_number}]`. Returns `{songs, unmatched}`, or
+    /// Runs a [`TitleTool`] on `[{title, track_number}]`. Returns its `ToolResult`, or
     /// `{bad_line}` with the tracklist line it could not read.
     pub fn apply_title_tool(&self, tool_json: &QString, songs_json: &QString) -> QString {
         let tool = serde_json::from_str::<TitleTool>(&tool_json.to_string());
@@ -512,7 +511,7 @@ fn update_player(tracks: Vec<TrackItem>) {
     shared_runtime().spawn(async move { shared_controller().update_song_tags(&tracks).await });
 }
 
-/// Saves the songs whose tags changed. Returns how many of `songs` have the edited tags.
+/// Saves the songs whose tags changed. Returns how many songs were saved.
 fn save_tags(
     songs: &mut [LoadedSongTags],
     edited: &[DaapSongTags],
@@ -527,11 +526,13 @@ fn save_tags(
             edited: edited.clone(),
         })
         .collect();
-    let mut saved = 0;
+    let mut saved = HashSet::new();
     let result = shared_hls_backend()
         .apple_store()
-        .daap_edit_song_tags(&edits, &mut |count| saved = count);
-    for edit in &edits[..saved] {
+        .daap_edit_song_tags(&edits, &mut |daap_id| {
+            saved.insert(daap_id);
+        });
+    for edit in edits.iter().filter(|edit| saved.contains(&edit.daap_id)) {
         for song in songs.iter_mut().filter(|s| s.daap_id == edit.daap_id) {
             song.tags = edit.edited.clone();
         }
@@ -540,40 +541,50 @@ fn save_tags(
         log_error("library", &format!("Could not save tags: {err}"));
         SaveFailure::Tags
     });
-    (saved, result)
+    (saved.len(), result)
 }
 
-/// Uploads the cover for each song that does not have it yet. Returns the DAAP and library
-/// IDs of those that got it.
+/// The covers that songs still need, each with the positions of those songs.
+fn missing_covers(songs: &[LoadedSongTags], cover: &NewCover) -> Vec<(String, Vec<usize>)> {
+    let mut covers: Vec<(String, Vec<usize>)> = Vec::new();
+    for (i, song) in songs.iter().enumerate() {
+        let Some(url) = song.wanted_cover(Some(cover)) else {
+            continue;
+        };
+        if song.uploaded_cover.as_deref() == Some(url) {
+            continue;
+        }
+        match covers.iter_mut().find(|(known, _)| known == url) {
+            Some((_, positions)) => positions.push(i),
+            None => covers.push((url.to_owned(), vec![i])),
+        }
+    }
+    covers
+}
+
+/// Uploads each missing cover once for all its songs. Returns the DAAP and library IDs of
+/// the songs that got one.
 fn save_cover(
     songs: &mut [LoadedSongTags],
     cover: &NewCover,
 ) -> (Vec<(u32, String)>, Result<(), SaveFailure>) {
     let store = shared_hls_backend().apple_store();
     let mut changed = Vec::new();
-    let mut images: HashMap<String, Vec<u8>> = HashMap::new();
-    for song in songs {
-        let Some(url) = song.wanted_cover(Some(cover)).map(str::to_owned) else {
-            continue;
-        };
-        if song.uploaded_cover.as_ref() == Some(&url) {
-            continue;
-        }
-        let result = match images.entry(url.clone()) {
-            Entry::Occupied(image) => Ok(image.into_mut()),
-            Entry::Vacant(slot) => read_cover(&url).map(|image| slot.insert(image)),
-        }
-        .and_then(|image| {
+    for (url, positions) in missing_covers(songs, cover) {
+        let daap_ids: Vec<u32> = positions.iter().map(|&i| songs[i].daap_id).collect();
+        let result = read_cover(&url).and_then(|image| {
             store
-                .upload_song_artwork(song.daap_id, image)
+                .upload_song_artwork(&daap_ids, &image)
                 .map_err(|err| err.to_string())
         });
         if let Err(err) = result {
             log_error("library", &format!("Could not save song cover: {err}"));
             return (changed, Err(SaveFailure::Cover));
         }
-        song.uploaded_cover = Some(url);
-        changed.push((song.daap_id, song.id.clone()));
+        for i in positions {
+            songs[i].uploaded_cover = Some(url.clone());
+            changed.push((songs[i].daap_id, songs[i].id.clone()));
+        }
     }
     (changed, Ok(()))
 }
@@ -786,6 +797,23 @@ mod tests {
         assert!(library_song(3).complete);
         forget_changed_tags(&changed(3));
         assert!(!library_song(3).complete);
+    }
+
+    #[test]
+    fn songs_that_need_the_same_cover_share_one_upload() {
+        let mut songs = [11, 12, 13, 14].map(library_song);
+        for (song, cover) in songs.iter_mut().zip(["a", "b", "a", "a"]) {
+            song.catalog_cover = Some(cover.into());
+        }
+        songs[3].uploaded_cover = Some("a".into());
+        assert_eq!(
+            missing_covers(&songs, &NewCover::Catalog),
+            [("a".into(), vec![0, 2]), ("b".into(), vec![1])]
+        );
+        assert_eq!(
+            missing_covers(&songs, &NewCover::Image("c".into())),
+            [("c".into(), vec![0, 1, 2, 3])]
+        );
     }
 
     #[test]

@@ -667,6 +667,10 @@
     "description": "Error shown when a line of the pasted tracklist cannot be read.",
     "value": "无法读取此行：@@line@@"
   },
+  "Amuseic.EditInfo.Tool.CountDiffers": {
+    "description": "Shown when the pasted tracklist has more or fewer songs than are open.",
+    "value": "列表中的歌曲数：@@listed@@。此处的歌曲数：@@songs@@。"
+  },
   "Amuseic.EditInfo.Tool.FindReplace": {
     "description": "Tool that finds and replaces text in every song title.",
     "value": "查找和替换"
@@ -683,20 +687,12 @@
     "description": "Tool that removes a word from every song title.",
     "value": "移除字词"
   },
-  "Amuseic.EditInfo.Tool.SetNumbers": {
-    "description": "Button that sets track numbers from the pasted tracklist.",
-    "value": "设置音轨编号"
-  },
-  "Amuseic.EditInfo.Tool.SetTitles": {
-    "description": "Button that sets song titles from the pasted tracklist.",
-    "value": "设置标题"
-  },
   "Amuseic.EditInfo.Tool.TitleCase": {
     "description": "Tool that capitalises every song title like a headline.",
     "value": "单词首字母大写"
   },
   "Amuseic.EditInfo.Tool.Tracklist": {
-    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "description": "Tool that sets titles and track numbers from a pasted tracklist.",
     "value": "粘贴歌曲列表"
   },
   "Amuseic.EditInfo.Tool.TracklistHint": {

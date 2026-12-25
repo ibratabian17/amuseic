@@ -667,6 +667,10 @@
     "description": "Error shown when a line of the pasted tracklist cannot be read.",
     "value": "Diese Zeile konnte nicht gelesen werden: @@line@@"
   },
+  "Amuseic.EditInfo.Tool.CountDiffers": {
+    "description": "Shown when the pasted tracklist has more or fewer songs than are open.",
+    "value": "Anzahl der Titel in der Liste: @@listed@@. Anzahl der Titel hier: @@songs@@."
+  },
   "Amuseic.EditInfo.Tool.FindReplace": {
     "description": "Tool that finds and replaces text in every song title.",
     "value": "Suchen und ersetzen"
@@ -683,20 +687,12 @@
     "description": "Tool that removes a word from every song title.",
     "value": "Wort entfernen"
   },
-  "Amuseic.EditInfo.Tool.SetNumbers": {
-    "description": "Button that sets track numbers from the pasted tracklist.",
-    "value": "Titelnummern festlegen"
-  },
-  "Amuseic.EditInfo.Tool.SetTitles": {
-    "description": "Button that sets song titles from the pasted tracklist.",
-    "value": "Titel festlegen"
-  },
   "Amuseic.EditInfo.Tool.TitleCase": {
     "description": "Tool that capitalises every song title like a headline.",
     "value": "Wortanfänge groß"
   },
   "Amuseic.EditInfo.Tool.Tracklist": {
-    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "description": "Tool that sets titles and track numbers from a pasted tracklist.",
     "value": "Titelliste einsetzen"
   },
   "Amuseic.EditInfo.Tool.TracklistHint": {

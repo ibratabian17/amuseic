@@ -62,7 +62,8 @@ Item {
             field.load(same ? value : undefined, !values.includes(undefined))
         }
         if (!compilationEdited) compilation = songs.every(song => song.compilation)
-        if (several) loadRows()
+        // `several` may not have followed `songs` yet.
+        if (songs.length > 1) loadRows()
         checkTitles()
     }
 
@@ -160,9 +161,12 @@ Item {
             toolMessage = Strings.t("Amuseic.EditInfo.Tool.BadLine", { line: result.bad_line })
             return
         }
-        toolMessage = result.unmatched.length > 0
-            ? Strings.t("Amuseic.EditInfo.Tool.Unmatched", { titles: result.unmatched.join(", ") })
-            : ""
+        const problems = []
+        if (request.tool === "tracklist" && result.listed !== rows.count)
+            problems.push(Strings.t("Amuseic.EditInfo.Tool.CountDiffers", { listed: result.listed, songs: rows.count }))
+        if (result.unmatched.length > 0)
+            problems.push(Strings.t("Amuseic.EditInfo.Tool.Unmatched", { titles: result.unmatched.join(", ") }))
+        toolMessage = problems.join("\n")
         undoStack = undoStack.concat([before])
         setRows(result.songs.map(song => ({ title: song.title, number: numberText(song.track_number) })))
     }
@@ -698,18 +702,10 @@ Item {
                                 Accessible.name: Strings.t("Amuseic.EditInfo.Tool.Tracklist")
                             }
                         }
-                        RowLayout {
-                            spacing: 8
-                            DialogButton {
-                                label: Strings.t("Amuseic.EditInfo.Tool.SetNumbers")
-                                enabled: !modal.busy && tracklistField.text.trim().length > 0
-                                onClicked: modal.runTool({ tool: "tracklist_numbers", tracklist: tracklistField.text })
-                            }
-                            DialogButton {
-                                label: Strings.t("Amuseic.EditInfo.Tool.SetTitles")
-                                enabled: !modal.busy && tracklistField.text.trim().length > 0
-                                onClicked: modal.runTool({ tool: "tracklist_titles", tracklist: tracklistField.text })
-                            }
+                        DialogButton {
+                            label: Strings.t("Amuseic.EditInfo.Tool.Apply")
+                            enabled: !modal.busy && tracklistField.text.trim().length > 0
+                            onClicked: modal.runTool({ tool: "tracklist", tracklist: tracklistField.text })
                         }
                     }
 

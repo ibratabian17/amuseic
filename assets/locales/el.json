@@ -667,6 +667,10 @@
     "description": "Error shown when a line of the pasted tracklist cannot be read.",
     "value": "Δεν ήταν δυνατή η ανάγνωση αυτής της γραμμής: @@line@@"
   },
+  "Amuseic.EditInfo.Tool.CountDiffers": {
+    "description": "Shown when the pasted tracklist has more or fewer songs than are open.",
+    "value": "Τραγούδια στη λίστα: @@listed@@. Τραγούδια εδώ: @@songs@@."
+  },
   "Amuseic.EditInfo.Tool.FindReplace": {
     "description": "Tool that finds and replaces text in every song title.",
     "value": "Εύρεση και αντικατάσταση"
@@ -683,20 +687,12 @@
     "description": "Tool that removes a word from every song title.",
     "value": "Αφαίρεση λέξης"
   },
-  "Amuseic.EditInfo.Tool.SetNumbers": {
-    "description": "Button that sets track numbers from the pasted tracklist.",
-    "value": "Ορισμός αριθμών κομματιών"
-  },
-  "Amuseic.EditInfo.Tool.SetTitles": {
-    "description": "Button that sets song titles from the pasted tracklist.",
-    "value": "Ορισμός τίτλων"
-  },
   "Amuseic.EditInfo.Tool.TitleCase": {
     "description": "Tool that capitalises every song title like a headline.",
     "value": "Κεφαλαία αρχικά"
   },
   "Amuseic.EditInfo.Tool.Tracklist": {
-    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "description": "Tool that sets titles and track numbers from a pasted tracklist.",
     "value": "Επικόλληση λίστας κομματιών"
   },
   "Amuseic.EditInfo.Tool.TracklistHint": {

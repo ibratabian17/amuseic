@@ -49,7 +49,7 @@ takes back the last tool.
 | Title Case | Capitalizes titles |
 | Remove Download ID | Removes a number of 8 or more digits from the end |
 | Find and Replace, Remove Word, Add to End | Change the text of every title |
-| Paste Tracklist | Sets track numbers or titles from a numbered list |
+| Paste Tracklist | Sets titles and track numbers from a pasted list |
 
 ### Edit tags from a terminal
 
@@ -65,8 +65,8 @@ echo '[{"id": "i.abc", "title": "New title"}]' | AMuseic tags set
 ```
 
 `list` prints a JSON array. `set` reads an array in the same shape: each song needs
-its `id`, and tags you leave out keep their value. Reading and saving each take
-about two seconds per song.
+its `id`, and tags you leave out keep their value. Reading takes
+about half a second per song. All songs are saved together.
 
 ## Offline downloads and song cache
 

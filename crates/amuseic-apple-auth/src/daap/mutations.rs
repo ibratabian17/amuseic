@@ -296,15 +296,17 @@ pub(crate) fn build_add_favorite_dmap(
     out
 }
 
-/// Wraps one item's `miid` and changed fields for `/databases/{id}/items/edit`.
+/// Wraps each item's `miid` and changed fields for `/databases/{id}/items/edit`.
 pub(super) fn build_item_edit_dmap(
     item_kind: u8,
     revision: u32,
     timestamp: u32,
-    item: &[u8],
+    items: &[Vec<u8>],
 ) -> Vec<u8> {
-    let mut mlcl = Vec::with_capacity(8 + item.len());
-    dmap::push_atom(&mut mlcl, b"mlit", item);
+    let mut mlcl = Vec::new();
+    for item in items {
+        dmap::push_atom(&mut mlcl, b"mlit", item);
+    }
 
     let mut mebs = Vec::with_capacity(40 + mlcl.len());
     dmap::push_atom(&mut mebs, b"mikd", &[item_kind]);
@@ -327,7 +329,7 @@ pub(crate) fn build_set_liked_state_dmap_for_kind(
     let mut mlit = Vec::with_capacity(24);
     dmap::push_atom(&mut mlit, b"miid", &daap_id.to_be_bytes());
     dmap::push_atom(&mut mlit, b"aels", &[liked_state]);
-    build_item_edit_dmap(item_kind, revision, timestamp, &mlit)
+    build_item_edit_dmap(item_kind, revision, timestamp, &[mlit])
 }
 
 pub(crate) fn build_set_liked_state_dmap(

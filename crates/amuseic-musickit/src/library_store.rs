@@ -2236,8 +2236,8 @@ impl LibraryStore {
 
     /// Applies hydrated artwork URLs and `artwork_colors` onto cached songs, albums,
     /// and recently added. Keys are numeric catalog song IDs or library album IDs.
-    /// A catalog cover only fills a missing one; a library album's cover also renews
-    /// signed (expiring) covers and restores uploads that a catalog cover replaced.
+    /// Only missing and signed (expiring) covers are replaced, a signed one never by a
+    /// catalog cover: that would lose a custom cover for good.
     pub fn apply_hydrated_album_artworks(
         &self,
         updates: &HashMap<String, (String, Vec<String>)>,
@@ -2255,9 +2255,8 @@ impl LibraryStore {
             !art.is_empty()
                 && current != art
                 && (current.is_empty()
-                    || (updates.contains_key(album_id)
-                        && (is_signed(current)
-                            || (is_signed(art) && with_uploads.contains(album_id)))))
+                    || (signed_artwork_expiry_unix(current).is_some()
+                        && !art.contains(".mzstatic.com/")))
         };
         let update_for = |catalog_id: &str, album_id: &str| {
             updates.get(catalog_id).or_else(|| updates.get(album_id))
@@ -4905,6 +4904,36 @@ mod tests {
             }
         }
         assert!(!store.replace_song_artworks(&HashMap::from([(9, cover("x"))])));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn an_expiring_custom_cover_is_not_replaced_by_the_catalog_one() {
+        let base = temp_base("keep-custom-cover");
+        let store = LibraryStore::new(Some(base.clone()));
+        let custom = "https://store-033.blobstore.apple.com/a/image?X-Amz-Date=20261222T111401Z&X-Amz-Expires=86400&X-Amz-Signature=x";
+        let mut album = sample_lockup("l.1", "library-albums");
+        album.artwork_url = custom.into();
+        store.save_albums(vec![album]);
+        let mut song = sample_track("i.1");
+        song.album_id = "l.1".into();
+        song.catalog_id = "1001".into();
+        song.artwork_url = custom.into();
+        store.save_songs_shared(Arc::new([song].into_iter().collect()));
+
+        let catalog = "https://is1-ssl.mzstatic.com/a.webp".to_owned();
+        for id in ["l.1", "1001"] {
+            let updates = HashMap::from([(id.to_owned(), (catalog.clone(), Vec::new()))]);
+            store.apply_hydrated_album_artworks(&updates);
+            let songs = store.songs_all().unwrap();
+            assert_eq!(songs.get(0).unwrap().artwork_url(), custom, "song by {id}");
+            let page = store.albums_page().unwrap();
+            assert_eq!(
+                page.shelves[0].items[0].artwork_url, custom,
+                "album by {id}"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&base);
     }

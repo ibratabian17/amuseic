@@ -112,8 +112,10 @@ pub struct AppleMusicStore {
     sap_signer: crate::sap_signer::AmpSapSigner,
 }
 
-/// Songs handled before the store lock is released, since playback needs it to start a track.
+/// Songs read before the store lock is released, since playback needs it to start a track.
 const SONG_TAGS_PER_LOCK: usize = 10;
+/// Songs in one edit request. Apple took 200 when this was written.
+const SONG_EDITS_PER_REQUEST: usize = 100;
 
 impl AppleMusicStore {
     pub fn new(state_path: impl Into<PathBuf>) -> Self {
@@ -612,7 +614,7 @@ impl AppleMusicStore {
     /// than uploading the earlier image.
     pub fn upload_song_artwork(
         &self,
-        daap_id: u32,
+        daap_ids: &[u32],
         image_bytes: &[u8],
     ) -> Result<(), AppleStoreError> {
         let mut guard = self
@@ -634,7 +636,7 @@ impl AppleMusicStore {
             &guid,
             account_id,
             &mut state.cloud_client_info,
-            daap_id,
+            daap_ids,
             image_bytes,
         )?;
         checkpoint_state(state.client, state.session, &self.state_path)
@@ -927,14 +929,14 @@ impl AppleMusicStore {
     }
 
     /// Sends the tags that differ in each edit and returns how many songs changed.
-    /// `on_saved` gets the running count, also when a later song fails.
+    /// `on_saved` gets the DAAP ID of each one, also when others fail.
     pub fn daap_edit_song_tags(
         &self,
         edits: &[crate::daap::DaapSongTagsEdit],
-        on_saved: &mut dyn FnMut(usize),
+        on_saved: &mut dyn FnMut(u32),
     ) -> Result<usize, AppleStoreError> {
         let mut saved = 0;
-        for edits in edits.chunks(SONG_TAGS_PER_LOCK) {
+        for edits in edits.chunks(SONG_EDITS_PER_REQUEST) {
             let mut guard = self
                 .inner
                 .lock()
@@ -947,8 +949,10 @@ impl AppleMusicStore {
                 state.client,
                 state.session,
                 edits,
-                &mut saved,
-                on_saved,
+                &mut |daap_id| {
+                    saved += 1;
+                    on_saved(daap_id);
+                },
             )?;
             checkpoint_state(state.client, state.session, &self.state_path)?;
         }
