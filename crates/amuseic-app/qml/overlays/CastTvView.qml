@@ -113,6 +113,7 @@ Item {
                     tvLyricsPane.width / Math.max(1, tvCanvas.width),
                     1.0
                 )
+                property vector4d uFadeStops: Qt.vector4d(0.0, 0.0, 0.0, 0.0)
                 fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
             }
 
@@ -218,6 +219,7 @@ Item {
                                 tvMetaCol.width / Math.max(1, tvCanvas.width),
                                 tvMetaCol.height / Math.max(1, tvCanvas.height)
                             )
+                            property vector4d uFadeStops: Qt.vector4d(0.0, 0.0, 0.0, 0.0)
                             fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
                         }
 

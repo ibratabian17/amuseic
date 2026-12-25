@@ -131,6 +131,7 @@ Window {
                     localLyricsPane.width / Math.max(1, win.width),
                     1.0
                 )
+                property vector4d uFadeStops: Qt.vector4d(0.0, 0.0, 0.0, 0.0)
                 fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
             }
 

@@ -35,7 +35,11 @@ Item {
     property string fontFamily: Qt.application.font.family
     property real fontSizePx: baseFontSize
     property real scrollPaddingTopRatio: -1
-    property real scrollPaddingTopPx: Math.round(height * (scrollPaddingTopRatio >= 0 ? scrollPaddingTopRatio : (fullscreenMode ? 0.36 : 0.25)))
+    property real fixedScrollPaddingTopPx: -1
+    property real lineGapRatio: 0.4
+    property real scrollPaddingTopPx: fixedScrollPaddingTopPx >= 0
+        ? Math.round(fixedScrollPaddingTopPx)
+        : Math.round(height * (scrollPaddingTopRatio >= 0 ? scrollPaddingTopRatio : (fullscreenMode ? 0.36 : 0.25)))
     property real blurAmountEm: 0.07
     property real blurAmountNearEm: 0.035
     readonly property real dpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
@@ -774,7 +778,10 @@ Item {
         remeasureTimer.restart();
     }
     onWidthChanged: _scheduleResizeRemeasure()
-    onHeightChanged: _scheduleResizeRemeasure()
+    onHeightChanged: {
+        // Height-only changes with a fixed top anchor don't alter line wrapping or anchor Y.
+        if (fixedScrollPaddingTopPx < 0) _scheduleResizeRemeasure();
+    }
     onFontSizePxChanged: _scheduleResizeRemeasure()
     onFontFamilyChanged: _scheduleResizeRemeasure()
     onScrollPaddingTopPxChanged: _scheduleResizeRemeasure()
@@ -1976,7 +1983,7 @@ Item {
                         return boxes;
                     }
 
-                    readonly property int lineMarginBottom: (!isGapLine && !isMetadataLine && !root.isPlainTextMode) ? Math.round(root.fontSizePx * 0.4) : 0
+                    readonly property int lineMarginBottom: (!isGapLine && !isMetadataLine && !root.isPlainTextMode) ? Math.round(root.fontSizePx * root.lineGapRatio) : 0
                     width: linesColumn.width
                     height: isMetadataLine
                         ? (root.hasMetadataFooter ? (metadataCol.implicitHeight + Math.round(root.fontSizePx * 1.1)) : 0)

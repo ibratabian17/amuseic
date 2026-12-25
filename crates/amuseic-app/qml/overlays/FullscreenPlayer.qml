@@ -485,6 +485,7 @@ Item {
                 fsLyricsPane.width / Math.max(1, root.width),
                 1.0
             )
+            property vector4d uFadeStops: Qt.vector4d(0.0, 0.0, 0.0, 0.0)
             fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
         }
 
@@ -668,7 +669,7 @@ Item {
                 }
             }
 
-            // 0.65x capture keeps 5-pass Dual-Kawase smooth without blocky downsampling.
+            // Native DPR capture eliminates any resolution step when progressive blur begins.
             ShaderEffectSource {
                 id: pFullBleedCompositeSrc
                 anchors.fill: parent
@@ -677,85 +678,90 @@ Item {
                 hideSource: false
                 smooth: true
                 sourceItem: pFullBleedComposite
-                textureSize: Qt.size(Math.max(1, Math.round(width * 0.65)), Math.max(1, Math.round(height * 0.65)))
+                readonly property real fbDpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
+                textureSize: Qt.size(Math.max(1, Math.round(width * fbDpr)), Math.max(1, Math.round(height * fbDpr)))
                 live: portraitFullBleedLayer.effectLive
-            }
-
-            // Must stay visible so ShaderEffectSource(hideSource: true) renders the mask.
-            Rectangle {
-                id: pFullBleedBlurMaskRect
-                width: 4
-                height: Math.max(16, portraitFullBleedLayer.height)
-                gradient: Gradient {
-                    GradientStop { position: 0.00; color: "#00ffffff" }
-                    GradientStop { position: 0.48; color: "#00ffffff" }
-                    GradientStop { position: 0.58; color: "#58ffffff" }
-                    GradientStop { position: 0.66; color: "#d8ffffff" }
-                    GradientStop { position: 0.72; color: "#ffffffff" }
-                    GradientStop { position: 1.00; color: "#ffffffff" }
-                }
-            }
-
-            ShaderEffectSource {
-                id: pFullBleedBlurMaskSrc
-                anchors.fill: pFullBleedBlurMaskRect
-                visible: false
-                sourceItem: pFullBleedBlurMaskRect
-                hideSource: true
-                live: portraitFullBleedLayer.effectLive
-                smooth: true
-                textureSize: Qt.size(4, Math.max(16, Math.round(pFullBleedBlurMaskRect.height)))
             }
 
             DualKawaseRhiBackdrop {
-                id: pFullBleedDualKawase
+                id: pFullBleedLightKawase
                 anchors.fill: parent
                 textureSource: pFullBleedCompositeSrc
-                blurStrength: 1.0
-                saturation: 1.18
-                iterations: 5
+                blurStrength: 0.28
+                saturation: 1.03
+                iterations: 1
                 cornerRadius: 0.0
             }
 
             ShaderEffectSource {
-                id: pFullBleedBlurredSrc
+                id: pFullBleedLightSrc
                 anchors.fill: parent
                 visible: false
-                sourceItem: pFullBleedDualKawase
+                sourceItem: pFullBleedLightKawase
                 hideSource: true
                 smooth: true
                 live: portraitFullBleedLayer.effectLive
-                textureSize: Qt.size(Math.max(1, Math.round(width * 0.65)), Math.max(1, Math.round(height * 0.65)))
+                textureSize: Qt.size(Math.max(1, Math.round(width * 0.75)), Math.max(1, Math.round(height * 0.75)))
             }
 
-            MultiEffect {
-                id: pFullBleedBlurOverlay
+            DualKawaseRhiBackdrop {
+                id: pFullBleedMidKawase
+                anchors.fill: parent
+                textureSource: pFullBleedCompositeSrc
+                blurStrength: 0.58
+                saturation: 1.09
+                iterations: 2
+                cornerRadius: 0.0
+            }
+
+            ShaderEffectSource {
+                id: pFullBleedMidSrc
+                anchors.fill: parent
+                visible: false
+                sourceItem: pFullBleedMidKawase
+                hideSource: true
+                smooth: true
+                live: portraitFullBleedLayer.effectLive
+                textureSize: Qt.size(Math.max(1, Math.round(width * 0.5)), Math.max(1, Math.round(height * 0.5)))
+            }
+
+            DualKawaseRhiBackdrop {
+                id: pFullBleedDeepKawase
+                anchors.fill: parent
+                textureSource: pFullBleedCompositeSrc
+                blurStrength: 1.25
+                saturation: 1.18
+                iterations: 4
+                cornerRadius: 0.0
+            }
+
+            ShaderEffectSource {
+                id: pFullBleedDeepSrc
+                anchors.fill: parent
+                visible: false
+                sourceItem: pFullBleedDeepKawase
+                hideSource: true
+                smooth: true
+                live: portraitFullBleedLayer.effectLive
+                textureSize: Qt.size(Math.max(1, Math.round(width * 0.35)), Math.max(1, Math.round(height * 0.35)))
+            }
+
+            ShaderEffect {
+                id: pFullBleedProgressiveOverlay
                 anchors.fill: parent
                 z: 2
-                source: pFullBleedBlurredSrc
                 visible: portraitFullBleedLayer.effectLive
-                smooth: true
-                autoPaddingEnabled: false
-                blurEnabled: true
-                blur: 0.72
-                blurMax: 64
-                maskEnabled: true
-                maskSource: pFullBleedBlurMaskSrc
-                maskThresholdMin: 0.5
-                maskSpreadAtMin: 1.0
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                z: 3
-                gradient: Gradient {
-                    GradientStop { position: 0.00; color: "#2e000000" }
-                    GradientStop { position: 0.14; color: "transparent" }
-                    GradientStop { position: 0.62; color: "transparent" }
-                    GradientStop { position: 0.76; color: "#34000000" }
-                    GradientStop { position: 0.88; color: "#66000000" }
-                    GradientStop { position: 1.00; color: "#8a000000" }
-                }
+                property variant source: pFullBleedCompositeSrc
+                property variant lightBlur: pFullBleedLightSrc
+                property variant midBlur: pFullBleedMidSrc
+                property variant deepBlur: pFullBleedDeepSrc
+                property vector2d uTexelSize: Qt.vector2d(1.0 / Math.max(1, width), 1.0 / Math.max(1, height))
+                property real uBlurStart: 0.40
+                property real uBlurEnd: 0.84
+                property real uCurveAmount: 0.06
+                property real uScrimStart: 0.46
+                property real uScrimMaxAlpha: 0.56
+                fragmentShader: "qrc:/shaders/portrait_progressive_blur.frag.qsb"
             }
         }
 
@@ -844,6 +850,7 @@ Item {
                     pTopHeader.width / Math.max(1, root.width),
                     pTopHeader.height / Math.max(1, root.height)
                 )
+                property vector4d uFadeStops: Qt.vector4d(0.0, 0.0, 0.0, 0.0)
                 fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
             }
 
@@ -1062,8 +1069,11 @@ Item {
             id: portraitLyricsPane
             readonly property bool shown: root.rightPaneMode === "lyrics"
             readonly property real pDpr: (Window.window && Window.window.devicePixelRatio > 0) ? Window.window.devicePixelRatio : Screen.devicePixelRatio
-            property real bottomMaskClearPx: portraitPlayerArea.bottomControlsVisible ? (portraitBottomControls.height + 28) : 0
-            Behavior on bottomMaskClearPx {
+            // Match Apple Music Android PlayerLyricsViewFragment.W1(): keep full container height
+            // and animate the 4-stop AlphaGradientFrameLayout mask between controls-visible and
+            // controls-hidden states.
+            property real controlsVis: portraitPlayerArea.bottomControlsVisible ? 1.0 : 0.0
+            Behavior on controlsVis {
                 enabled: !Theme.reducedMotion
                 NumberAnimation {
                     duration: 320
@@ -1071,19 +1081,19 @@ Item {
                     easing.bezierCurve: Theme.bezierEmphasizedDecelerate
                 }
             }
-            readonly property real hSafe: Math.max(1, height)
-            readonly property real topFadeFrac: Math.min(0.18, 52 / hSafe)
-            readonly property real bottomFadeBandFrac: Math.min(0.24, 92 / hSafe)
-            readonly property real bottomCutFrac: Math.max(topFadeFrac + 0.05, Math.min(1.0, 1.0 - (bottomMaskClearPx / hSafe)))
-            readonly property real bottomFadeStartFrac: Math.max(topFadeFrac + 0.02, bottomCutFrac - bottomFadeBandFrac)
+            readonly property real fullLyricsH: Math.max(1, portraitPlayerArea.height - (pTopHeader.y + pTopHeader.height + 2))
+            readonly property real topFadeFrac: 0.07
+            readonly property real anchorTopPx: Math.round(fullLyricsH * 0.08)
+            readonly property real controlsFrac: Math.max(0.0, Math.min(0.65, (portraitBottomControls.height + 28) / fullLyricsH))
 
             anchors.top: pTopHeader.bottom
-            anchors.topMargin: -4
+            anchors.topMargin: 2
             anchors.bottom: parent.bottom
+            anchors.bottomMargin: 0
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: 24
-            anchors.rightMargin: 24
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
             z: 4
             opacity: shown ? 1.0 : 0.0
             visible: opacity > 0.01
@@ -1134,9 +1144,9 @@ Item {
                 )
                 property vector4d uFadeStops: Qt.vector4d(
                     portraitLyricsPane.topFadeFrac,
-                    portraitLyricsPane.bottomFadeStartFrac,
-                    portraitLyricsPane.bottomCutFrac,
-                    1.0
+                    portraitLyricsPane.controlsFrac,
+                    0.2775,
+                    1.0 + portraitLyricsPane.controlsVis
                 )
                 fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
             }
@@ -1154,8 +1164,10 @@ Item {
                 lyricsBridge: root.lyricsBridge
                 fullscreenMode: true
                 active: root.visible && root.isPortrait && root.rightPaneMode === "lyrics"
-                scrollPaddingTopRatio: 0.19
-                baseFontSize: Math.max(22, Math.min(34, Math.round(Theme.fullscreenLyricsFontSize * Math.max(0.68, Math.min(0.84, root.width / 480.0)))))
+                fixedScrollPaddingTopPx: portraitLyricsPane.anchorTopPx
+                lineGapRatio: 0.3
+                // Match Apple Music Android phone `lyrics_line_text_size` (34sp at default size).
+                baseFontSize: Math.max(24, Math.min(50, Math.round(34 * (Theme.fullscreenLyricsFontSize / 38.0))))
                 blurInactiveEnabled: Theme.lyricsBlurInactive
                 relaxScroll: Theme.lyricsRelaxScroll
                 compactPronunciation: Theme.lyricsCompactPronunciation
@@ -2223,6 +2235,7 @@ Item {
                             fsMetaRow.height / Math.max(1, root.height)
                         )
                     }
+                    property vector4d uFadeStops: Qt.vector4d(0.0, 0.0, 0.0, 0.0)
                     fragmentShader: "qrc:/shaders/plus_lighter.frag.qsb"
                 }
 

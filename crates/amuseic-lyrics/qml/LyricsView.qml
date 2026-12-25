@@ -12,6 +12,8 @@ Item {
     property var offscreenFrameHost: null
     property real baseFontSize: fullscreenMode ? 38 : 28
     property real scrollPaddingTopRatio: -1
+    property real fixedScrollPaddingTopPx: -1
+    property real lineGapRatio: 0.4
     property color defaultLyricColor: "#ffffff"
     property bool blurInactiveEnabled: true
     property bool relaxScroll: false
@@ -74,6 +76,8 @@ Item {
             offscreenFrameHost: root.offscreenFrameHost
             baseFontSize: root.baseFontSize
             scrollPaddingTopRatio: root.scrollPaddingTopRatio
+            fixedScrollPaddingTopPx: root.fixedScrollPaddingTopPx
+            lineGapRatio: root.lineGapRatio
             blurInactiveEnabled: root.blurInactiveEnabled
             relaxScroll: root.relaxScroll
             replaceWithRomanization: root.replaceWithRomanization

@@ -101,6 +101,7 @@ fn compile_shaders(manifest_dir: &Path, out_dir: &Path) -> Vec<(String, PathBuf)
         "kawase_down.frag",
         "kawase_up.frag",
         "rect_shadow.frag",
+        "portrait_progressive_blur.frag",
         "tinted_icon.vert",
         "tinted_icon.frag",
     ];
