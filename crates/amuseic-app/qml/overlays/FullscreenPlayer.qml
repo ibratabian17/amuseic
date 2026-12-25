@@ -54,6 +54,8 @@ Item {
 
     property bool isOpen: false
     property bool hasLeftTrafficLights: Qt.platform.os === "osx" && (!Window.window || Window.window.visibility !== Window.FullScreen)
+    property int topWindowInset: 0
+    property bool allowDoubleClickMaximize: false
     property bool backdropCaptureActive: false
     readonly property real dragCornerRadius: (root.isPortrait && (root.dragOffsetY > 0.5 || root.slideOffsetY > 0.5))
         ? Math.min(34, Math.max(root.dragOffsetY, root.slideOffsetY) * 0.35 + 12)
@@ -770,7 +772,7 @@ Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.topMargin: root.hasLeftTrafficLights ? 36 : 16
+            anchors.topMargin: Math.max(root.hasLeftTrafficLights ? 36 : 16, root.topWindowInset)
             anchors.leftMargin: 24
             anchors.rightMargin: 24
             height: 32
@@ -1483,6 +1485,15 @@ Item {
         DragHandler {
             target: null
             onActiveChanged: if (active && root.Window.window) root.Window.window.startSystemMove()
+        }
+
+        TapHandler {
+            enabled: root.allowDoubleClickMaximize
+            onDoubleTapped: {
+                if (!root.Window.window) return
+                if (root.Window.window.visibility === Window.Maximized) root.Window.window.showNormal()
+                else root.Window.window.showMaximized()
+            }
         }
 
         // @style "FullscreenPlayer > .controls"

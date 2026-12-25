@@ -47,8 +47,10 @@ ApplicationWindow {
     readonly property bool showMacTrafficLights: isMacChrome && !nativeMacFullScreen
     readonly property bool isWindowsExpandedChrome: windowChromeMode === "windows-expanded"
     readonly property bool isLinuxCsdChrome: windowChromeMode === "linux-csd"
-    readonly property int topRightWindowInset: isWindowsExpandedChrome ? 142 : (isLinuxCsdChrome ? 116 : 0)
-    readonly property int topWindowControlsHeight: (isWindowsExpandedChrome || isLinuxCsdChrome) ? 38 : 0
+    readonly property bool hasTopRightWindowControls: (isWindowsExpandedChrome || isLinuxCsdChrome) && root.visibility !== Window.FullScreen
+    readonly property int topRightWindowInset: hasTopRightWindowControls ? (isWindowsExpandedChrome ? 142 : 116) : 0
+    readonly property int topWindowControlsHeight: hasTopRightWindowControls ? 38 : 0
+    readonly property int topChromeClearance: (!isMobileLayout && !topPlayerBarDocked && hasTopRightWindowControls) ? topWindowControlsHeight : 0
     flags: isWindowsExpandedChrome
         ? (Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
            | Qt.CustomizeWindowHint | Qt.WindowMinimizeButtonHint
@@ -1453,6 +1455,7 @@ ApplicationWindow {
             canGoBack: Router.canGoBack && !(/^\/(home|new|radio|library|search)\/?$/.test(Router.currentPath || ""))
             hasLeftTrafficLights: root.showMacTrafficLights
             rightWindowInset: root.topRightWindowInset
+            allowDoubleClickMaximize: root.hasTopRightWindowControls
             backdropSource: scrollViewportContainer
             hasAmbientBg: root.effectiveBgHex.length > 0
             isDarkAmbient: root.effectiveDarkAmbient
@@ -1924,7 +1927,7 @@ ApplicationWindow {
                 ScrollBar.vertical: Basic.ScrollBar {
                     id: mainVScrollBar
                     policy: pageContent.isArtistsSplitRoute ? Basic.ScrollBar.AlwaysOff : Basic.ScrollBar.AsNeeded
-                    topPadding: 6
+                    topPadding: 6 + root.topChromeClearance
                     bottomPadding: root.bottomPlayerBarDocked ? 12 : 88
                     rightPadding: root.contentRightInset + 3
                     readonly property bool sbDark: entryHost.effectiveBgHex.length > 0 ? entryHost.effectiveDarkAmbient : Theme.isDark
@@ -1994,10 +1997,10 @@ ApplicationWindow {
 
                     Item {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: (entryHost.artistHeroFlush || entryHost.portraitDetailFlush) ? 0 : ((pageModel.route_kind === "search" || entryHost.isLibraryRoute) ? 0 : 44)
+                        Layout.preferredHeight: (entryHost.artistHeroFlush || entryHost.portraitDetailFlush) ? 0 : ((pageModel.route_kind === "search" || entryHost.isLibraryRoute) ? root.topChromeClearance : 44)
                         Layout.leftMargin: Theme.bodyGutterFor(root.width)
                         Layout.rightMargin: Theme.bodyGutterFor(root.width)
-                        Layout.topMargin: (entryHost.artistHeroFlush || entryHost.portraitDetailFlush) ? 0 : (root.isMobileLayout ? (Theme.mobileHeaderHeight + 2) : 16)
+                        Layout.topMargin: (entryHost.artistHeroFlush || entryHost.portraitDetailFlush || pageModel.route_kind === "search" || entryHost.isLibraryRoute) ? 0 : (root.isMobileLayout ? (Theme.mobileHeaderHeight + 2) : (16 + root.topChromeClearance))
                         visible: !entryHost.artistHeroFlush && !entryHost.portraitDetailFlush && Layout.preferredHeight > 0
 
                         RowLayout {
@@ -2699,7 +2702,7 @@ ApplicationWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.rightMargin: root.topRightWindowInset
-            height: root.isLinuxCsdChrome ? 36 : 16
+            height: root.hasTopRightWindowControls ? root.topWindowControlsHeight : 16
             z: Theme.zWebChrome - 1
 
             DragHandler {
@@ -2708,7 +2711,7 @@ ApplicationWindow {
             }
 
             TapHandler {
-                enabled: root.isLinuxCsdChrome
+                enabled: root.hasTopRightWindowControls
                 onDoubleTapped: {
                     if (root.visibility === Window.Maximized) root.showNormal()
                     else root.showMaximized()
@@ -2719,7 +2722,7 @@ ApplicationWindow {
         LinuxWindowControls {
             id: linuxWindowControls
             anchors.fill: parent
-            z: Theme.zWebChrome + 20
+            z: Theme.zModal - 2
             isLinuxCsdChrome: root.isLinuxCsdChrome
             effectiveDarkAmbient: root.effectiveDarkAmbient
             windowVisibility: root.visibility
@@ -2808,7 +2811,7 @@ ApplicationWindow {
                      && root.searchPage !== null
                      && scrollViewportContainer.swipeOffset <= 0.5
             anchors.top: root.isMobileLayout ? mobileHeader.bottom : parent.top
-            anchors.topMargin: (root.isMobileLayout && (Router.canGoBack || Router.canGoForward) ? 62 : 14) + root.contentTopInset
+            anchors.topMargin: (root.isMobileLayout && (Router.canGoBack || Router.canGoForward) ? 62 : 14) + root.contentTopInset + root.topChromeClearance
             anchors.left: parent.left
             anchors.leftMargin: root.contentLeftInset
             anchors.right: parent.right
@@ -2837,7 +2840,7 @@ ApplicationWindow {
                      && root.libraryPage.hasFilterControls
                      && scrollViewportContainer.swipeOffset <= 0.5
             anchors.top: root.isMobileLayout ? mobileHeader.bottom : parent.top
-            anchors.topMargin: (root.isMobileLayout && (Router.canGoBack || Router.canGoForward) ? 62 : 16) + root.contentTopInset
+            anchors.topMargin: (root.isMobileLayout && (Router.canGoBack || Router.canGoForward) ? 62 : 16) + root.contentTopInset + root.topChromeClearance
             anchors.left: parent.left
             anchors.leftMargin: root.contentLeftInset
             anchors.right: parent.right
@@ -2860,7 +2863,7 @@ ApplicationWindow {
                      && root.detailPage !== null
                      && scrollViewportContainer.swipeOffset <= 0.5
             anchors.top: root.isMobileLayout ? mobileHeader.bottom : parent.top
-            anchors.topMargin: (root.isMobileLayout && (Router.canGoBack || Router.canGoForward) ? 62 : 16) + root.contentTopInset
+            anchors.topMargin: (root.isMobileLayout && (Router.canGoBack || Router.canGoForward) ? 62 : 16) + root.contentTopInset + root.topChromeClearance
             anchors.left: parent.left
             anchors.leftMargin: root.contentLeftInset
             anchors.right: parent.right
@@ -2902,6 +2905,8 @@ ApplicationWindow {
             fullscreen: root.fullscreenCoversMain
             dockMode: root.playerBarDock
             hasLeftTrafficLights: root.showMacTrafficLights
+            rightWindowInset: root.topRightWindowInset
+            allowDoubleClickMaximize: root.hasTopRightWindowControls
             playerBridge: playerBridge
             lyricsAvailable: lyricsBridge.has_lyrics
             darkAmbient: root.effectiveBgHex.length > 0 && root.effectiveDarkAmbient
@@ -3019,6 +3024,9 @@ ApplicationWindow {
                 if (item.hasOwnProperty("backdropSource")) item.backdropSource = scrollViewportContainer
                 if (item.hasOwnProperty("darkAmbient")) item.darkAmbient = Qt.binding(() => root.effectiveBgHex.length > 0 && root.effectiveDarkAmbient)
                 if (item.hasOwnProperty("dockMode")) item.dockMode = Qt.binding(() => root.playerBarDock)
+                if (item.hasOwnProperty("hasLeftTrafficLights")) item.hasLeftTrafficLights = Qt.binding(() => root.showMacTrafficLights)
+                if (item.hasOwnProperty("rightWindowInset")) item.rightWindowInset = Qt.binding(() => root.topRightWindowInset)
+                if (item.hasOwnProperty("allowDoubleClickMaximize")) item.allowDoubleClickMaximize = Qt.binding(() => root.hasTopRightWindowControls)
             }
             onStatusChanged: {
                 if (status === Loader.Error) Theme.customSlotError = "PlayerBar.qml failed to load"
@@ -3050,7 +3058,7 @@ ApplicationWindow {
                 }
             }
             docked: root.dockedSidePanel
-            topWindowInset: root.topPlayerBarDocked ? 0 : root.topWindowControlsHeight
+            topWindowInset: (root.dockedSidePanel && root.sidePanelDock !== "left") ? root.topChromeClearance : 0
             playerBridge: playerBridge
             backdropSource: scrollViewportContainer
             ambientBgColor: root.effectiveBgHex
@@ -3059,7 +3067,7 @@ ApplicationWindow {
             x: (root.dockedSidePanel && root.sidePanelDock === "left")
                 ? 0
                 : (parent.width - width - (root.dockedSidePanel ? 0 : (root.isMobileLayout ? 12 : 24)))
-            y: root.dockedSidePanel ? root.contentTopInset : (root.isMobileLayout ? 60 : (20 + root.contentTopInset))
+            y: root.dockedSidePanel ? root.contentTopInset : (root.isMobileLayout ? 60 : (20 + root.contentTopInset + root.topChromeClearance))
             height: Math.max(0, (root.dockedSidePanel
                 ? (parent.height - root.contentBottomInset)
                 : (root.topPlayerBarDocked ? (parent.height - 12) : (playerBar.y - 12))) - y)
@@ -3106,8 +3114,9 @@ ApplicationWindow {
             x: root.sidebarDock === "right"
                 ? (parent.width - width - (Theme.layoutSidebarFloating ? 10 : 0))
                 : (Theme.layoutSidebarFloating ? 10 : 0)
-            y: root.contentTopInset + (Theme.layoutSidebarFloating ? 10 : 0)
-            height: Math.max(0, parent.height - root.contentTopInset - root.contentBottomInset - (Theme.layoutSidebarFloating ? 20 : 0))
+            readonly property int _floatingRightTopClearance: (root.sidebarDock === "right" && Theme.layoutSidebarFloating) ? root.topChromeClearance : 0
+            y: root.contentTopInset + _floatingRightTopClearance + (Theme.layoutSidebarFloating ? 10 : 0)
+            height: Math.max(0, parent.height - root.contentTopInset - _floatingRightTopClearance - root.contentBottomInset - (Theme.layoutSidebarFloating ? 20 : 0))
             z: Theme.zWebChrome
             currentScrollY: pageFlickable.contentY
             isAuthenticated: authBridge.is_authenticated
@@ -3128,6 +3137,8 @@ ApplicationWindow {
             canGoBack: Router.canGoBack
             canGoForward: Router.canGoForward
             hasLeftTrafficLights: root.showMacTrafficLights && !root.topPlayerBarDocked
+            topWindowInset: (root.sidebarDock === "right" && !Theme.layoutSidebarFloating) ? root.topChromeClearance : 0
+            allowDoubleClickMaximize: root.hasTopRightWindowControls
             backdropSource: scrollViewportContainer
             onGoBackRequested: Router.goBack(pageFlickable.contentY)
             onGoForwardRequested: Router.goForward(pageFlickable.contentY)
@@ -3204,7 +3215,7 @@ ApplicationWindow {
                 }
             }
             docked: root.dockedSidePanel
-            topWindowInset: root.topPlayerBarDocked ? 0 : root.topWindowControlsHeight
+            topWindowInset: (root.dockedSidePanel && root.sidePanelDock !== "left") ? root.topChromeClearance : 0
             playerBridge: playerBridge
             lyricsBridge: lyricsBridge
             backdropSource: scrollViewportContainer
@@ -3214,7 +3225,7 @@ ApplicationWindow {
             x: (root.dockedSidePanel && root.sidePanelDock === "left")
                 ? 0
                 : (parent.width - width - (root.dockedSidePanel ? 0 : (root.isMobileLayout ? 12 : 24)))
-            y: root.dockedSidePanel ? root.contentTopInset : (root.isMobileLayout ? 60 : (20 + root.contentTopInset))
+            y: root.dockedSidePanel ? root.contentTopInset : (root.isMobileLayout ? 60 : (20 + root.contentTopInset + root.topChromeClearance))
             height: Math.max(0, (root.dockedSidePanel
                 ? (parent.height - root.contentBottomInset)
                 : (root.topPlayerBarDocked ? (parent.height - 12) : (playerBar.y - 12))) - y)
@@ -3256,7 +3267,7 @@ ApplicationWindow {
         Rectangle {
             visible: Theme.customSlotError.length > 0 && !root.fullscreenCoversMain
             anchors.top: parent.top
-            anchors.topMargin: root.contentTopInset + 12
+            anchors.topMargin: root.contentTopInset + root.topChromeClearance + 12
             anchors.horizontalCenter: parent.horizontalCenter
             z: Theme.zModal - 1
             radius: 8
@@ -3353,6 +3364,8 @@ ApplicationWindow {
             id: fullscreenPlayer
             sourceComponent: FullscreenPlayer {
                 hasLeftTrafficLights: root.showMacTrafficLights
+                topWindowInset: root.topWindowControlsHeight
+                allowDoubleClickMaximize: root.hasTopRightWindowControls
                 backdropCaptureActive: root.fullscreenCoversMain && (contextMenu.shown || castPickerModal.shown || handoffIntroModal.shown || settingsModal.shown || authModal.shown || localeModal.shown || socialEditorModal.shown || findFriendsModal.shown || artistBioModal.shown || maxPinsModal.shown || explicitContentModal.shown || newPlaylistModal.shown || editPlaylistModal.shown || collaborationModal.shown || newFolderModal.shown || playerBar.sleepTimerMenuOpen)
                 playerBridge: root.playerBridgeRef
                 lyricsBridge: root.lyricsBridgeRef
@@ -3467,7 +3480,7 @@ ApplicationWindow {
                 ? ("Adding to " + root.dragHoverPlaylistTitle)
                 : (playlistDropBannerTimer.running ? statusMessage : "")
             anchors.top: parent.top
-            anchors.topMargin: root.contentTopInset + 14
+            anchors.topMargin: root.contentTopInset + root.topChromeClearance + 14
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(parent.width - 48, playlistDropBannerRow.implicitWidth + 28)
             height: 36

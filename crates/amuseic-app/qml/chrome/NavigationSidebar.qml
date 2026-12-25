@@ -89,6 +89,8 @@ Rectangle {
     property bool canGoBack: false
     property bool canGoForward: false
     property bool hasLeftTrafficLights: Qt.platform.os === "osx"
+    property int topWindowInset: 0
+    property bool allowDoubleClickMaximize: false
     property string dockSide: Theme.layoutSidebarDock
     property bool floatingCard: Theme.layoutSidebarFloating
     property int cardRadius: Theme.layoutSidebarRadius
@@ -218,12 +220,22 @@ Rectangle {
 
         Item {
             Layout.fillWidth: true
+            Layout.topMargin: root.mobileDrawerMode ? 0 : root.topWindowInset
             Layout.preferredHeight: root.mobileDrawerMode ? 56 : ((root.hasLeftTrafficLights && root.dockSide !== "right") ? 52 : 48)
 
             DragHandler {
                 enabled: !root.mobileDrawerMode
                 target: null
                 onActiveChanged: if (active && root.Window.window) root.Window.window.startSystemMove()
+            }
+
+            TapHandler {
+                enabled: !root.mobileDrawerMode && root.allowDoubleClickMaximize
+                onDoubleTapped: {
+                    if (!root.Window.window) return
+                    if (root.Window.window.visibility === Window.Maximized) root.Window.window.showNormal()
+                    else root.Window.window.showMaximized()
+                }
             }
 
             RowLayout {

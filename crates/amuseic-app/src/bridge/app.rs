@@ -182,6 +182,14 @@ impl qobject::AppBridge {
     }
 
     pub fn window_chrome_mode(&self) -> QString {
+        if let Ok(mode) = std::env::var("AMUSEIC_WINDOW_CHROME_MODE") {
+            match mode.trim().to_ascii_lowercase().as_str() {
+                "macos" | "windows-expanded" | "linux-csd" | "linux-tiling" | "native" => {
+                    return QString::from(mode.trim().to_ascii_lowercase().as_str());
+                }
+                _ => {}
+            }
+        }
         #[cfg(target_os = "macos")]
         {
             QString::from("macos")

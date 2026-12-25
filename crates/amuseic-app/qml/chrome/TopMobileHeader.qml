@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import "../singletons"
 import "../components"
 
@@ -10,6 +11,7 @@ Rectangle {
     property bool canGoBack: false
     property bool hasLeftTrafficLights: Qt.platform.os === "osx"
     property int rightWindowInset: 0
+    property bool allowDoubleClickMaximize: false
     property Item backdropSource: null
     property bool hasAmbientBg: false
     property bool isDarkAmbient: false
@@ -32,6 +34,15 @@ Rectangle {
     DragHandler {
         target: null
         onActiveChanged: if (active && root.Window.window) root.Window.window.startSystemMove()
+    }
+
+    TapHandler {
+        enabled: root.allowDoubleClickMaximize
+        onDoubleTapped: {
+            if (!root.Window.window) return
+            if (root.Window.window.visibility === Window.Maximized) root.Window.window.showNormal()
+            else root.Window.window.showMaximized()
+        }
     }
 
     Rectangle {

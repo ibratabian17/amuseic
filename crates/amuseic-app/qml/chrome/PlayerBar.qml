@@ -15,6 +15,8 @@ Item {
     property bool darkAmbient: false
     property bool fullscreen: false
     property bool hasLeftTrafficLights: false
+    property int rightWindowInset: 0
+    property bool allowDoubleClickMaximize: false
     property string dockMode: Theme.layoutPlayerBarDock
     readonly property bool isDocked: dockMode === "top-docked" || dockMode === "bottom-docked"
     property bool sleepTimerMenuOpen: false
@@ -243,6 +245,14 @@ Item {
             target: null
             onActiveChanged: if (active && root.Window.window) root.Window.window.startSystemMove()
         }
+        TapHandler {
+            enabled: root.dockMode === "top-docked" && root.allowDoubleClickMaximize
+            onDoubleTapped: {
+                if (!root.Window.window) return
+                if (root.Window.window.visibility === Window.Maximized) root.Window.window.showNormal()
+                else root.Window.window.showMaximized()
+            }
+        }
         WheelHandler {
             acceptedDevices: PointerDevice.AllDevices
             onWheel: (wheel) => { wheel.accepted = true }
@@ -251,7 +261,7 @@ Item {
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: (root.dockMode === "top-docked" && root.hasLeftTrafficLights) ? 84 : 14
-            anchors.rightMargin: 14
+            anchors.rightMargin: 14 + (root.dockMode === "top-docked" ? root.rightWindowInset : 0)
             spacing: 12
 
             Item {

@@ -16,7 +16,7 @@ Item {
 
     anchors.fill: parent
     visible: isLinuxCsdChrome
-    z: Theme.zWebChrome + 20
+    z: Theme.zModal - 2
 
     Row {
         id: linuxWindowControls
