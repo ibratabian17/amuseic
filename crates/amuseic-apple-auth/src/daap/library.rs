@@ -402,6 +402,27 @@ pub(crate) fn sync_library(
     })
 }
 
+/// Apple answers a whole batch with HTTP 500 when it refuses one of its songs, so a refused
+/// batch is halved until only the refused songs are left out.
+fn fetch_around_refused<T>(
+    ids: &[u32],
+    fetch: &mut impl FnMut(&[u32]) -> Result<HashMap<String, T>, AppleStoreError>,
+) -> HashMap<String, T> {
+    match fetch(ids) {
+        Ok(found) => found,
+        Err(AppleStoreError::Store(reason)) if ids.len() > 1 && reason.contains("HTTP 500") => {
+            let (left, right) = ids.split_at(ids.len() / 2);
+            let mut found = fetch_around_refused(left, fetch);
+            found.extend(fetch_around_refused(right, fetch));
+            found
+        }
+        Err(err) => {
+            eprintln!("[amuseic-daap] item cloud-artwork-info failed for {ids:?}: {err}");
+            HashMap::new()
+        }
+    }
+}
+
 pub(crate) fn fetch_items_artwork(
     client: *mut aauth_client,
     session: *mut aauth_store_session,
@@ -433,17 +454,13 @@ pub(crate) fn fetch_items_artwork(
     let mut out: HashMap<String, (String, String)> = HashMap::new();
 
     for chunk in ids.chunks(50) {
-        match fetch_cloud_artwork_info(&daap, db_id, 2, chunk, &[]) {
-            Ok(art_map) => {
-                for (key, entries) in art_map {
-                    let (url, bg) = extract_artwork_url_and_bg(&entries);
-                    if !url.is_empty() || !bg.is_empty() {
-                        out.insert(key, (url, bg));
-                    }
-                }
-            }
-            Err(err) => {
-                eprintln!("[amuseic-daap] item cloud-artwork-info batch failed: {err}");
+        let art_map = fetch_around_refused(chunk, &mut |ids| {
+            fetch_cloud_artwork_info(&daap, db_id, 2, ids, &[])
+        });
+        for (key, entries) in art_map {
+            let (url, bg) = extract_artwork_url_and_bg(&entries);
+            if !url.is_empty() || !bg.is_empty() {
+                out.insert(key, (url, bg));
             }
         }
     }
@@ -2188,6 +2205,31 @@ mod tests {
         let mut out = Vec::with_capacity(8 + payload.len());
         dmap::push_atom(&mut out, code, payload);
         out
+    }
+
+    #[test]
+    fn a_refused_song_does_not_cost_the_others_their_covers() {
+        let mut fetch = |ids: &[u32]| {
+            if ids.iter().any(|id| [3, 7].contains(id)) {
+                return Err(AppleStoreError::Store("returned HTTP 500".into()));
+            }
+            Ok(ids.iter().map(|id| (id.to_string(), ())).collect())
+        };
+        let ids: Vec<u32> = (1..=8).collect();
+        let mut found: Vec<_> = fetch_around_refused(&ids, &mut fetch).into_keys().collect();
+        found.sort();
+        assert_eq!(found, ["1", "2", "4", "5", "6", "8"]);
+    }
+
+    #[test]
+    fn a_lost_connection_is_not_retried_song_by_song() {
+        let mut requests = 0;
+        let found = fetch_around_refused::<()>(&[1, 2, 3, 4], &mut |_| {
+            requests += 1;
+            Err(AppleStoreError::Transport("offline".into()))
+        });
+        assert!(found.is_empty());
+        assert_eq!(requests, 1);
     }
 
     #[test]
