@@ -126,6 +126,16 @@ pub mod qobject {
         fn debug_navigate(self: Pin<&mut AppBridge>, path: QString);
 
         #[qinvokable]
+        fn tag_suggestions(self: &AppBridge, field: &QString, typed: &QString) -> QString;
+
+        #[qinvokable]
+        fn apply_title_tool(self: &AppBridge, tool_json: &QString, songs_json: &QString)
+        -> QString;
+
+        #[qinvokable]
+        fn publish_selection(self: Pin<&mut AppBridge>, ids_json: &QString);
+
+        #[qinvokable]
         fn load_settings_json(self: &AppBridge) -> QString;
 
         #[qinvokable]
@@ -279,6 +289,15 @@ pub mod qobject {
         #[qproperty(bool, playlist_edit_busy)]
         #[qproperty(QString, playlist_edit_error)]
         #[qproperty(i32, playlist_edit_revision)]
+        #[qproperty(bool, song_tags_busy)]
+        #[qproperty(bool, song_tags_loading)]
+        #[qproperty(QString, song_tags_json)]
+        #[qproperty(QString, song_tags_cover)]
+        #[qproperty(QString, song_tags_catalog_cover)]
+        #[qproperty(QString, song_tags_error)]
+        #[qproperty(i32, song_tags_revision)]
+        #[qproperty(i32, song_tags_done)]
+        #[qproperty(i32, song_tags_total)]
         #[qproperty(bool, collab_busy)]
         #[qproperty(QString, collab_error)]
         #[qproperty(QString, collab_invite_link)]
@@ -445,6 +464,15 @@ pub mod qobject {
             recipe_id: i32,
             palette_json: &QString,
         );
+
+        #[qinvokable]
+        fn load_song_tags(self: Pin<&mut AuthBridge>, ids_json: &QString);
+
+        #[qinvokable]
+        fn cancel_song_tags_load(self: Pin<&mut AuthBridge>);
+
+        #[qinvokable]
+        fn save_song_tags(self: Pin<&mut AuthBridge>, edited_json: &QString, cover: &QString);
 
         #[qinvokable]
         fn clear_playlist_edit_error(self: Pin<&mut AuthBridge>);
@@ -1220,7 +1248,9 @@ mod lyrics;
 mod page;
 mod player;
 mod router;
+mod song_tags;
 pub(crate) mod state;
+pub(crate) mod tags_cli;
 
 pub use app::AppBridgeRust;
 pub use auth::AuthBridgeRust;

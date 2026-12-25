@@ -595,6 +595,130 @@
     "description": "Label for the vocal volume slider shown when Sing Mode is active in the player.",
     "value": "الغناء"
   },
+  "Amuseic.EditInfo.AlbumArtist": {
+    "description": "Label of the album artist field.",
+    "value": "فنان الألبوم"
+  },
+  "Amuseic.EditInfo.ChangeCover": {
+    "description": "Button that picks a new cover image for the song or album.",
+    "value": "تغيير الغلاف…"
+  },
+  "Amuseic.EditInfo.Comment": {
+    "description": "Label of the comment field.",
+    "value": "التعليق"
+  },
+  "Amuseic.EditInfo.Compilation": {
+    "description": "Switch marking the album as a compilation of songs by various artists.",
+    "value": "جزء من ألبوم تجميعي"
+  },
+  "Amuseic.EditInfo.Composer": {
+    "description": "Label of the composer field.",
+    "value": "الملحّن"
+  },
+  "Amuseic.EditInfo.CoverFailed": {
+    "description": "Error shown when uploading the new cover fails.",
+    "value": "تعذّر تغيير الغلاف."
+  },
+  "Amuseic.EditInfo.Disc": {
+    "description": "Label of the disc number field.",
+    "value": "القرص"
+  },
+  "Amuseic.EditInfo.DiscCount": {
+    "description": "Accessible name of the field for the number of discs in the album.",
+    "value": "عدد الأقراص"
+  },
+  "Amuseic.EditInfo.Genre": {
+    "description": "Label of the genre field.",
+    "value": "النوع الموسيقي"
+  },
+  "Amuseic.EditInfo.Header": {
+    "description": "Context menu item and dialog title for editing the tags of a library song.",
+    "value": "تعديل المعلومات"
+  },
+  "Amuseic.EditInfo.LoadFailed": {
+    "description": "Error shown when the tags of a song could not be loaded.",
+    "value": "تعذّر تحميل معلومات الأغنية."
+  },
+  "Amuseic.EditInfo.Mixed": {
+    "description": "Placeholder in a field where the open songs have different values.",
+    "value": "متعدد"
+  },
+  "Amuseic.EditInfo.PartlySaved": {
+    "description": "Error shown when saving stopped partway through several songs.",
+    "value": "تم حفظ @@done@@ من أصل @@total@@ من الأغاني. تعذّر حفظ البقية."
+  },
+  "Amuseic.EditInfo.RevertCover": {
+    "description": "Button that puts Apple Music's own cover back on a song or album whose cover was changed.",
+    "value": "استعادة الغلاف الأصلي"
+  },
+  "Amuseic.EditInfo.SaveFailed": {
+    "description": "Error shown when the edited tags could not be saved.",
+    "value": "تعذّر حفظ معلومات الأغنية."
+  },
+  "Amuseic.EditInfo.Tool.AddToEnd": {
+    "description": "Tool that adds text to the end of every song title.",
+    "value": "إضافة إلى النهاية"
+  },
+  "Amuseic.EditInfo.Tool.Apply": {
+    "description": "Button that runs the open title tool.",
+    "value": "تطبيق"
+  },
+  "Amuseic.EditInfo.Tool.BadLine": {
+    "description": "Error shown when a line of the pasted tracklist cannot be read.",
+    "value": "تعذّرت قراءة هذا السطر: @@line@@"
+  },
+  "Amuseic.EditInfo.Tool.FindReplace": {
+    "description": "Tool that finds and replaces text in every song title.",
+    "value": "بحث واستبدال"
+  },
+  "Amuseic.EditInfo.Tool.NumberFromTitle": {
+    "description": "Tool that moves a leading number such as “01.” from the title to the track number.",
+    "value": "الرقم من العنوان"
+  },
+  "Amuseic.EditInfo.Tool.RemoveDownloadId": {
+    "description": "Tool that removes the long number some downloads have at the end of the title.",
+    "value": "إزالة معرّف التنزيل"
+  },
+  "Amuseic.EditInfo.Tool.RemoveWord": {
+    "description": "Tool that removes a word from every song title.",
+    "value": "إزالة كلمة"
+  },
+  "Amuseic.EditInfo.Tool.SetNumbers": {
+    "description": "Button that sets track numbers from the pasted tracklist.",
+    "value": "تعيين أرقام المقاطع"
+  },
+  "Amuseic.EditInfo.Tool.SetTitles": {
+    "description": "Button that sets song titles from the pasted tracklist.",
+    "value": "تعيين العناوين"
+  },
+  "Amuseic.EditInfo.Tool.TitleCase": {
+    "description": "Tool that capitalises every song title like a headline.",
+    "value": "أحرف كبيرة للعناوين"
+  },
+  "Amuseic.EditInfo.Tool.Tracklist": {
+    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "value": "لصق قائمة الأغاني"
+  },
+  "Amuseic.EditInfo.Tool.TracklistHint": {
+    "description": "Help above the box where a tracklist is pasted.",
+    "value": "أغنية واحدة في كل سطر، مثل “1. العنوان”."
+  },
+  "Amuseic.EditInfo.Tool.Unmatched": {
+    "description": "Shown when lines of the pasted tracklist fit none of the open songs.",
+    "value": "لا توجد أغنية مطابقة لـ: @@titles@@"
+  },
+  "Amuseic.EditInfo.Track": {
+    "description": "Label of the track number field.",
+    "value": "المقطع"
+  },
+  "Amuseic.EditInfo.TrackCount": {
+    "description": "Accessible name of the field for the number of tracks on the disc.",
+    "value": "عدد المقاطع"
+  },
+  "Amuseic.EditInfo.Year": {
+    "description": "Label of the release year field.",
+    "value": "السنة"
+  },
   "Amuseic.Footer.ChangeRegion": {
     "description": "Footer button label to open the storefront country and region picker.",
     "value": "تغيير المنطقة واللغة"

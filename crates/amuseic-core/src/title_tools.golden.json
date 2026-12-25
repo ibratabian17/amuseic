@@ -1,0 +1,1503 @@
+{
+ "parse_prefix": [
+  {
+   "args": [
+    "1. Metallic"
+   ],
+   "out": [
+    1,
+    "Metallic"
+   ]
+  },
+  {
+   "args": [
+    "1 - MOG 2000"
+   ],
+   "out": [
+    1,
+    "MOG 2000"
+   ]
+  },
+  {
+   "args": [
+    "1999"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "01 Galactical Spectacular"
+   ],
+   "out": [
+    1,
+    "Galactical Spectacular"
+   ]
+  },
+  {
+   "args": [
+    "2) Song"
+   ],
+   "out": [
+    2,
+    "Song"
+   ]
+  },
+  {
+   "args": [
+    "3 – Song"
+   ],
+   "out": [
+    3,
+    "Song"
+   ]
+  },
+  {
+   "args": [
+    "4 — Song"
+   ],
+   "out": [
+    4,
+    "Song"
+   ]
+  },
+  {
+   "args": [
+    "  12.   Spaced   Out  "
+   ],
+   "out": [
+    12,
+    "Spaced Out"
+   ]
+  },
+  {
+   "args": [
+    "5 Song"
+   ],
+   "out": [
+    5,
+    "Song"
+   ]
+  },
+  {
+   "args": [
+    "12345678 Song"
+   ],
+   "out": [
+    12345678,
+    "Song"
+   ]
+  },
+  {
+   "args": [
+    "0 zero"
+   ],
+   "out": [
+    0,
+    "zero"
+   ]
+  },
+  {
+   "args": [
+    ""
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "Song 1"
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "1."
+   ],
+   "out": null
+  },
+  {
+   "args": [
+    "1.. Song"
+   ],
+   "out": [
+    1,
+    ". Song"
+   ]
+  }
+ ],
+ "remove_whole_word": [
+  {
+   "args": [
+    "Alpha Beta Alpha",
+    "Alpha"
+   ],
+   "out": "Beta"
+  },
+  {
+   "args": [
+    "Remix (Remix)",
+    "Remix"
+   ],
+   "out": "()"
+  },
+  {
+   "args": [
+    "Grimes - Oblivion",
+    "Grimes -"
+   ],
+   "out": "Oblivion"
+  },
+  {
+   "args": [
+    "the the",
+    "the"
+   ],
+   "out": ""
+  },
+  {
+   "args": [
+    "under_score",
+    "score"
+   ],
+   "out": "under_score"
+  },
+  {
+   "args": [
+    "MOMO",
+    "mo"
+   ],
+   "out": "MOMO"
+  },
+  {
+   "args": [
+    "Hello, World!",
+    "world"
+   ],
+   "out": "Hello, !"
+  },
+  {
+   "args": [
+    "  spaced   word  ",
+    "word"
+   ],
+   "out": "spaced"
+  },
+  {
+   "args": [
+    "Dan Dare",
+    "Da"
+   ],
+   "out": "Dan Dare"
+  },
+  {
+   "args": [
+    "Привет мир",
+    "мир"
+   ],
+   "out": "Привет"
+  },
+  {
+   "args": [
+    "Café Café",
+    "café"
+   ],
+   "out": ""
+  },
+  {
+   "args": [
+    "Test (Live)",
+    "live"
+   ],
+   "out": "Test ()"
+  },
+  {
+   "args": [
+    "xylophone x",
+    "x"
+   ],
+   "out": "xylophone"
+  },
+  {
+   "args": [
+    "Don’t Stop",
+    "don’t"
+   ],
+   "out": "Stop"
+  },
+  {
+   "args": [
+    "Don't Stop",
+    "don't"
+   ],
+   "out": "Stop"
+  }
+ ],
+ "find_replace": [
+  {
+   "args": [
+    "Hello World",
+    "world",
+    "there"
+   ],
+   "out": "Hello there"
+  },
+  {
+   "args": [
+    "AAA",
+    "a",
+    "b"
+   ],
+   "out": "bbb"
+  },
+  {
+   "args": [
+    "a.b",
+    ".",
+    "-"
+   ],
+   "out": "a-b"
+  },
+  {
+   "args": [
+    "Café",
+    "é",
+    "e"
+   ],
+   "out": "Cafe"
+  },
+  {
+   "args": [
+    "Don’t",
+    "’",
+    "'"
+   ],
+   "out": "Don't"
+  },
+  {
+   "args": [
+    "ab–cd",
+    "–",
+    "-"
+   ],
+   "out": "ab-cd"
+  },
+  {
+   "args": [
+    "aaa",
+    "aa",
+    "b"
+   ],
+   "out": "ba"
+  },
+  {
+   "args": [
+    "Alpha",
+    "zzz",
+    "y"
+   ],
+   "out": "Alpha"
+  },
+  {
+   "args": [
+    "",
+    "a",
+    "b"
+   ],
+   "out": ""
+  },
+  {
+   "args": [
+    "1 2 3",
+    " ",
+    "_"
+   ],
+   "out": "1_2_3"
+  },
+  {
+   "args": [
+    "Straße",
+    "ß",
+    "ss"
+   ],
+   "out": "Strasse"
+  },
+  {
+   "args": [
+    "MiXeD",
+    "mixed",
+    "x"
+   ],
+   "out": "x"
+  },
+  {
+   "args": [
+    "aBc",
+    "b",
+    ""
+   ],
+   "out": "ac"
+  },
+  {
+   "args": [
+    "hello hello",
+    "hello",
+    "hi"
+   ],
+   "out": "hi hi"
+  },
+  {
+   "args": [
+    "[x]",
+    "[x]",
+    "(x)"
+   ],
+   "out": "(x)"
+  }
+ ],
+ "strip_trailing_download_id": [
+  {
+   "args": [
+    "Song 12345678"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song 1234567"
+   ],
+   "out": "Song 1234567"
+  },
+  {
+   "args": [
+    "Song 123456789012"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song12345678"
+   ],
+   "out": "Song12345678"
+  },
+  {
+   "args": [
+    "Song 12345678  "
+   ],
+   "out": "Song 12345678"
+  },
+  {
+   "args": [
+    "Song 12 12345678"
+   ],
+   "out": "Song 12"
+  },
+  {
+   "args": [
+    ""
+   ],
+   "out": ""
+  },
+  {
+   "args": [
+    "12345678"
+   ],
+   "out": "12345678"
+  },
+  {
+   "args": [
+    "Song 00000000"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song 12345678 extra"
+   ],
+   "out": "Song 12345678 extra"
+  },
+  {
+   "args": [
+    "Song\t12345678"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "01 Song 12345678"
+   ],
+   "out": "01 Song"
+  }
+ ],
+ "title_case": [
+  {
+   "args": [
+    "hello world"
+   ],
+   "out": "Hello World"
+  },
+  {
+   "args": [
+    "the quick brown fox"
+   ],
+   "out": "The Quick Brown Fox"
+  },
+  {
+   "args": [
+    "song: the remix"
+   ],
+   "out": "Song: The Remix"
+  },
+  {
+   "args": [
+    "stop – now"
+   ],
+   "out": "Stop – Now"
+  },
+  {
+   "args": [
+    "DJ set"
+   ],
+   "out": "DJ Set"
+  },
+  {
+   "args": [
+    "iPhone review"
+   ],
+   "out": "iPhone Review"
+  },
+  {
+   "args": [
+    "McDonald's farm"
+   ],
+   "out": "McDonald's Farm"
+  },
+  {
+   "args": [
+    "R&B night"
+   ],
+   "out": "R&B Night"
+  },
+  {
+   "args": [
+    "HELLO WORLD"
+   ],
+   "out": "Hello World"
+  },
+  {
+   "args": [
+    "2021 good actually 8c"
+   ],
+   "out": "2021 Good Actually 8c"
+  },
+  {
+   "args": [
+    "rock 'n' roll"
+   ],
+   "out": "Rock 'n' Roll"
+  },
+  {
+   "args": [
+    "d'angelo rising"
+   ],
+   "out": "D'Angelo Rising"
+  },
+  {
+   "args": [
+    "what’s up"
+   ],
+   "out": "What’s Up"
+  },
+  {
+   "args": [
+    "Привет мир"
+   ],
+   "out": "Привет Мир"
+  },
+  {
+   "args": [
+    "łódź story"
+   ],
+   "out": "Łódź Story"
+  }
+ ],
+ "strip_duration": [
+  {
+   "args": [
+    "Song 3:45"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song (3:45)"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song [1:02:03]"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song 03:36"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song (00:00:00)"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "3:45"
+   ],
+   "out": ""
+  },
+  {
+   "args": [
+    "Song 1:02:03"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song 12:34 "
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song (3:45"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song 123:45"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song 1234:56"
+   ],
+   "out": "Song 1"
+  },
+  {
+   "args": [
+    "Song [3:45]"
+   ],
+   "out": "Song"
+  },
+  {
+   "args": [
+    "Song (3:45) extra"
+   ],
+   "out": "Song (3:45) extra"
+  },
+  {
+   "args": [
+    "Song :45"
+   ],
+   "out": "Song :45"
+  }
+ ],
+ "parse_tracklist": [
+  {
+   "args": [
+    "1.\nAlpha 3:45\n2.\nBeta 2:30\n"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1. Alpha 3:45\n2. Beta 2:30"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1) Alpha\n2) Beta"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "Alpha\nBeta\nGamma"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    },
+    {
+     "number": 3,
+     "title": "Gamma"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1. 2021 good actually 8c (00:00:00)\n2. Mechanical Halo (Green's Theme) [DEMO] (00:03:35)"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "2021 good actually 8c"
+    },
+    {
+     "number": 2,
+     "title": "Mechanical Halo (Green's Theme) [DEMO]"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1 - Alpha\n2 - Beta"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1 – Alpha\n2 – Beta"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1 — Alpha\n2 — Beta"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1.\nAlpha\n2.\nBeta"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1\nAlpha\n2\nBeta"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1. Alpha\n2.\nBeta"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1. Song [1:02:03]"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Song"
+    }
+   ]
+  },
+  {
+   "args": [
+    "  1. Alpha\n  2. Beta"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "1. Alpha\n\n2. Beta\n\n"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "Alpha"
+    },
+    {
+     "number": 2,
+     "title": "Beta"
+    }
+   ]
+  },
+  {
+   "args": [
+    "2021 good actually\n1999\nAlpha 3:45"
+   ],
+   "out": [
+    {
+     "number": 1,
+     "title": "2021 good actually"
+    },
+    {
+     "number": 2,
+     "title": "1999"
+    },
+    {
+     "number": 3,
+     "title": "Alpha"
+    }
+   ]
+  }
+ ],
+ "match_tracklist": [
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Alpha",
+      "track_number": 0
+     },
+     {
+      "index": 2,
+      "persistent_id": "p2",
+      "name": "Beta",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 1,
+      "title": "Alpha"
+     },
+     {
+      "number": 2,
+      "title": "Beta"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 1,
+       "title": "Alpha"
+      },
+      {
+       "index": 1,
+       "persistent_id": "p1",
+       "name": "Alpha",
+       "track_number": 0
+      }
+     ],
+     [
+      {
+       "number": 2,
+       "title": "Beta"
+      },
+      {
+       "index": 2,
+       "persistent_id": "p2",
+       "name": "Beta",
+       "track_number": 0
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Suncoast Suite",
+      "track_number": 0
+     },
+     {
+      "index": 2,
+      "persistent_id": "p2",
+      "name": "Rumors",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 3,
+      "title": "Suncoast Suite [DEMO]"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 3,
+       "title": "Suncoast Suite [DEMO]"
+      },
+      {
+       "index": 1,
+       "persistent_id": "p1",
+       "name": "Suncoast Suite",
+       "track_number": 0
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Suncoast Suite [DEMO]",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 3,
+      "title": "Suncoast Suite"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 3,
+       "title": "Suncoast Suite"
+      },
+      {
+       "index": 1,
+       "persistent_id": "p1",
+       "name": "Suncoast Suite [DEMO]",
+       "track_number": 0
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Mechanical Halo (Green's Theme)",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 2,
+      "title": "Mechanical Halo (Green's Theme) [DEMO]"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 2,
+       "title": "Mechanical Halo (Green's Theme) [DEMO]"
+      },
+      {
+       "index": 1,
+       "persistent_id": "p1",
+       "name": "Mechanical Halo (Green's Theme)",
+       "track_number": 0
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "2021 good actually 14",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 1,
+      "title": "2021 good actually 8c"
+     }
+    ]
+   ],
+   "out": [
+    [],
+    [
+     {
+      "number": 1,
+      "title": "2021 good actually 8c"
+     }
+    ],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Wish 2026 02-16 Montreal, Canada (Zeegrizzle)",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 4,
+      "title": "Wish [2026-02-16 Montreal, Canada]"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 4,
+       "title": "Wish [2026-02-16 Montreal, Canada]"
+      },
+      {
+       "index": 1,
+       "persistent_id": "p1",
+       "name": "Wish 2026 02-16 Montreal, Canada (Zeegrizzle)",
+       "track_number": 0
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Trent Speaks 2025 07-12 Lisbon, Portugal (LIL TENDIES)",
+      "track_number": 0
+     },
+     {
+      "index": 2,
+      "persistent_id": "p2",
+      "name": "Trent Speaks 2026 03-16 Sacramento, CA (Zeegrizzle)",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 7,
+      "title": "Trent Speaks [2025-07-12 Lisbon, Portugal]"
+     },
+     {
+      "number": 54,
+      "title": "Trent Speaks [2026-03-16 Sacramento, CA]"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 7,
+       "title": "Trent Speaks [2025-07-12 Lisbon, Portugal]"
+      },
+      {
+       "index": 1,
+       "persistent_id": "p1",
+       "name": "Trent Speaks 2025 07-12 Lisbon, Portugal (LIL TENDIES)",
+       "track_number": 0
+      }
+     ],
+     [
+      {
+       "number": 54,
+       "title": "Trent Speaks [2026-03-16 Sacramento, CA]"
+      },
+      {
+       "index": 2,
+       "persistent_id": "p2",
+       "name": "Trent Speaks 2026 03-16 Sacramento, CA (Zeegrizzle)",
+       "track_number": 0
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Piggy (Nothing Can Stop Me Now)",
+      "track_number": 0
+     },
+     {
+      "index": 2,
+      "persistent_id": "p2",
+      "name": "Piggy",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 1,
+      "title": "Piggy"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 1,
+       "title": "Piggy"
+      },
+      {
+       "index": 2,
+       "persistent_id": "p2",
+       "name": "Piggy",
+       "track_number": 0
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Trent Speaks 2025 07-12 Lisbon, Portugal",
+      "track_number": 0
+     },
+     {
+      "index": 2,
+      "persistent_id": "p2",
+      "name": "Trent Speaks 2026 03-16 Sacramento, CA",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 7,
+      "title": "Trent Speaks"
+     }
+    ]
+   ],
+   "out": [
+    [],
+    [],
+    [
+     [
+      {
+       "number": 7,
+       "title": "Trent Speaks"
+      },
+      [
+       {
+        "index": 1,
+        "persistent_id": "p1",
+        "name": "Trent Speaks 2025 07-12 Lisbon, Portugal",
+        "track_number": 0
+       },
+       {
+        "index": 2,
+        "persistent_id": "p2",
+        "name": "Trent Speaks 2026 03-16 Sacramento, CA",
+        "track_number": 0
+       }
+      ]
+     ]
+    ]
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Alpha",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 1,
+      "title": "Alpha"
+     },
+     {
+      "number": 2,
+      "title": "Alpha"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 1,
+       "title": "Alpha"
+      },
+      {
+       "index": 1,
+       "persistent_id": "p1",
+       "name": "Alpha",
+       "track_number": 0
+      }
+     ]
+    ],
+    [
+     {
+      "number": 2,
+      "title": "Alpha"
+     }
+    ],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Alpha",
+      "track_number": 0
+     },
+     {
+      "index": 2,
+      "persistent_id": "p2",
+      "name": "Beta",
+      "track_number": 0
+     }
+    ],
+    []
+   ],
+   "out": [
+    [],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [],
+    [
+     {
+      "number": 1,
+      "title": "Alpha"
+     }
+    ]
+   ],
+   "out": [
+    [],
+    [
+     {
+      "number": 1,
+      "title": "Alpha"
+     }
+    ],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Привет мир",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 1,
+      "title": "Привет"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 1,
+       "title": "Привет"
+      },
+      {
+       "index": 1,
+       "persistent_id": "p1",
+       "name": "Привет мир",
+       "track_number": 0
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Song 2026 01-01 Venue",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 5,
+      "title": "Song"
+     }
+    ]
+   ],
+   "out": [
+    [
+     [
+      {
+       "number": 5,
+       "title": "Song"
+      },
+      {
+       "index": 1,
+       "persistent_id": "p1",
+       "name": "Song 2026 01-01 Venue",
+       "track_number": 0
+      }
+     ]
+    ],
+    [],
+    []
+   ]
+  },
+  {
+   "args": [
+    [
+     {
+      "index": 1,
+      "persistent_id": "p1",
+      "name": "Wish [DEMO]",
+      "track_number": 0
+     },
+     {
+      "index": 2,
+      "persistent_id": "p2",
+      "name": "Wish",
+      "track_number": 0
+     }
+    ],
+    [
+     {
+      "number": 4,
+      "title": "Wish [DEMO]"
+     }
+    ]
+   ],
+   "out": [
+    [],
+    [],
+    [
+     [
+      {
+       "number": 4,
+       "title": "Wish [DEMO]"
+      },
+      [
+       {
+        "index": 1,
+        "persistent_id": "p1",
+        "name": "Wish [DEMO]",
+        "track_number": 0
+       },
+       {
+        "index": 2,
+        "persistent_id": "p2",
+        "name": "Wish",
+        "track_number": 0
+       }
+      ]
+     ]
+    ]
+   ]
+  }
+ ],
+ "append_text": [
+  {
+   "args": [
+    "Alpha",
+    "(Live)"
+   ],
+   "out": "Alpha (Live)"
+  },
+  {
+   "args": [
+    "Alpha  ",
+    "  (Live)"
+   ],
+   "out": "Alpha (Live)"
+  },
+  {
+   "args": [
+    "",
+    "x"
+   ],
+   "out": "x"
+  },
+  {
+   "args": [
+    "x",
+    ""
+   ],
+   "out": "x"
+  },
+  {
+   "args": [
+    "  ",
+    "  "
+   ],
+   "out": ""
+  },
+  {
+   "args": [
+    "a  b",
+    "c  d"
+   ],
+   "out": "a b c d"
+  },
+  {
+   "args": [
+    "Café",
+    "(Live)"
+   ],
+   "out": "Café (Live)"
+  },
+  {
+   "args": [
+    "Song – Live",
+    "[DEMO]"
+   ],
+   "out": "Song – Live [DEMO]"
+  }
+ ]
+}

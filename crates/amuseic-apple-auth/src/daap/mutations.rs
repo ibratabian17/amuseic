@@ -98,14 +98,14 @@ pub enum DaapPinEditCommand {
     },
 }
 
-fn unix_timestamp_u32() -> u32 {
+pub(super) fn unix_timestamp_u32() -> u32 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as u32)
         .unwrap_or(0)
 }
 
-fn open_session_and_db(
+pub(super) fn open_session_and_db(
     client: *mut aauth_client,
     session: *mut aauth_store_session,
 ) -> Result<(DaapSession, u32, u32), AppleStoreError> {
@@ -116,7 +116,7 @@ fn open_session_and_db(
     Ok((daap, db_id, revision))
 }
 
-fn parse_mutation_response(
+pub(super) fn parse_mutation_response(
     status: u16,
     body: &[u8],
     label: &str,
@@ -296,19 +296,15 @@ pub(crate) fn build_add_favorite_dmap(
     out
 }
 
-pub(crate) fn build_set_liked_state_dmap_for_kind(
+/// Wraps one item's `miid` and changed fields for `/databases/{id}/items/edit`.
+pub(super) fn build_item_edit_dmap(
     item_kind: u8,
     revision: u32,
     timestamp: u32,
-    daap_id: u32,
-    liked_state: u8,
+    item: &[u8],
 ) -> Vec<u8> {
-    let mut mlit = Vec::with_capacity(24);
-    dmap::push_atom(&mut mlit, b"miid", &daap_id.to_be_bytes());
-    dmap::push_atom(&mut mlit, b"aels", &[liked_state]);
-
-    let mut mlcl = Vec::with_capacity(8 + mlit.len());
-    dmap::push_atom(&mut mlcl, b"mlit", &mlit);
+    let mut mlcl = Vec::with_capacity(8 + item.len());
+    dmap::push_atom(&mut mlcl, b"mlit", item);
 
     let mut mebs = Vec::with_capacity(40 + mlcl.len());
     dmap::push_atom(&mut mebs, b"mikd", &[item_kind]);
@@ -319,6 +315,19 @@ pub(crate) fn build_set_liked_state_dmap_for_kind(
     let mut out = Vec::with_capacity(8 + mebs.len());
     dmap::push_atom(&mut out, b"mebs", &mebs);
     out
+}
+
+pub(crate) fn build_set_liked_state_dmap_for_kind(
+    item_kind: u8,
+    revision: u32,
+    timestamp: u32,
+    daap_id: u32,
+    liked_state: u8,
+) -> Vec<u8> {
+    let mut mlit = Vec::with_capacity(24);
+    dmap::push_atom(&mut mlit, b"miid", &daap_id.to_be_bytes());
+    dmap::push_atom(&mut mlit, b"aels", &[liked_state]);
+    build_item_edit_dmap(item_kind, revision, timestamp, &mlit)
 }
 
 pub(crate) fn build_set_liked_state_dmap(

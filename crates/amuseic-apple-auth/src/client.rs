@@ -112,6 +112,9 @@ pub struct AppleMusicStore {
     sap_signer: crate::sap_signer::AmpSapSigner,
 }
 
+/// Songs handled before the store lock is released, since playback needs it to start a track.
+const SONG_TAGS_PER_LOCK: usize = 10;
+
 impl AppleMusicStore {
     pub fn new(state_path: impl Into<PathBuf>) -> Self {
         Self {
@@ -605,6 +608,38 @@ impl AppleMusicStore {
         Ok(token.to_owned())
     }
 
+    /// Replaces the cover of a library song. Apple offers no known way to undo it other
+    /// than uploading the earlier image.
+    pub fn upload_song_artwork(
+        &self,
+        daap_id: u32,
+        image_bytes: &[u8],
+    ) -> Result<(), AppleStoreError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
+        let state = guard.as_mut().ok_or(AppleStoreError::NotSignedIn)?;
+        if state.session.is_null() {
+            return Err(AppleStoreError::NotSignedIn);
+        }
+        let guid = session_guid(state.session)?;
+        let account_id = state
+            .account_id
+            .as_deref()
+            .ok_or(AppleStoreError::NotSignedIn)?;
+        crate::playlist_artwork::upload_song_artwork_inner(
+            state.client,
+            state.session,
+            &guid,
+            account_id,
+            &mut state.cloud_client_info,
+            daap_id,
+            image_bytes,
+        )?;
+        checkpoint_state(state.client, state.session, &self.state_path)
+    }
+
     pub fn upload_playlist_artwork(
         &self,
         playlist_global_id: &str,
@@ -861,6 +896,63 @@ impl AppleMusicStore {
         )?;
         checkpoint_state(state.client, state.session, &self.state_path)?;
         Ok(res)
+    }
+
+    /// Reads the tags of each library song, in the order of `daap_ids`. Calls `on_song`
+    /// before each one and stops with an error when it returns false.
+    pub fn daap_song_tags(
+        &self,
+        daap_ids: &[u32],
+        on_song: &mut dyn FnMut(u32, &crate::daap::DaapSongTags) -> bool,
+    ) -> Result<Vec<crate::daap::DaapSongTags>, AppleStoreError> {
+        let mut tags = Vec::with_capacity(daap_ids.len());
+        for ids in daap_ids.chunks(SONG_TAGS_PER_LOCK) {
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
+            let state = guard.as_mut().ok_or(AppleStoreError::NotSignedIn)?;
+            if state.session.is_null() {
+                return Err(AppleStoreError::NotSignedIn);
+            }
+            tags.extend(crate::daap::tags::fetch_song_tags(
+                state.client,
+                state.session,
+                ids,
+                on_song,
+            )?);
+            checkpoint_state(state.client, state.session, &self.state_path)?;
+        }
+        Ok(tags)
+    }
+
+    /// Sends the tags that differ in each edit and returns how many songs changed.
+    /// `on_saved` gets the running count, also when a later song fails.
+    pub fn daap_edit_song_tags(
+        &self,
+        edits: &[crate::daap::DaapSongTagsEdit],
+        on_saved: &mut dyn FnMut(usize),
+    ) -> Result<usize, AppleStoreError> {
+        let mut saved = 0;
+        for edits in edits.chunks(SONG_TAGS_PER_LOCK) {
+            let mut guard = self
+                .inner
+                .lock()
+                .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
+            let state = guard.as_mut().ok_or(AppleStoreError::NotSignedIn)?;
+            if state.session.is_null() {
+                return Err(AppleStoreError::NotSignedIn);
+            }
+            crate::daap::tags::edit_song_tags(
+                state.client,
+                state.session,
+                edits,
+                &mut saved,
+                on_saved,
+            )?;
+            checkpoint_state(state.client, state.session, &self.state_path)?;
+        }
+        Ok(saved)
     }
 
     pub fn daap_set_playlist_liked_state(

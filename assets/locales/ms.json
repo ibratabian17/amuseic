@@ -595,6 +595,130 @@
     "description": "Label for the vocal volume slider shown when Sing Mode is active in the player.",
     "value": "Vokal"
   },
+  "Amuseic.EditInfo.AlbumArtist": {
+    "description": "Label of the album artist field.",
+    "value": "Artis Album"
+  },
+  "Amuseic.EditInfo.ChangeCover": {
+    "description": "Button that picks a new cover image for the song or album.",
+    "value": "Tukar Kulit Album…"
+  },
+  "Amuseic.EditInfo.Comment": {
+    "description": "Label of the comment field.",
+    "value": "Komen"
+  },
+  "Amuseic.EditInfo.Compilation": {
+    "description": "Switch marking the album as a compilation of songs by various artists.",
+    "value": "Sebahagian daripada kompilasi"
+  },
+  "Amuseic.EditInfo.Composer": {
+    "description": "Label of the composer field.",
+    "value": "Komposer"
+  },
+  "Amuseic.EditInfo.CoverFailed": {
+    "description": "Error shown when uploading the new cover fails.",
+    "value": "Kulit album tidak dapat ditukar."
+  },
+  "Amuseic.EditInfo.Disc": {
+    "description": "Label of the disc number field.",
+    "value": "Cakera"
+  },
+  "Amuseic.EditInfo.DiscCount": {
+    "description": "Accessible name of the field for the number of discs in the album.",
+    "value": "Bilangan Cakera"
+  },
+  "Amuseic.EditInfo.Genre": {
+    "description": "Label of the genre field.",
+    "value": "Genre"
+  },
+  "Amuseic.EditInfo.Header": {
+    "description": "Context menu item and dialog title for editing the tags of a library song.",
+    "value": "Edit Maklumat"
+  },
+  "Amuseic.EditInfo.LoadFailed": {
+    "description": "Error shown when the tags of a song could not be loaded.",
+    "value": "Maklumat lagu tidak dapat dimuatkan."
+  },
+  "Amuseic.EditInfo.Mixed": {
+    "description": "Placeholder in a field where the open songs have different values.",
+    "value": "Pelbagai"
+  },
+  "Amuseic.EditInfo.PartlySaved": {
+    "description": "Error shown when saving stopped partway through several songs.",
+    "value": "@@done@@ daripada @@total@@ lagu disimpan. Selebihnya tidak dapat disimpan."
+  },
+  "Amuseic.EditInfo.RevertCover": {
+    "description": "Button that puts Apple Music's own cover back on a song or album whose cover was changed.",
+    "value": "Pulihkan Kulit Album Asal"
+  },
+  "Amuseic.EditInfo.SaveFailed": {
+    "description": "Error shown when the edited tags could not be saved.",
+    "value": "Maklumat lagu tidak dapat disimpan."
+  },
+  "Amuseic.EditInfo.Tool.AddToEnd": {
+    "description": "Tool that adds text to the end of every song title.",
+    "value": "Tambah di Hujung"
+  },
+  "Amuseic.EditInfo.Tool.Apply": {
+    "description": "Button that runs the open title tool.",
+    "value": "Gunakan"
+  },
+  "Amuseic.EditInfo.Tool.BadLine": {
+    "description": "Error shown when a line of the pasted tracklist cannot be read.",
+    "value": "Baris ini tidak dapat dibaca: @@line@@"
+  },
+  "Amuseic.EditInfo.Tool.FindReplace": {
+    "description": "Tool that finds and replaces text in every song title.",
+    "value": "Cari dan Ganti"
+  },
+  "Amuseic.EditInfo.Tool.NumberFromTitle": {
+    "description": "Tool that moves a leading number such as “01.” from the title to the track number.",
+    "value": "Nombor daripada Tajuk"
+  },
+  "Amuseic.EditInfo.Tool.RemoveDownloadId": {
+    "description": "Tool that removes the long number some downloads have at the end of the title.",
+    "value": "Buang ID Muat Turun"
+  },
+  "Amuseic.EditInfo.Tool.RemoveWord": {
+    "description": "Tool that removes a word from every song title.",
+    "value": "Buang Perkataan"
+  },
+  "Amuseic.EditInfo.Tool.SetNumbers": {
+    "description": "Button that sets track numbers from the pasted tracklist.",
+    "value": "Tetapkan Nombor Trek"
+  },
+  "Amuseic.EditInfo.Tool.SetTitles": {
+    "description": "Button that sets song titles from the pasted tracklist.",
+    "value": "Tetapkan Tajuk"
+  },
+  "Amuseic.EditInfo.Tool.TitleCase": {
+    "description": "Tool that capitalises every song title like a headline.",
+    "value": "Huruf Besar Tajuk"
+  },
+  "Amuseic.EditInfo.Tool.Tracklist": {
+    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "value": "Tampal Senarai Lagu"
+  },
+  "Amuseic.EditInfo.Tool.TracklistHint": {
+    "description": "Help above the box where a tracklist is pasted.",
+    "value": "Satu lagu setiap baris, contohnya “1. Tajuk”."
+  },
+  "Amuseic.EditInfo.Tool.Unmatched": {
+    "description": "Shown when lines of the pasted tracklist fit none of the open songs.",
+    "value": "Tiada lagu sepadan untuk: @@titles@@"
+  },
+  "Amuseic.EditInfo.Track": {
+    "description": "Label of the track number field.",
+    "value": "Runut"
+  },
+  "Amuseic.EditInfo.TrackCount": {
+    "description": "Accessible name of the field for the number of tracks on the disc.",
+    "value": "Bilangan Runut"
+  },
+  "Amuseic.EditInfo.Year": {
+    "description": "Label of the release year field.",
+    "value": "Tahun"
+  },
   "Amuseic.Footer.ChangeRegion": {
     "description": "Footer button label to open the storefront country and region picker.",
     "value": "Tukar Rantau & Bahasa"

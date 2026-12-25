@@ -247,6 +247,16 @@ pub fn format_artwork_url(
     }
 }
 
+/// Whether `url` is a cover someone uploaded, or an image on this computer, rather than one
+/// from the Apple Music catalog.
+pub fn is_custom_artwork(url: &str) -> bool {
+    url.starts_with("file:")
+        || url
+            .split('/')
+            .nth(2)
+            .is_some_and(|host| host.ends_with(".blobstore.apple.com"))
+}
+
 /// When a presigned upload cover (`X-Amz-Date` + `X-Amz-Expires`) stops loading.
 /// `None` for covers that never expire.
 pub fn signed_artwork_expiry_unix(url: &str) -> Option<u64> {

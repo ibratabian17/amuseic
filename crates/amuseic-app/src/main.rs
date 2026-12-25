@@ -74,7 +74,12 @@ fn parse_sing_model_arg() -> Option<std::path::PathBuf> {
 fn main() {
     panic_log::install();
 
-    let mut args = std::env::args().skip(1);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "tags") {
+        std::process::exit(bridge::tags_cli::run_client(&args[1..]));
+    }
+
+    let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         if arg == "--compile-sing-model" {
             if let Some(p) = args.next() {
@@ -216,6 +221,7 @@ fn main() {
 
     // Opt-in loopback channel for agent-driven navigation and state reads.
     bridge::debug_server::maybe_start();
+    bridge::tags_cli::start_server();
 
     if let Some(app) = app.as_mut() {
         app.exec();

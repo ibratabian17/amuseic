@@ -595,6 +595,130 @@
     "description": "Label for the vocal volume slider shown when Sing Mode is active in the player.",
     "value": "Gesang"
   },
+  "Amuseic.EditInfo.AlbumArtist": {
+    "description": "Label of the album artist field.",
+    "value": "Albumkünstler:in"
+  },
+  "Amuseic.EditInfo.ChangeCover": {
+    "description": "Button that picks a new cover image for the song or album.",
+    "value": "Cover ändern …"
+  },
+  "Amuseic.EditInfo.Comment": {
+    "description": "Label of the comment field.",
+    "value": "Kommentar"
+  },
+  "Amuseic.EditInfo.Compilation": {
+    "description": "Switch marking the album as a compilation of songs by various artists.",
+    "value": "Teil einer Compilation"
+  },
+  "Amuseic.EditInfo.Composer": {
+    "description": "Label of the composer field.",
+    "value": "Komponist:in"
+  },
+  "Amuseic.EditInfo.CoverFailed": {
+    "description": "Error shown when uploading the new cover fails.",
+    "value": "Das Cover konnte nicht geändert werden."
+  },
+  "Amuseic.EditInfo.Disc": {
+    "description": "Label of the disc number field.",
+    "value": "CD"
+  },
+  "Amuseic.EditInfo.DiscCount": {
+    "description": "Accessible name of the field for the number of discs in the album.",
+    "value": "Anzahl der CDs"
+  },
+  "Amuseic.EditInfo.Genre": {
+    "description": "Label of the genre field.",
+    "value": "Genre"
+  },
+  "Amuseic.EditInfo.Header": {
+    "description": "Context menu item and dialog title for editing the tags of a library song.",
+    "value": "Infos bearbeiten"
+  },
+  "Amuseic.EditInfo.LoadFailed": {
+    "description": "Error shown when the tags of a song could not be loaded.",
+    "value": "Die Titelinfos konnten nicht geladen werden."
+  },
+  "Amuseic.EditInfo.Mixed": {
+    "description": "Placeholder in a field where the open songs have different values.",
+    "value": "Verschieden"
+  },
+  "Amuseic.EditInfo.PartlySaved": {
+    "description": "Error shown when saving stopped partway through several songs.",
+    "value": "@@done@@ von @@total@@ Titeln gesichert. Der Rest konnte nicht gesichert werden."
+  },
+  "Amuseic.EditInfo.RevertCover": {
+    "description": "Button that puts Apple Music's own cover back on a song or album whose cover was changed.",
+    "value": "Original-Cover wiederherstellen"
+  },
+  "Amuseic.EditInfo.SaveFailed": {
+    "description": "Error shown when the edited tags could not be saved.",
+    "value": "Die Titelinfos konnten nicht gesichert werden."
+  },
+  "Amuseic.EditInfo.Tool.AddToEnd": {
+    "description": "Tool that adds text to the end of every song title.",
+    "value": "Am Ende hinzufügen"
+  },
+  "Amuseic.EditInfo.Tool.Apply": {
+    "description": "Button that runs the open title tool.",
+    "value": "Anwenden"
+  },
+  "Amuseic.EditInfo.Tool.BadLine": {
+    "description": "Error shown when a line of the pasted tracklist cannot be read.",
+    "value": "Diese Zeile konnte nicht gelesen werden: @@line@@"
+  },
+  "Amuseic.EditInfo.Tool.FindReplace": {
+    "description": "Tool that finds and replaces text in every song title.",
+    "value": "Suchen und ersetzen"
+  },
+  "Amuseic.EditInfo.Tool.NumberFromTitle": {
+    "description": "Tool that moves a leading number such as “01.” from the title to the track number.",
+    "value": "Nummer aus Titel"
+  },
+  "Amuseic.EditInfo.Tool.RemoveDownloadId": {
+    "description": "Tool that removes the long number some downloads have at the end of the title.",
+    "value": "Download-ID entfernen"
+  },
+  "Amuseic.EditInfo.Tool.RemoveWord": {
+    "description": "Tool that removes a word from every song title.",
+    "value": "Wort entfernen"
+  },
+  "Amuseic.EditInfo.Tool.SetNumbers": {
+    "description": "Button that sets track numbers from the pasted tracklist.",
+    "value": "Titelnummern festlegen"
+  },
+  "Amuseic.EditInfo.Tool.SetTitles": {
+    "description": "Button that sets song titles from the pasted tracklist.",
+    "value": "Titel festlegen"
+  },
+  "Amuseic.EditInfo.Tool.TitleCase": {
+    "description": "Tool that capitalises every song title like a headline.",
+    "value": "Wortanfänge groß"
+  },
+  "Amuseic.EditInfo.Tool.Tracklist": {
+    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "value": "Titelliste einsetzen"
+  },
+  "Amuseic.EditInfo.Tool.TracklistHint": {
+    "description": "Help above the box where a tracklist is pasted.",
+    "value": "Ein Titel pro Zeile, zum Beispiel „1. Titel“."
+  },
+  "Amuseic.EditInfo.Tool.Unmatched": {
+    "description": "Shown when lines of the pasted tracklist fit none of the open songs.",
+    "value": "Kein passender Titel für: @@titles@@"
+  },
+  "Amuseic.EditInfo.Track": {
+    "description": "Label of the track number field.",
+    "value": "Titelnummer"
+  },
+  "Amuseic.EditInfo.TrackCount": {
+    "description": "Accessible name of the field for the number of tracks on the disc.",
+    "value": "Anzahl der Titel"
+  },
+  "Amuseic.EditInfo.Year": {
+    "description": "Label of the release year field.",
+    "value": "Jahr"
+  },
   "Amuseic.Footer.ChangeRegion": {
     "description": "Footer button label to open the storefront country and region picker.",
     "value": "Region & Sprache ändern"

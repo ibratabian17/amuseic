@@ -595,6 +595,130 @@
     "description": "Label for the vocal volume slider shown when Sing Mode is active in the player.",
     "value": "गायन"
   },
+  "Amuseic.EditInfo.AlbumArtist": {
+    "description": "Label of the album artist field.",
+    "value": "ऐल्बम कलाकार"
+  },
+  "Amuseic.EditInfo.ChangeCover": {
+    "description": "Button that picks a new cover image for the song or album.",
+    "value": "कवर बदलें…"
+  },
+  "Amuseic.EditInfo.Comment": {
+    "description": "Label of the comment field.",
+    "value": "टिप्पणी"
+  },
+  "Amuseic.EditInfo.Compilation": {
+    "description": "Switch marking the album as a compilation of songs by various artists.",
+    "value": "संकलन का हिस्सा"
+  },
+  "Amuseic.EditInfo.Composer": {
+    "description": "Label of the composer field.",
+    "value": "संगीतकार"
+  },
+  "Amuseic.EditInfo.CoverFailed": {
+    "description": "Error shown when uploading the new cover fails.",
+    "value": "कवर बदला नहीं जा सका।"
+  },
+  "Amuseic.EditInfo.Disc": {
+    "description": "Label of the disc number field.",
+    "value": "डिस्क"
+  },
+  "Amuseic.EditInfo.DiscCount": {
+    "description": "Accessible name of the field for the number of discs in the album.",
+    "value": "डिस्क की संख्या"
+  },
+  "Amuseic.EditInfo.Genre": {
+    "description": "Label of the genre field.",
+    "value": "शैली"
+  },
+  "Amuseic.EditInfo.Header": {
+    "description": "Context menu item and dialog title for editing the tags of a library song.",
+    "value": "जानकारी संपादित करें"
+  },
+  "Amuseic.EditInfo.LoadFailed": {
+    "description": "Error shown when the tags of a song could not be loaded.",
+    "value": "गीत की जानकारी लोड नहीं हो सकी।"
+  },
+  "Amuseic.EditInfo.Mixed": {
+    "description": "Placeholder in a field where the open songs have different values.",
+    "value": "मिश्रित"
+  },
+  "Amuseic.EditInfo.PartlySaved": {
+    "description": "Error shown when saving stopped partway through several songs.",
+    "value": "@@total@@ में से @@done@@ गीत सहेजे गए। बाक़ी सहेजे नहीं जा सके।"
+  },
+  "Amuseic.EditInfo.RevertCover": {
+    "description": "Button that puts Apple Music's own cover back on a song or album whose cover was changed.",
+    "value": "मूल कवर वापस लाएँ"
+  },
+  "Amuseic.EditInfo.SaveFailed": {
+    "description": "Error shown when the edited tags could not be saved.",
+    "value": "गीत की जानकारी सहेजी नहीं जा सकी।"
+  },
+  "Amuseic.EditInfo.Tool.AddToEnd": {
+    "description": "Tool that adds text to the end of every song title.",
+    "value": "अंत में जोड़ें"
+  },
+  "Amuseic.EditInfo.Tool.Apply": {
+    "description": "Button that runs the open title tool.",
+    "value": "लागू करें"
+  },
+  "Amuseic.EditInfo.Tool.BadLine": {
+    "description": "Error shown when a line of the pasted tracklist cannot be read.",
+    "value": "यह पंक्ति पढ़ी नहीं जा सकी: @@line@@"
+  },
+  "Amuseic.EditInfo.Tool.FindReplace": {
+    "description": "Tool that finds and replaces text in every song title.",
+    "value": "ढूँढें और बदलें"
+  },
+  "Amuseic.EditInfo.Tool.NumberFromTitle": {
+    "description": "Tool that moves a leading number such as “01.” from the title to the track number.",
+    "value": "शीर्षक से नंबर"
+  },
+  "Amuseic.EditInfo.Tool.RemoveDownloadId": {
+    "description": "Tool that removes the long number some downloads have at the end of the title.",
+    "value": "डाउनलोड ID हटाएँ"
+  },
+  "Amuseic.EditInfo.Tool.RemoveWord": {
+    "description": "Tool that removes a word from every song title.",
+    "value": "शब्द हटाएँ"
+  },
+  "Amuseic.EditInfo.Tool.SetNumbers": {
+    "description": "Button that sets track numbers from the pasted tracklist.",
+    "value": "ट्रैक नंबर सेट करें"
+  },
+  "Amuseic.EditInfo.Tool.SetTitles": {
+    "description": "Button that sets song titles from the pasted tracklist.",
+    "value": "शीर्षक सेट करें"
+  },
+  "Amuseic.EditInfo.Tool.TitleCase": {
+    "description": "Tool that capitalises every song title like a headline.",
+    "value": "शीर्षक केस"
+  },
+  "Amuseic.EditInfo.Tool.Tracklist": {
+    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "value": "ट्रैकलिस्ट पेस्ट करें"
+  },
+  "Amuseic.EditInfo.Tool.TracklistHint": {
+    "description": "Help above the box where a tracklist is pasted.",
+    "value": "हर पंक्ति में एक गीत, जैसे “1. शीर्षक”।"
+  },
+  "Amuseic.EditInfo.Tool.Unmatched": {
+    "description": "Shown when lines of the pasted tracklist fit none of the open songs.",
+    "value": "इनके लिए कोई मेल खाता गीत नहीं: @@titles@@"
+  },
+  "Amuseic.EditInfo.Track": {
+    "description": "Label of the track number field.",
+    "value": "ट्रैक"
+  },
+  "Amuseic.EditInfo.TrackCount": {
+    "description": "Accessible name of the field for the number of tracks on the disc.",
+    "value": "ट्रैक की संख्या"
+  },
+  "Amuseic.EditInfo.Year": {
+    "description": "Label of the release year field.",
+    "value": "वर्ष"
+  },
   "Amuseic.Footer.ChangeRegion": {
     "description": "Footer button label to open the storefront country and region picker.",
     "value": "क्षेत्र और भाषा बदलें"

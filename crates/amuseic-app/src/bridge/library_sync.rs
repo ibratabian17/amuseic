@@ -13,6 +13,7 @@ use amuseic_api::client::AmpClient;
 use amuseic_api::endpoints;
 use amuseic_apple_auth::{AppleMusicStore, DaapCollaborator, DaapContainer, DaapTrack};
 use amuseic_core::models::{LockupItem, PageData, PlaylistCollaborator, TrackItem};
+use amuseic_core::song_list::SongList;
 use amuseic_musickit::library_db::{ContainerItemInput, StoredPin};
 use amuseic_musickit::library_store::{
     LibraryCollection, LibraryDetailKind, LibraryProbeSnapshot, LibraryStore, LibrarySyncProgress,
@@ -71,11 +72,11 @@ pub(super) fn spawn_library_sync(force_full: bool) {
     });
 }
 
-/// Refreshes the library once Apple reflects an add. When signed in with an
+/// Refreshes the library once Apple reflects an add or a tag edit. When signed in with an
 /// Apple Account, polls DAAP `daap_check_revision` until the revision bumps and
 /// runs a 100% DAAP delta sync (which also rebuilds Recently Added immediately).
 /// Non-Apple-Account sessions poll AMP `/me/library/recently-added`.
-pub(super) fn spawn_library_sync_after_add() {
+pub(super) fn spawn_library_sync_after_change() {
     let epoch = LIBRARY_SYNC_EPOCH.load(Ordering::Acquire);
     shared_runtime().spawn(async move {
         let store = shared_library_store();
@@ -384,6 +385,14 @@ fn remove_old_song_snapshots() {
     }
 }
 
+/// Makes the Songs page and library search show `songs`.
+pub(super) async fn install_song_snapshot(client: &AmpClient, lang: &str, songs: Arc<SongList>) {
+    let expires_at = std::time::Instant::now() + std::time::Duration::from_secs(7 * 24 * 3600);
+    client
+        .install_library_song_snapshot(lang, None, songs, expires_at)
+        .await;
+}
+
 async fn run_library_sync(epoch: u64, force_full: bool) {
     wait_for_session_boot().await;
     if !is_current_epoch(epoch) {
@@ -401,14 +410,7 @@ async fn run_library_sync(epoch: u64, force_full: bool) {
     if let Some(songs) = store.songs_all()
         && !songs.iter().any(|song| song.id().starts_with("daap."))
     {
-        client
-            .install_library_song_snapshot(
-                &lang,
-                None,
-                songs,
-                std::time::Instant::now() + std::time::Duration::from_secs(7 * 24 * 3600),
-            )
-            .await;
+        install_song_snapshot(client, &lang, songs).await;
     }
 
     let prev_last_sync = store.progress().last_sync_unix;
@@ -859,11 +861,42 @@ fn spawn_daap_artwork_hydration(
         }
         if is_current_epoch(epoch) {
             hydrate_uploaded_artwork(epoch, &client, &store, &lang).await;
+            renew_song_covers(epoch, apple_store, &store).await;
         }
         if is_current_epoch(epoch) {
             DAAP_ARTWORK_HYDRATION_IN_FLIGHT.store(false, Ordering::Release);
         }
     });
+}
+
+/// Renews the signed covers that `hydrate_uploaded_artwork` left, such as a custom cover on
+/// one song of a catalog album.
+async fn renew_song_covers(
+    epoch: u64,
+    apple_store: Arc<amuseic_apple_auth::AppleMusicStore>,
+    store: &LibraryStore,
+) {
+    let daap_ids = store.songs_with_expiring_artwork(now_unix_secs());
+    if daap_ids.is_empty() {
+        return;
+    }
+    let fetched =
+        tokio::task::spawn_blocking(move || apple_store.daap_fetch_items_artwork(&daap_ids, &[]))
+            .await;
+    match fetched {
+        Ok(Ok(covers)) if is_current_epoch(epoch) => {
+            let covers = covers
+                .into_iter()
+                .filter_map(|(id, cover)| Some((id.parse().ok()?, cover)))
+                .collect();
+            if store.replace_song_artworks(&covers) {
+                publish_refresh(None);
+            }
+        }
+        Ok(Ok(_)) => {}
+        Ok(Err(err)) => log_error("library-sync", &format!("song covers failed: {err}")),
+        Err(err) => log_error("library-sync", &format!("song covers task failed: {err}")),
+    }
 }
 
 /// Uploads have no catalog song to take a cover from, and their signed covers expire
@@ -1008,6 +1041,7 @@ async fn try_run_daap_sync(
             let mut incoming_songs = Vec::new();
             let mut incoming_mvs = Vec::new();
             let mut playlist_only = std::collections::HashMap::new();
+            super::song_tags::forget_changed_tags(&daap_res.upserted_items);
             for t in &daap_res.upserted_items {
                 let item = daap_track_to_track_item(t);
                 if t.daap_id == 0 && item.id.is_empty() {
@@ -1041,14 +1075,7 @@ async fn try_run_daap_sync(
             let (songs, mut id_map) =
                 store.apply_daap_songs_sync(incoming_songs, &removed_ids, is_full);
             store.apply_daap_music_videos_sync(incoming_mvs, &removed_ids, is_full, &mut id_map);
-            client
-                .install_library_song_snapshot(
-                    lang,
-                    None,
-                    songs,
-                    std::time::Instant::now() + std::time::Duration::from_secs(7 * 24 * 3600),
-                )
-                .await;
+            install_song_snapshot(client, lang, songs).await;
             daap_id_map = Some(id_map);
             any_updated = true;
             synced_collections.push(LibraryCollection::Songs);

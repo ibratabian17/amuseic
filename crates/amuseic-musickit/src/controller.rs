@@ -519,6 +519,11 @@ impl MusicKitController {
         let _ = self.snapshot_tx.send(snap);
     }
 
+    pub async fn update_song_tags(&self, tracks: &[TrackItem]) {
+        self.inner.write().await.queue.update_song_tags(tracks);
+        self.emit_snapshot().await;
+    }
+
     pub async fn set_audio_quality(&self, quality: AudioQuality) {
         {
             let mut g = self.inner.write().await;

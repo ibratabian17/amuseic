@@ -1,5 +1,5 @@
-use crate::library_db::{ContainerItemInput, LibraryDb, StoredPin};
-use amuseic_core::artwork::signed_artwork_expiry_unix;
+use crate::library_db::{ContainerItemInput, LibraryDb, SongFilter, StoredPin};
+use amuseic_core::artwork::{is_custom_artwork, signed_artwork_expiry_unix};
 use amuseic_core::library_search::{LibraryQuery, SEARCH_RESULT_LIMIT};
 use amuseic_core::models::{LockupItem, PageData, PlaylistCollaborator, ShelfSection, TrackItem};
 use amuseic_core::song_list::{Song, SongList, SongListBuilder};
@@ -136,6 +136,8 @@ pub struct LibraryStore {
     root_dir: Option<PathBuf>,
     db: RwLock<Option<LibraryDb>>,
     progress: RwLock<LibrarySyncProgress>,
+    /// A song of each album and artist that was edited, by the ID of the album or artist.
+    edited_pages: RwLock<HashMap<String, String>>,
 }
 
 impl LibraryStore {
@@ -144,6 +146,7 @@ impl LibraryStore {
             root_dir: base_app_support_dir.map(|d| d.join("library-cache")),
             db: RwLock::new(None),
             progress: RwLock::new(LibrarySyncProgress::default()),
+            edited_pages: RwLock::default(),
         }
     }
 
@@ -426,6 +429,16 @@ impl LibraryStore {
 
     pub fn daap_item_id_map_is_empty(&self) -> bool {
         self.read_meta().daap_item_id_map.is_empty()
+    }
+
+    /// The DAAP `miid` of the one library song with this library or catalog ID.
+    /// A library ID match wins, since two library songs can share a catalog ID.
+    pub fn daap_id_for_song(&self, id: &str) -> Option<u32> {
+        self.with_existing_db(|db| db.daap_id_of_song(id))?
+            .unwrap_or_else(|err| {
+                eprintln!("[amuseic-library] could not look up the DAAP ID of {id}: {err}");
+                None
+            })
     }
 
     /// Resolves a track, catalog, or album reference ID into known DAAP `miid` values
@@ -1235,172 +1248,8 @@ impl LibraryStore {
             self.read_artists().unwrap_or_default(),
         );
 
-        let mut album_art_by_id: HashMap<String, String> = HashMap::new();
-        let mut album_art_by_title: HashMap<String, String> = HashMap::new();
-        let mut album_bg_by_id: HashMap<String, String> = HashMap::new();
-        let mut album_bg_by_title: HashMap<String, String> = HashMap::new();
-        for a in &existing_albums {
-            let key = a.title.trim().to_ascii_lowercase();
-            if !a.artwork_url.is_empty() {
-                if !a.id.is_empty() {
-                    album_art_by_id.insert(a.id.clone(), a.artwork_url.clone());
-                }
-                if !key.is_empty() {
-                    album_art_by_title
-                        .entry(key.clone())
-                        .or_insert_with(|| a.artwork_url.clone());
-                }
-            }
-            if !a.bg_color.is_empty() {
-                if !a.id.is_empty() {
-                    album_bg_by_id.insert(a.id.clone(), a.bg_color.clone());
-                }
-                if !key.is_empty() {
-                    album_bg_by_title
-                        .entry(key)
-                        .or_insert_with(|| a.bg_color.clone());
-                }
-            }
-        }
-
-        let mut artist_art_by_id: HashMap<String, String> = HashMap::new();
-        let mut artist_art_by_name: HashMap<String, String> = HashMap::new();
-        for a in &existing_artists {
-            if !a.artwork_url.is_empty() {
-                if !a.id.is_empty() {
-                    artist_art_by_id.insert(a.id.clone(), a.artwork_url.clone());
-                }
-                let key = a.title.trim().to_ascii_lowercase();
-                if !key.is_empty() {
-                    artist_art_by_name
-                        .entry(key)
-                        .or_insert_with(|| a.artwork_url.clone());
-                }
-            }
-        }
-
-        // Group songs into albums
-        let mut album_groups: HashMap<Cow<str>, Vec<Song>> = HashMap::new();
-        for song in songs.iter() {
-            album_groups
-                .entry(song_album_key(song))
-                .or_default()
-                .push(song);
-        }
-
-        let mut albums: Vec<LockupItem> = Vec::with_capacity(album_groups.len());
-        for (key, group) in album_groups {
-            let key = key.into_owned();
-            let Some(first) = group.first() else {
-                continue;
-            };
-            let title = if !first.album_name().trim().is_empty() {
-                first.album_name().trim().to_owned()
-            } else {
-                first.title().trim().to_owned()
-            };
-            let is_compilation = group.iter().any(|t| t.is_compilation());
-            let subtitle = if is_compilation {
-                "Various Artists".to_owned()
-            } else {
-                group
-                    .iter()
-                    .find(|t| !t.artist_name().trim().is_empty())
-                    .map(|t| t.artist_name().trim().to_owned())
-                    .unwrap_or_default()
-            };
-            let artwork_url = group
-                .iter()
-                .find(|t| !t.artwork_url().is_empty())
-                .map(|t| t.artwork_url().to_owned())
-                .or_else(|| album_art_by_id.get(&key).cloned())
-                .or_else(|| {
-                    let k = title.to_ascii_lowercase();
-                    album_art_by_title.get(&k).cloned()
-                })
-                .unwrap_or_default();
-            let bg_color = album_bg_by_id
-                .get(&key)
-                .cloned()
-                .or_else(|| {
-                    let k = title.to_ascii_lowercase();
-                    album_bg_by_title.get(&k).cloned()
-                })
-                .or_else(|| {
-                    group
-                        .iter()
-                        .find_map(|t| t.artwork_colors().next().map(str::to_owned))
-                })
-                .unwrap_or_default();
-            let is_explicit = group.iter().any(|t| t.is_explicit());
-            let date_added_unix = group.iter().map(|t| t.date_added_unix()).max().unwrap_or(0);
-            albums.push(LockupItem {
-                id: key.clone(),
-                kind: "library-albums".into(),
-                title,
-                subtitle,
-                artwork_url,
-                bg_color,
-                route_path: format!("/library/albums/{key}"),
-                is_explicit,
-                aspect_ratio: "square".into(),
-                in_library: true,
-                is_compilation,
-                date_added_unix,
-                ..Default::default()
-            });
-        }
-        albums.sort_by_key(|a| a.title.to_lowercase());
-
-        // Group songs into artists
-        let mut artist_groups: HashMap<Cow<str>, Vec<Song>> = HashMap::new();
-        for song in songs.iter() {
-            if song.artist_name().trim().is_empty() && song.artist_id().trim().is_empty() {
-                continue;
-            }
-            artist_groups
-                .entry(song_artist_key(song))
-                .or_default()
-                .push(song);
-        }
-
-        let mut artists: Vec<LockupItem> = Vec::with_capacity(artist_groups.len());
-        for (key, group) in artist_groups {
-            let key = key.into_owned();
-            let name = group
-                .iter()
-                .find(|t| !t.artist_name().trim().is_empty())
-                .map(|t| t.artist_name().trim().to_owned())
-                .unwrap_or_else(|| "Unknown Artist".into());
-            let artwork_url = artist_art_by_id
-                .get(&key)
-                .cloned()
-                .or_else(|| {
-                    let k = name.to_ascii_lowercase();
-                    artist_art_by_name.get(&k).cloned()
-                })
-                .or_else(|| {
-                    group
-                        .iter()
-                        .find(|t| !t.artwork_url().is_empty())
-                        .map(|t| t.artwork_url().to_owned())
-                })
-                .unwrap_or_default();
-            let date_added_unix = group.iter().map(|t| t.date_added_unix()).max().unwrap_or(0);
-            artists.push(LockupItem {
-                id: key.clone(),
-                kind: "library-artists".into(),
-                title: name,
-                subtitle: "Artist".into(),
-                artwork_url,
-                route_path: format!("/library/artist/{key}"),
-                aspect_ratio: "circle".into(),
-                in_library: true,
-                date_added_unix,
-                ..Default::default()
-            });
-        }
-        artists.sort_by_key(|a| a.title.to_lowercase());
+        let albums = album_lockups(&songs, &existing_albums);
+        let artists = artist_lockups(&songs, &existing_artists);
 
         // Recently Added: combine albums + non-folder playlists sorted by date_added_unix desc
         let mut recent: Vec<LockupItem> = Vec::with_capacity(albums.len() + playlists.len());
@@ -1410,12 +1259,7 @@ impl LibraryStore {
                 recent.push(pl.clone());
             }
         }
-        recent.sort_by(|a, b| {
-            b.date_added_unix
-                .cmp(&a.date_added_unix)
-                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-        });
-        recent.truncate(200);
+        sort_recently_added(&mut recent);
 
         self.save_albums(albums);
         self.save_artists(artists);
@@ -1562,14 +1406,10 @@ impl LibraryStore {
         if trimmed.is_empty() {
             return None;
         }
-        let songs = self.read_songs()?;
-        let mut tracks: Vec<TrackItem> = songs
-            .iter()
-            .filter(|song| song_album_key(*song) == trimmed)
-            .map(|song| song.to_track())
-            .collect();
+        let mut tracks = self.songs_of_album(trimmed);
         if tracks.is_empty() {
-            return None;
+            let moved = self.edited_page_now(trimmed, song_album_key)?;
+            return self.local_album_detail(&moved);
         }
         tracks.sort_by(|a, b| {
             a.disc_number
@@ -2058,14 +1898,18 @@ impl LibraryStore {
     }
 
     /// Returns `(album_id, numeric_catalog_song_id)` pairs for cached albums
-    /// that are missing either `artwork_url` or `bg_color` (e.g. after DAAP sync).
+    /// that are missing either `artwork_url` or `bg_color` (e.g. after DAAP sync). The
+    /// catalog's color does not fit a cover the user set, so those need no `bg_color`.
     pub fn albums_missing_artwork_or_bg(&self) -> Vec<(String, String)> {
         let (Some(albums), Some(songs)) = (self.read_albums(), self.read_songs()) else {
             return Vec::new();
         };
         let mut missing_ids: std::collections::HashSet<&str> = albums
             .iter()
-            .filter(|a| a.artwork_url.is_empty() || a.bg_color.is_empty())
+            .filter(|a| {
+                a.artwork_url.is_empty()
+                    || (a.bg_color.is_empty() && !is_custom_artwork(&a.artwork_url))
+            })
             .map(|a| a.id.as_str())
             .collect();
         if missing_ids.is_empty() {
@@ -2123,6 +1967,271 @@ impl LibraryStore {
             })
             .map(|a| a.id.clone())
             .collect()
+    }
+
+    /// DAAP IDs of songs whose signed cover is about to expire, or that still show the
+    /// local image of an upload.
+    pub fn songs_with_expiring_artwork(&self, now_unix: u64) -> Vec<u32> {
+        let Some(songs) = self.read_songs() else {
+            return Vec::new();
+        };
+        let expiring: HashSet<&str> = songs
+            .iter()
+            .filter(|song| {
+                song.artwork_url().starts_with("file:")
+                    || signed_artwork_expiry_unix(song.artwork_url())
+                        .is_some_and(|expiry| expiry <= now_unix + ARTWORK_RENEWAL_MARGIN_SECS)
+            })
+            .map(|song| song.id())
+            .collect();
+        if expiring.is_empty() {
+            return Vec::new();
+        }
+        self.read_meta()
+            .daap_item_id_map
+            .iter()
+            .filter(|(_, id)| expiring.contains(id.as_str()))
+            .map(|(&daap_id, _)| daap_id)
+            .collect()
+    }
+
+    fn find_songs(&self, filter: SongFilter<'_>) -> Vec<TrackItem> {
+        self.with_existing_db(|db| db.find_songs(filter))
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    }
+
+    /// The library songs with these IDs, in library order.
+    pub fn songs_by_ids(&self, ids: &HashSet<String>) -> Vec<TrackItem> {
+        self.find_songs(SongFilter::Ids(ids))
+    }
+
+    /// The ID that an edited album or artist has now, if Apple gave its songs another one.
+    fn edited_page_now(
+        &self,
+        id: &str,
+        key: for<'a> fn(Song<'a>) -> Cow<'a, str>,
+    ) -> Option<String> {
+        let song_id = {
+            let pages = self.edited_pages.read().unwrap_or_else(|e| e.into_inner());
+            pages.get(id)?.clone()
+        };
+        let songs: SongList = self.songs_by_ids(&[song_id].into()).into_iter().collect();
+        let now = songs.iter().next().map(|song| key(song).into_owned())?;
+        (now != id).then_some(now)
+    }
+
+    fn songs_of_album(&self, key: &str) -> Vec<TrackItem> {
+        if !key.starts_with("daap-alb.") {
+            return self.find_songs(SongFilter::AlbumId(key));
+        }
+        let songs = self.read_songs().unwrap_or_default();
+        let songs = songs.iter().filter(|song| song_album_key(*song) == key);
+        songs.map(|song| song.to_track()).collect()
+    }
+
+    fn songs_of_artist(&self, key: &str) -> Vec<TrackItem> {
+        if !key.starts_with("daap-art.") {
+            return self.find_songs(SongFilter::ArtistId(key));
+        }
+        let songs = self.read_songs().unwrap_or_default();
+        let songs = songs.iter().filter(|song| song_artist_key(*song) == key);
+        songs.map(|song| song.to_track()).collect()
+    }
+
+    /// Replaces the library songs that have the same IDs, and the albums and artists they
+    /// were and are in. Leaves the rest of the library alone, which would take seconds.
+    pub fn put_songs(&self, tracks: &[TrackItem]) {
+        let ids = tracks.iter().map(|track| track.id.clone()).collect();
+        let mut songs: SongList = self.songs_by_ids(&ids).into_iter().collect();
+        let mut album_keys = HashSet::new();
+        let mut artist_keys = HashSet::new();
+        for update in [true, false] {
+            let mut pages = self.edited_pages.write().unwrap_or_else(|e| e.into_inner());
+            for song in songs.iter() {
+                let (album, artist) = (song_album_key(song), song_artist_key(song));
+                pages.insert(album.clone().into_owned(), song.id().to_owned());
+                pages.insert(artist.clone().into_owned(), song.id().to_owned());
+                album_keys.insert(album.into_owned());
+                artist_keys.insert(artist.into_owned());
+            }
+            drop(pages);
+            if update {
+                let _ = self.with_existing_db(|db| {
+                    let _ = db.update_songs(tracks);
+                });
+                songs = tracks.iter().cloned().collect();
+            }
+        }
+
+        let group = |songs: Vec<TrackItem>| songs.into_iter().collect::<SongList>();
+        let existing = self.read_albums().unwrap_or_default();
+        let keys = album_keys.iter();
+        let mut albums = album_lockups(
+            &group(keys.flat_map(|key| self.songs_of_album(key)).collect()),
+            &existing,
+        );
+        for album in &mut albums {
+            if let Some(old) = existing.iter().find(|old| old.id == album.id) {
+                album.catalog_id = old.catalog_id.clone();
+                album.share_url = old.share_url.clone();
+                album.is_favorited = old.is_favorited;
+            }
+        }
+        let existing = self.read_artists().unwrap_or_default();
+        let keys = artist_keys.iter();
+        let mut artists = artist_lockups(
+            &group(keys.flat_map(|key| self.songs_of_artist(key)).collect()),
+            &existing,
+        );
+        for artist in &mut artists {
+            if let Some(old) = existing.iter().find(|old| old.id == artist.id) {
+                artist.catalog_id = old.catalog_id.clone();
+                artist.is_favorited = old.is_favorited;
+            }
+        }
+        let recent = self.read_recently_added().map(|mut recent| {
+            recent.retain(|item| !album_keys.contains(&item.id));
+            recent.extend(albums.iter().cloned());
+            sort_recently_added(&mut recent);
+            recent
+        });
+        album_keys.extend(artist_keys);
+        let _ = self.with_existing_db(|db| {
+            let _ = db.update_albums_and_artists(&album_keys, &albums, &artists);
+            if let Some(recent) = &recent {
+                let _ = db.save_collection_lockups("recently_added", recent);
+            }
+        });
+        self.invalidate_details_of_kind(LibraryDetailKind::Album);
+        self.invalidate_details_of_kind(LibraryDetailKind::Artist);
+    }
+
+    /// Moves songs whose album or artist name was edited to the album or artist of that
+    /// name, until Apple assigns the real IDs. One renamed as a whole keeps its ID.
+    pub fn regroup_edited_songs(&self, tracks: &mut [TrackItem]) {
+        let edited: HashMap<String, TrackItem> =
+            tracks.iter().map(|t| (t.id.clone(), t.clone())).collect();
+        let old = self.songs_by_ids(&edited.keys().cloned().collect());
+        let old: HashMap<&str, &TrackItem> = old.iter().map(|t| (t.id.as_str(), t)).collect();
+        let others = |filter| {
+            let mut songs = self.find_songs(filter);
+            songs.retain(|song| !edited.contains_key(&song.id));
+            songs
+        };
+        // Songs edited together often share the old and the new name.
+        let mut album_ids: HashMap<[String; 3], String> = HashMap::new();
+        let mut artist_ids: HashMap<[String; 2], String> = HashMap::new();
+        for track in tracks {
+            let Some(old) = old.get(track.id.as_str()) else {
+                continue;
+            };
+            if track.album_name != old.album_name {
+                let names =
+                    [&old.album_id, &track.album_name, &track.artist_name].map(String::clone);
+                let id = album_ids.entry(names).or_insert_with(|| {
+                    let renamed = !old.album_id.is_empty()
+                        && self
+                            .find_songs(SongFilter::AlbumId(&old.album_id))
+                            .iter()
+                            .all(|song| {
+                                edited
+                                    .get(&song.id)
+                                    .is_some_and(|other| other.album_name == track.album_name)
+                            });
+                    if renamed {
+                        return old.album_id.clone();
+                    }
+                    others(SongFilter::AlbumName(&track.album_name))
+                        .into_iter()
+                        .find(|song| song.artist_name == track.artist_name)
+                        .map(|song| song.album_id)
+                        .unwrap_or_default()
+                });
+                track.album_id = id.clone();
+            }
+            if track.artist_name != old.artist_name {
+                track.artists.clear();
+                let names = [&old.artist_id, &track.artist_name].map(String::clone);
+                let id = artist_ids.entry(names).or_insert_with(|| {
+                    let renamed = !old.artist_id.is_empty()
+                        && self
+                            .find_songs(SongFilter::ArtistId(&old.artist_id))
+                            .iter()
+                            .all(|song| {
+                                edited
+                                    .get(&song.id)
+                                    .is_some_and(|other| other.artist_name == track.artist_name)
+                            });
+                    if renamed {
+                        return old.artist_id.clone();
+                    }
+                    others(SongFilter::ArtistName(&track.artist_name))
+                        .into_iter()
+                        .next()
+                        .map(|song| song.artist_id)
+                        .unwrap_or_default()
+                });
+                track.artist_id = id.clone();
+            }
+        }
+    }
+
+    /// Cached playlists keep their own copy of each song, so its tags may be outdated.
+    fn update_tags_from_library(&self, tracks: &mut [TrackItem]) {
+        let ids = tracks.iter().map(|t| t.id.clone()).collect();
+        let songs: HashMap<String, TrackItem> = self
+            .songs_by_ids(&ids)
+            .into_iter()
+            .map(|song| (song.id.clone(), song))
+            .collect();
+        for track in tracks {
+            let Some(song) = songs.get(&track.id) else {
+                continue;
+            };
+            if track.artist_name != song.artist_name {
+                track.artist_name = song.artist_name.clone();
+                track.artist_id = song.artist_id.clone();
+                track.artists = song.artists.clone();
+            }
+            track.title = song.title.clone();
+            track.album_name = song.album_name.clone();
+            track.album_id = song.album_id.clone();
+            track.track_number = song.track_number;
+            track.disc_number = song.disc_number;
+            track.composer_name = song.composer_name.clone();
+            track.genre_names = song.genre_names.clone();
+            track.is_compilation = song.is_compilation;
+            if !song.artwork_url.is_empty() {
+                track.artwork_url = song.artwork_url.clone();
+                track.artwork_colors = song.artwork_colors.clone();
+            }
+        }
+    }
+
+    /// Puts new covers, given as `(url, background colour)` by DAAP ID, on songs that may
+    /// already have one. An album takes the cover of its first song.
+    pub fn replace_song_artworks(&self, covers: &HashMap<u32, (String, String)>) -> bool {
+        let id_map = self.read_meta().daap_item_id_map;
+        let cover_by_song: HashMap<&String, &(String, String)> = covers
+            .iter()
+            .filter(|(_, (url, _))| !url.is_empty())
+            .filter_map(|(daap_id, cover)| Some((id_map.get(daap_id)?, cover)))
+            .collect();
+        let mut tracks = self.songs_by_ids(&cover_by_song.keys().copied().cloned().collect());
+        for track in &mut tracks {
+            if let Some((url, colour)) = cover_by_song.get(&track.id) {
+                track.artwork_url = url.clone();
+                track.artwork_colors = Some(colour.clone())
+                    .filter(|colour| !colour.is_empty())
+                    .into_iter()
+                    .collect();
+            }
+        }
+        if !tracks.is_empty() {
+            self.put_songs(&tracks);
+        }
+        !tracks.is_empty()
     }
 
     /// Applies hydrated artwork URLs and `artwork_colors` onto cached songs, albums,
@@ -2220,7 +2329,10 @@ impl LibraryStore {
                         .unwrap_or("");
                     let has_colors = direct.is_some_and(|(_, c)| !c.is_empty())
                         || fallback_colors.is_some_and(|c| !c.is_empty());
-                    if replaces(t.artwork_url(), art, t.album_id())
+                    let renewed = update_for(t.catalog_id(), t.album_id())
+                        .is_some_and(|(art, _)| replaces(t.artwork_url(), art));
+                    if renewed
+                        || (t.artwork_url().is_empty() && !art.is_empty())
                         || (t.artwork_colors().next().is_none() && has_colors)
                     {
                         songs_changed = true;
@@ -2609,14 +2721,10 @@ impl LibraryStore {
         if trimmed.is_empty() {
             return None;
         }
-        let songs = self.read_songs()?;
-        let mut tracks: Vec<TrackItem> = songs
-            .iter()
-            .filter(|song| song_artist_key(*song) == trimmed)
-            .map(|song| song.to_track())
-            .collect();
+        let mut tracks = self.songs_of_artist(trimmed);
         if tracks.is_empty() {
-            return None;
+            let moved = self.edited_page_now(trimmed, song_artist_key)?;
+            return self.local_artist_detail(&moved);
         }
         tracks.sort_by(|a, b| {
             a.album_name
@@ -3549,6 +3657,9 @@ impl LibraryStore {
         let mut page = self
             .with_existing_db(|db| db.get_detail(kind, id, lang, DETAIL_STORE_VERSION))
             .flatten()?;
+        if kind == LibraryDetailKind::Playlist {
+            self.update_tags_from_library(&mut page.tracks);
+        }
         if kind == LibraryDetailKind::Playlist
             && self.enrich_detail_tracks_artwork_from_library(&mut page)
         {
@@ -4024,6 +4135,202 @@ fn fnv1a_64(input: &str) -> u64 {
         h = h.wrapping_mul(0x100000001b3);
     }
     h
+}
+
+/// Newest first, at most as many as the page shows.
+fn sort_recently_added(items: &mut Vec<LockupItem>) {
+    items.sort_by(|a, b| {
+        b.date_added_unix
+            .cmp(&a.date_added_unix)
+            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+    });
+    items.truncate(200);
+}
+
+/// Groups songs into albums, sorted by title. Covers that no song has come from `existing`.
+fn album_lockups(songs: &SongList, existing: &[LockupItem]) -> Vec<LockupItem> {
+    let mut album_art_by_id: HashMap<String, String> = HashMap::new();
+    let mut album_art_by_title: HashMap<String, String> = HashMap::new();
+    let mut album_bg_by_id: HashMap<String, String> = HashMap::new();
+    let mut album_bg_by_title: HashMap<String, String> = HashMap::new();
+    for a in existing {
+        let key = a.title.trim().to_ascii_lowercase();
+        if !a.artwork_url.is_empty() {
+            if !a.id.is_empty() {
+                album_art_by_id.insert(a.id.clone(), a.artwork_url.clone());
+            }
+            if !key.is_empty() {
+                album_art_by_title
+                    .entry(key.clone())
+                    .or_insert_with(|| a.artwork_url.clone());
+            }
+        }
+        if !a.bg_color.is_empty() {
+            if !a.id.is_empty() {
+                album_bg_by_id.insert(a.id.clone(), a.bg_color.clone());
+            }
+            if !key.is_empty() {
+                album_bg_by_title
+                    .entry(key)
+                    .or_insert_with(|| a.bg_color.clone());
+            }
+        }
+    }
+
+    // Group songs into albums
+    let mut album_groups: HashMap<Cow<str>, Vec<Song>> = HashMap::new();
+    for song in songs.iter() {
+        album_groups
+            .entry(song_album_key(song))
+            .or_default()
+            .push(song);
+    }
+
+    let mut albums: Vec<LockupItem> = Vec::with_capacity(album_groups.len());
+    for (key, group) in album_groups {
+        let key = key.into_owned();
+        let Some(first) = group.first() else {
+            continue;
+        };
+        let title = if !first.album_name().trim().is_empty() {
+            first.album_name().trim().to_owned()
+        } else {
+            first.title().trim().to_owned()
+        };
+        let is_compilation = group.iter().any(|t| t.is_compilation());
+        let subtitle = if is_compilation {
+            "Various Artists".to_owned()
+        } else {
+            group
+                .iter()
+                .find(|t| !t.artist_name().trim().is_empty())
+                .map(|t| t.artist_name().trim().to_owned())
+                .unwrap_or_default()
+        };
+        let cover_song = group
+            .iter()
+            .filter(|t| !t.artwork_url().is_empty())
+            .min_by_key(|t| t.position());
+        let artwork_url = cover_song
+            .map(|t| t.artwork_url().to_owned())
+            .or_else(|| album_art_by_id.get(&key).cloned())
+            .or_else(|| {
+                let k = title.to_ascii_lowercase();
+                album_art_by_title.get(&k).cloned()
+            })
+            .unwrap_or_default();
+        let is_new_cover = album_art_by_id
+            .get(&key)
+            .is_some_and(|art| *art != artwork_url);
+        let bg_color = cover_song
+            .filter(|_| is_new_cover)
+            .and_then(|t| t.artwork_colors().next().map(str::to_owned))
+            .or_else(|| {
+                // The saved color belongs to the cover that the user replaced.
+                if is_custom_artwork(&artwork_url) {
+                    return None;
+                }
+                album_bg_by_id
+                    .get(&key)
+                    .or_else(|| album_bg_by_title.get(&title.to_ascii_lowercase()))
+                    .cloned()
+            })
+            .or_else(|| {
+                group
+                    .iter()
+                    .find_map(|t| t.artwork_colors().next().map(str::to_owned))
+            })
+            .unwrap_or_default();
+        let is_explicit = group.iter().any(|t| t.is_explicit());
+        let date_added_unix = group.iter().map(|t| t.date_added_unix()).max().unwrap_or(0);
+        albums.push(LockupItem {
+            id: key.clone(),
+            kind: "library-albums".into(),
+            title,
+            subtitle,
+            artwork_url,
+            bg_color,
+            route_path: format!("/library/albums/{key}"),
+            is_explicit,
+            aspect_ratio: "square".into(),
+            in_library: true,
+            is_compilation,
+            date_added_unix,
+            ..Default::default()
+        });
+    }
+    albums.sort_by_key(|a| a.title.to_lowercase());
+    albums
+}
+
+/// Groups songs into artists, sorted by name, with their pictures from `existing`.
+fn artist_lockups(songs: &SongList, existing: &[LockupItem]) -> Vec<LockupItem> {
+    let mut artist_art_by_id: HashMap<String, String> = HashMap::new();
+    let mut artist_art_by_name: HashMap<String, String> = HashMap::new();
+    for a in existing {
+        if !a.artwork_url.is_empty() {
+            if !a.id.is_empty() {
+                artist_art_by_id.insert(a.id.clone(), a.artwork_url.clone());
+            }
+            let key = a.title.trim().to_ascii_lowercase();
+            if !key.is_empty() {
+                artist_art_by_name
+                    .entry(key)
+                    .or_insert_with(|| a.artwork_url.clone());
+            }
+        }
+    }
+
+    // Group songs into artists
+    let mut artist_groups: HashMap<Cow<str>, Vec<Song>> = HashMap::new();
+    for song in songs.iter() {
+        if song.artist_name().trim().is_empty() && song.artist_id().trim().is_empty() {
+            continue;
+        }
+        artist_groups
+            .entry(song_artist_key(song))
+            .or_default()
+            .push(song);
+    }
+
+    let mut artists: Vec<LockupItem> = Vec::with_capacity(artist_groups.len());
+    for (key, group) in artist_groups {
+        let key = key.into_owned();
+        let name = group
+            .iter()
+            .find(|t| !t.artist_name().trim().is_empty())
+            .map(|t| t.artist_name().trim().to_owned())
+            .unwrap_or_else(|| "Unknown Artist".into());
+        let artwork_url = artist_art_by_id
+            .get(&key)
+            .cloned()
+            .or_else(|| {
+                let k = name.to_ascii_lowercase();
+                artist_art_by_name.get(&k).cloned()
+            })
+            .or_else(|| {
+                group
+                    .iter()
+                    .find(|t| !t.artwork_url().is_empty())
+                    .map(|t| t.artwork_url().to_owned())
+            })
+            .unwrap_or_default();
+        let date_added_unix = group.iter().map(|t| t.date_added_unix()).max().unwrap_or(0);
+        artists.push(LockupItem {
+            id: key.clone(),
+            kind: "library-artists".into(),
+            title: name,
+            subtitle: "Artist".into(),
+            artwork_url,
+            route_path: format!("/library/artist/{key}"),
+            aspect_ratio: "circle".into(),
+            in_library: true,
+            date_added_unix,
+            ..Default::default()
+        });
+    }
+    artists.sort_by_key(|a| a.title.to_lowercase());
+    artists
 }
 
 fn song_album_key<'a>(song: Song<'a>) -> Cow<'a, str> {
@@ -4551,6 +4858,58 @@ mod tests {
     }
 
     #[test]
+    fn a_new_song_cover_replaces_the_old_one_and_reaches_the_album_from_its_first_song() {
+        let base = temp_base("replace-covers");
+        let store = LibraryStore::new(Some(base.clone()));
+        let albums = ["l.1", "l.2"].map(|id| {
+            let mut album = sample_lockup(id, "library-albums");
+            album.artwork_url = "old".into();
+            album
+        });
+        store.save_albums(albums.to_vec());
+        store.save_recently_added(albums.to_vec());
+        let expired = "https://blob/x?X-Amz-Date=20261222T111401Z&X-Amz-Expires=86400";
+        let songs = [
+            (1, "i.1", "l.1", 2),
+            (2, "i.2", "l.1", 1),
+            (3, "i.3", "l.2", 1),
+            (4, "i.4", "l.2", 2),
+        ]
+        .map(|(daap_id, id, album_id, number)| {
+            let mut track = sample_track(id);
+            track.album_id = album_id.into();
+            track.track_number = number;
+            track.artwork_url = if daap_id == 4 { expired } else { "old" }.into();
+            (daap_id, track)
+        });
+        let (_, id_map) = store.apply_daap_songs_sync(songs.to_vec(), &[], true);
+        store.record_daap_commit(1, Some(id_map), None, "en", 1, true);
+        assert_eq!(store.songs_with_expiring_artwork(1_798_024_441), [4]);
+
+        let cover = |url: &str| (url.to_owned(), String::new());
+        let covers = HashMap::from([(2, cover("first")), (4, cover("second")), (9, cover("x"))]);
+        assert!(store.replace_song_artworks(&covers));
+        let songs = store.songs_all().unwrap();
+        let art = |id: &str| {
+            let song = songs.iter().find(|song| song.id() == id).unwrap();
+            song.artwork_url().to_owned()
+        };
+        assert_eq!(
+            ["i.1", "i.2", "i.3", "i.4"].map(art),
+            ["old", "first", "old", "second"]
+        );
+        for page in [store.albums_page(), store.recently_added_page()] {
+            for item in &page.unwrap().shelves[0].items {
+                let expected = if item.id == "l.1" { "first" } else { "old" };
+                assert_eq!(item.artwork_url, expected, "{}", item.id);
+            }
+        }
+        assert!(!store.replace_song_artworks(&HashMap::from([(9, cover("x"))])));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn uploaded_album_covers_are_filled_and_renewed() {
         let base = temp_base("upload-covers");
         let store = LibraryStore::new(Some(base.clone()));
@@ -4993,6 +5352,45 @@ mod tests {
 
     fn titles<T>(items: &[T], title: impl Fn(&T) -> &str) -> Vec<String> {
         items.iter().map(|item| title(item).to_owned()).collect()
+    }
+
+    #[test]
+    fn only_catalog_covers_ask_for_the_catalog_color() {
+        let (store, base) = daap_library();
+        let mut song = store.songs_by_ids(&HashSet::from(["i.1".to_owned()]));
+        song[0].artwork_url = "https://is1-ssl.mzstatic.com/a.jpg".into();
+        store.put_songs(&song);
+        let missing = |store: &LibraryStore| {
+            let albums = store.albums_missing_artwork_or_bg();
+            albums.iter().any(|(id, _)| id == "l.moon")
+        };
+        assert!(missing(&store));
+
+        let mut moon = store.songs_by_ids(&HashSet::from(["i.1".to_owned(), "i.2".to_owned()]));
+        for song in &mut moon {
+            song.artwork_url = "https://store-033.blobstore.apple.com/a/image?X-Amz-Date=x".into();
+        }
+        let mut albums = store.read_albums().unwrap();
+        let album = albums.iter_mut().find(|a| a.id == "l.moon").unwrap();
+        album.bg_color = "3f5ba0".into();
+        store.with_existing_db(|db| db.save_albums(&albums));
+        store.put_songs(&moon);
+        assert!(!missing(&store));
+        let albums = store.read_albums().unwrap();
+        let album = albums.iter().find(|a| a.id == "l.moon").unwrap();
+        assert_eq!(album.bg_color, "");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn daap_id_for_song_picks_one_song_and_never_an_album() {
+        let (store, base) = daap_library();
+        assert_eq!(store.daap_id_for_song("i.2"), Some(2));
+        assert_eq!(store.daap_id_for_song("901"), Some(2));
+        assert_eq!(store.daap_id_for_song("daap.4"), Some(4));
+        assert_eq!(store.daap_id_for_song("l.moon"), None);
+        assert_eq!(store.daap_id_for_song(""), None);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -5509,6 +5907,76 @@ mod tests {
         assert_eq!(detail.tracks[0].duration_ms, 210_000);
         assert_eq!(store.find_daap_container_id("p.ROMANTIS"), Some(9001));
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn edited_songs_regroup_and_show_in_cached_playlists() {
+        let base = temp_base("edited-songs");
+        let store = LibraryStore::new(Some(base.clone()));
+        let song = |id: &str, album: &str, artist: &str| TrackItem {
+            id: format!("i.{id}"),
+            title: id.into(),
+            album_id: format!("l.{album}"),
+            album_name: album.into(),
+            artist_id: format!("r.{artist}"),
+            artist_name: artist.into(),
+            kind: "library-songs".into(),
+            in_library: true,
+            ..Default::default()
+        };
+        let songs = [
+            song("a1", "A", "X"),
+            song("a2", "A", "X"),
+            song("b1", "B", "X"),
+            song("c1", "C", "Y"),
+        ];
+        let incoming = (1..).zip(songs.clone()).collect();
+        store.apply_daap_songs_sync(incoming, &[], true);
+        store.rebuild_daap_derived_collections();
+        let page = PageData {
+            tracks: vec![songs[0].clone()],
+            ..Default::default()
+        };
+        store.save_detail(LibraryDetailKind::Playlist, "p.1", "en", page);
+
+        let edit = |ids: &[&str], change: &dyn Fn(&mut TrackItem)| {
+            let ids = ids.iter().map(|id| format!("i.{id}")).collect();
+            let mut tracks = store.songs_by_ids(&ids);
+            tracks.iter_mut().for_each(change);
+            store.regroup_edited_songs(&mut tracks);
+            tracks
+        };
+        let to_album =
+            |name: &'static str| move |track: &mut TrackItem| track.album_name = name.into();
+        assert_eq!(edit(&["a1"], &to_album("B"))[0].album_id, "l.B");
+        assert_eq!(edit(&["a1"], &to_album("New"))[0].album_id, "");
+        let whole = edit(&["a1", "a2"], &to_album("New"));
+        assert!(whole.iter().all(|track| track.album_id == "l.A"));
+        let artist = edit(&["a1"], &|track| track.artist_name = "Y".into());
+        assert_eq!(artist[0].artist_id, "r.Y");
+        assert_eq!(artist[0].album_id, "l.A");
+
+        store.put_songs(&whole);
+        assert_eq!(store.local_album_detail("l.A").unwrap().title, "New");
+        let playlist = store
+            .get_detail(LibraryDetailKind::Playlist, "p.1", "en")
+            .unwrap();
+        assert_eq!(playlist.tracks[0].album_name, "New");
+
+        let resynced = whole.iter().cloned().map(|track| TrackItem {
+            album_id: "l.New".into(),
+            artist_id: "r.New".into(),
+            ..track
+        });
+        store.apply_daap_songs_sync((1..).zip(resynced).collect(), &[], false);
+        let album = store.local_album_detail("l.A").unwrap();
+        assert_eq!((&*album.resource_id, album.tracks.len()), ("l.New", 2));
+        assert_eq!(store.local_artist_detail("r.X").unwrap().tracks.len(), 1);
+        store.put_songs(&whole);
+
+        store.put_songs(&songs[..2]);
+        assert_eq!(store.local_album_detail("l.A").unwrap().title, "A");
         let _ = std::fs::remove_dir_all(&base);
     }
 

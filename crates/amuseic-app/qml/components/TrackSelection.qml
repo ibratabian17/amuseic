@@ -17,6 +17,20 @@ Item {
     property int anchor: -1
 
     onTracksChanged: clear()
+    onIndicesChanged: publish()
+    Component.onDestruction: if (Router.selectionOwner === root) Router.bridge.publish_selection("[]")
+
+    // Pages stay loaded after navigation, so a selection could outlive its view.
+    Connections {
+        target: Router
+        function onCurrentPathChanged() { root.clear() }
+    }
+
+    function publish() {
+        if (root.indices.length > 0) Router.selectionOwner = root
+        else if (Router.selectionOwner !== root) return
+        Router.bridge.publish_selection(JSON.stringify(selectedTracks().map(t => t.id || "")))
+    }
 
     function isSelected(i) {
         return root.indices.indexOf(i) >= 0

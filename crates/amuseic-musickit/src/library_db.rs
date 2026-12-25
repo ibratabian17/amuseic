@@ -790,12 +790,112 @@ impl LibraryDb {
             return None;
         }
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let tracks = query_items_by_media_type(&conn, 8).ok()?;
+        let tracks = query_items(&conn, 8, SongFilter::All).ok()?;
         let mut builder = SongListBuilder::default();
         for t in &tracks {
             builder.push(t);
         }
         Some(Arc::new(builder.finish()))
+    }
+
+    pub fn find_songs(&self, filter: SongFilter<'_>) -> rusqlite::Result<Vec<TrackItem>> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        query_items(&conn, 8, filter)
+    }
+
+    /// The DAAP ID of the song with this library ID, or else this catalog ID.
+    pub fn daap_id_of_song(&self, id: &str) -> rusqlite::Result<Option<u32>> {
+        if id.is_empty() {
+            return Ok(None);
+        }
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        for column in ["cloud_library_universal_id", "catalog_id_text"] {
+            let found = conn
+                .query_row(
+                    &format!(
+                        "SELECT s.sync_id
+                         FROM item_store s JOIN item i ON i.item_pid = s.item_pid
+                         WHERE s.{column} = ?1 AND +i.media_type = 8 AND s.sync_id > 0
+                         LIMIT 1"
+                    ),
+                    params![id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
+    }
+
+    /// Rewrites the saved songs that have the same IDs.
+    pub fn update_songs(&self, tracks: &[TrackItem]) -> rusqlite::Result<()> {
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn.transaction()?;
+        for track in tracks {
+            let found = tx
+                .query_row(
+                    "SELECT i.item_pid, i.title_order, s.sync_id
+                     FROM item_store s JOIN item i ON i.item_pid = s.item_pid
+                     WHERE s.cloud_library_universal_id = ?1 AND +i.media_type = 8",
+                    params![track.id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?;
+            let Some((item_pid, title_order, daap_id)) = found else {
+                continue;
+            };
+            delete_entity_artwork_tx(&tx, item_pid, ENTITY_TYPE_ITEM)?;
+            upsert_item_tx(&tx, track, daap_id, 8, title_order)?;
+            // An artist row otherwise keeps its first name.
+            tx.execute(
+                "UPDATE item_artist SET item_artist = ?1, sort_item_artist = ?2
+                 WHERE item_artist_pid = (SELECT item_artist_pid FROM item WHERE item_pid = ?3)",
+                params![
+                    track.artist_name,
+                    track.artist_name.to_lowercase(),
+                    item_pid
+                ],
+            )?;
+        }
+        tx.commit()
+    }
+
+    /// Replaces the albums and artists with these IDs by `albums` and `artists`.
+    pub fn update_albums_and_artists(
+        &self,
+        ids: &HashSet<String>,
+        albums: &[LockupItem],
+        artists: &[LockupItem],
+    ) -> rusqlite::Result<()> {
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn.transaction()?;
+        for id in ids {
+            let (album_pid, artist_pid) = (stable_pid("album", id), stable_pid("artist", id));
+            tx.execute("DELETE FROM album WHERE album_pid = ?1", [album_pid])?;
+            tx.execute(
+                "DELETE FROM album_artist WHERE album_artist_pid = ?1",
+                [artist_pid],
+            )?;
+            delete_entity_artwork_tx(&tx, album_pid, ENTITY_TYPE_ALBUM)?;
+            delete_entity_artwork_tx(&tx, artist_pid, ENTITY_TYPE_ARTIST)?;
+        }
+        for album in albums {
+            insert_album_tx(&tx, album)?;
+        }
+        for artist in artists {
+            let order = tx.query_row(
+                "SELECT COALESCE(
+                    (SELECT MIN(album_artist_order) FROM album_artist WHERE LOWER(album_artist) >= ?1),
+                    (SELECT MAX(album_artist_order) + 1 FROM album_artist),
+                    0)",
+                [artist.title.to_lowercase()],
+                |row| row.get(0),
+            )?;
+            insert_artist_tx(&tx, artist, order)?;
+        }
+        tx.commit()
     }
 
     pub fn save_music_videos(
@@ -843,7 +943,7 @@ impl LibraryDb {
             return None;
         }
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let tracks = query_items_by_media_type(&conn, 2048).ok()?;
+        let tracks = query_items(&conn, 2048, SongFilter::All).ok()?;
         let items_json: Option<String> = conn
             .query_row(
                 "SELECT payload_json FROM amuseic_collection_cache WHERE collection = 'music_video_lockups'",
@@ -892,42 +992,7 @@ impl LibraryDb {
         delete_artwork_by_entity_type_tx(&tx, ENTITY_TYPE_ALBUM)?;
 
         for a in albums {
-            let album_pid = stable_pid("album", &a.id);
-            let artist_pid = if !a.subtitle.trim().is_empty() {
-                stable_pid("artist_name", &a.subtitle.trim().to_ascii_lowercase())
-            } else {
-                0
-            };
-            let store_id = a.catalog_id.parse::<i64>().unwrap_or(0);
-            tx.execute(
-                "INSERT OR REPLACE INTO album (
-                    album_pid, album, sort_album, album_artist_pid, liked_state,
-                    all_compilations, store_id, cloud_library_id, date_added,
-                    subtitle_text, is_explicit, catalog_id_text, share_url
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                params![
-                    album_pid,
-                    a.title,
-                    a.title.to_lowercase(),
-                    artist_pid,
-                    if a.is_favorited { 2i64 } else { 0i64 },
-                    i64::from(a.is_compilation),
-                    store_id,
-                    a.id,
-                    a.date_added_unix as i64,
-                    a.subtitle,
-                    i64::from(a.is_explicit),
-                    a.catalog_id,
-                    a.share_url,
-                ],
-            )?;
-            upsert_entity_artwork_tx(
-                &tx,
-                album_pid,
-                ENTITY_TYPE_ALBUM,
-                &a.artwork_url,
-                &a.bg_color,
-            )?;
+            insert_album_tx(&tx, a)?;
         }
 
         set_property_tx(&tx, "has_collection:albums", "1")?;
@@ -1019,32 +1084,7 @@ impl LibraryDb {
         delete_artwork_by_entity_type_tx(&tx, ENTITY_TYPE_ARTIST)?;
 
         for (idx, a) in artists.iter().enumerate() {
-            let artist_pid = stable_pid("artist", &a.id);
-            let store_id = a.catalog_id.parse::<i64>().unwrap_or(0);
-            tx.execute(
-                "INSERT OR REPLACE INTO album_artist (
-                    album_artist_pid, album_artist, sort_album_artist, album_artist_order,
-                    store_id, cloud_library_id, liked_state, date_added, subtitle_text
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![
-                    artist_pid,
-                    a.title,
-                    a.title.to_lowercase(),
-                    idx as i64,
-                    store_id,
-                    a.id,
-                    if a.is_favorited { 2i64 } else { 0i64 },
-                    a.date_added_unix as i64,
-                    a.subtitle,
-                ],
-            )?;
-            upsert_entity_artwork_tx(
-                &tx,
-                artist_pid,
-                ENTITY_TYPE_ARTIST,
-                &a.artwork_url,
-                &a.bg_color,
-            )?;
+            insert_artist_tx(&tx, a, idx as i64)?;
         }
 
         set_property_tx(&tx, "has_collection:artists", "1")?;
@@ -1873,6 +1913,90 @@ fn delete_artwork_by_entity_type_tx(
     Ok(())
 }
 
+fn delete_entity_artwork_tx(
+    tx: &Transaction<'_>,
+    entity_pid: i64,
+    entity_type: i64,
+) -> rusqlite::Result<()> {
+    for table in ["best_artwork_token", "artwork_token"] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE entity_pid = ?1 AND entity_type = ?2"),
+            params![entity_pid, entity_type],
+        )?;
+    }
+    Ok(())
+}
+
+fn insert_album_tx(tx: &Transaction<'_>, a: &LockupItem) -> rusqlite::Result<()> {
+    let album_pid = stable_pid("album", &a.id);
+    let artist_pid = if !a.subtitle.trim().is_empty() {
+        stable_pid("artist_name", &a.subtitle.trim().to_ascii_lowercase())
+    } else {
+        0
+    };
+    let store_id = a.catalog_id.parse::<i64>().unwrap_or(0);
+    tx.execute(
+        "INSERT OR REPLACE INTO album (
+            album_pid, album, sort_album, album_artist_pid, liked_state,
+            all_compilations, store_id, cloud_library_id, date_added,
+            subtitle_text, is_explicit, catalog_id_text, share_url
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            album_pid,
+            a.title,
+            a.title.to_lowercase(),
+            artist_pid,
+            if a.is_favorited { 2i64 } else { 0i64 },
+            i64::from(a.is_compilation),
+            store_id,
+            a.id,
+            a.date_added_unix as i64,
+            a.subtitle,
+            i64::from(a.is_explicit),
+            a.catalog_id,
+            a.share_url,
+        ],
+    )?;
+    upsert_entity_artwork_tx(
+        tx,
+        album_pid,
+        ENTITY_TYPE_ALBUM,
+        &a.artwork_url,
+        &a.bg_color,
+    )?;
+    Ok(())
+}
+
+fn insert_artist_tx(tx: &Transaction<'_>, a: &LockupItem, order: i64) -> rusqlite::Result<()> {
+    let artist_pid = stable_pid("artist", &a.id);
+    let store_id = a.catalog_id.parse::<i64>().unwrap_or(0);
+    tx.execute(
+        "INSERT OR REPLACE INTO album_artist (
+            album_artist_pid, album_artist, sort_album_artist, album_artist_order,
+            store_id, cloud_library_id, liked_state, date_added, subtitle_text
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            artist_pid,
+            a.title,
+            a.title.to_lowercase(),
+            order,
+            store_id,
+            a.id,
+            if a.is_favorited { 2i64 } else { 0i64 },
+            a.date_added_unix as i64,
+            a.subtitle,
+        ],
+    )?;
+    upsert_entity_artwork_tx(
+        tx,
+        artist_pid,
+        ENTITY_TYPE_ARTIST,
+        &a.artwork_url,
+        &a.bg_color,
+    )?;
+    Ok(())
+}
+
 fn upsert_entity_artwork_tx(
     tx: &Transaction<'_>,
     entity_pid: i64,
@@ -2175,11 +2299,53 @@ fn upsert_item_tx(
     Ok(())
 }
 
-fn query_items_by_media_type(
+/// Picks songs by an indexed column, or by a name as it is spelled.
+#[derive(Clone, Copy)]
+pub enum SongFilter<'a> {
+    All,
+    Ids(&'a HashSet<String>),
+    AlbumId(&'a str),
+    ArtistId(&'a str),
+    AlbumName(&'a str),
+    ArtistName(&'a str),
+}
+
+impl SongFilter<'_> {
+    fn condition(self) -> (&'static str, String) {
+        match self {
+            Self::All => ("i.media_type = ?5 AND ?6 = ''", String::new()),
+            // The unary plus keeps SQLite on the index of the other column.
+            Self::Ids(ids) => (
+                "+i.media_type = ?5 AND s.cloud_library_universal_id IN (SELECT value FROM json_each(?6))",
+                serde_json::json!(ids).to_string(),
+            ),
+            Self::AlbumId(id) => (
+                "+i.media_type = ?5 AND i.album_pid = CAST(?6 AS INTEGER)",
+                stable_pid("album", id).to_string(),
+            ),
+            Self::ArtistId(id) => (
+                "+i.media_type = ?5 AND i.item_artist_pid = CAST(?6 AS INTEGER)",
+                stable_pid("artist", id).to_string(),
+            ),
+            Self::AlbumName(name) => (
+                "+i.media_type = ?5 AND e.collection_description = ?6",
+                name.to_owned(),
+            ),
+            Self::ArtistName(name) => (
+                "+i.media_type = ?5 AND ia.item_artist = ?6",
+                name.to_owned(),
+            ),
+        }
+    }
+}
+
+fn query_items(
     conn: &Connection,
     media_type: i64,
+    filter: SongFilter<'_>,
 ) -> rusqlite::Result<Vec<TrackItem>> {
-    let mut stmt = conn.prepare(
+    let (condition, value) = filter.condition();
+    let mut stmt = conn.prepare(&format!(
         "SELECT
             s.cloud_library_universal_id,
             i.track_number,
@@ -2223,9 +2389,9 @@ fn query_items_by_media_type(
            ON aw.artwork_token = bat.available_artwork_token
           AND aw.artwork_source_type = ?4
           AND aw.artwork_variant_type = ?3
-         WHERE i.media_type = ?5
+         WHERE {condition}
          ORDER BY i.title_order ASC, i.item_pid ASC",
-    )?;
+    ))?;
 
     let rows = stmt.query_map(
         params![
@@ -2233,7 +2399,8 @@ fn query_items_by_media_type(
             ARTWORK_TYPE_PRIMARY,
             ARTWORK_VARIANT_DEFAULT,
             ARTWORK_SOURCE_CLOUD,
-            media_type
+            media_type,
+            value
         ],
         |row| {
             let id: String = row.get(0)?;
