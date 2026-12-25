@@ -58,8 +58,8 @@ Item {
             visible: modal.visible && !Theme.increasedContrast && modal.backdropSource !== null
             sourceItem: modal.backdropSource
             live: modal.visible && !Theme.increasedContrast && modal.backdropSource !== null
-            blurStrength: Theme.glassBlurStrength
-            saturation: Theme.glassSaturation
+            blurStrength: Theme.effectiveGlassBlurStrength
+            saturation: Theme.effectiveGlassSaturation
             cornerRadius: 14
             sourceRect: {
                 const _deps = dialogCard.x + dialogCard.y + dialogCard.width + dialogCard.height + modal.width + modal.height

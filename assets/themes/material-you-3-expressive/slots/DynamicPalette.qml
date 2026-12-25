@@ -701,6 +701,91 @@ Item {
             },
             "FullscreenPlayer Slider::thumb": {
                 background: fs.primary
+            },
+            MobileMiniPlayer: {
+                background: p.high,
+                color: p.onSurface,
+                shadowColor: p.shadow
+            },
+            "MobileMiniPlayer > .subtitle": {
+                color: p.onSurfaceVariant
+            },
+            "MobileMiniPlayer > .controls": {
+                background: p.highest,
+                color: p.onSurfaceVariant
+            },
+            "MobileMiniPlayer > .controls:hover": {
+                background: _blendHex(p.highest, p.onSurface, 0.10),
+                color: p.onSurface
+            },
+            MobileTabBar: {
+                background: p.low,
+                color: p.onSurface,
+                shadowColor: p.shadow
+            },
+            "MobileTabBar > .item": {
+                color: p.onSurfaceVariant
+            },
+            "MobileTabBar > .item > .icon": {
+                color: p.onSurfaceVariant
+            },
+            "MobileTabBar > .item:hover": {
+                background: p.high,
+                color: p.onSurface
+            },
+            "MobileTabBar > .item:selected": {
+                background: p.secondaryContainer,
+                color: p.onSecondaryContainer
+            },
+            "MobileTabBar > .item:selected > .icon": {
+                color: p.onSecondaryContainer
+            },
+            "TopMobileHeader Button.icon": {
+                background: p.high,
+                color: p.onSurface,
+                shadowColor: p.shadow
+            },
+            "TopMobileHeader Button.icon:hover": {
+                background: p.highest,
+                color: p.onSurface
+            },
+            "VideoPlayer > .controls": {
+                background: fs.secondaryContainer,
+                color: fs.onSecondaryContainer
+            },
+            "VideoPlayer > .controls:hover": {
+                background: fs.highest,
+                color: fs.onSurface
+            },
+            "VideoPlayer > .controls:selected": {
+                background: fs.primary,
+                color: fs.onPrimary
+            },
+            "CatalogPage > .pill": {
+                background: p.high,
+                color: p.onSurfaceVariant
+            },
+            "CatalogPage > .pill:hover": {
+                background: p.highest,
+                color: p.onSurface
+            },
+            "CatalogPage > .pill:selected": {
+                background: p.secondaryContainer,
+                color: p.onSecondaryContainer
+            },
+            "CatalogPage > .item:hover": {
+                background: p.container
+            },
+            "SearchPage > .pill": {
+                background: p.high,
+                color: p.onSurfaceVariant
+            },
+            "SearchPage > .pill:selected": {
+                background: p.secondaryContainer,
+                color: p.onSecondaryContainer
+            },
+            "LibraryPage > .item:hover": {
+                background: p.container
             }
         }
 

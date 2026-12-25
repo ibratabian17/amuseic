@@ -57,6 +57,7 @@ ColumnLayout {
             color: Theme.systemSecondary
         }
 
+        // @style Button hover=addMouse.containsMouse pressed=addMouse.pressed morph
         Rectangle {
             visible: root.canAddShortcut
             Layout.fillWidth: true
@@ -70,6 +71,7 @@ ColumnLayout {
             Accessible.role: Accessible.Button
             Accessible.name: addText.text
 
+            // @style Button kind=text hover=addMouse.containsMouse pressed=addMouse.pressed
             Text {
                 id: addText
                 anchors.centerIn: parent
@@ -108,6 +110,7 @@ ColumnLayout {
                     color: Theme.systemSecondary
                 }
 
+                // @style Button hover=copyMouse.containsMouse pressed=copyMouse.pressed morph
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: addressText.implicitHeight + 18

@@ -686,7 +686,7 @@ ColumnLayout {
                         sourceItem: parent.capSrc
                         sourceRect: parent.capRect
                         live: heroConcertPill.visible && !Theme.increasedContrast && parent.capSrc !== null && root.scrollY < root.heroHeight
-                        blurStrength: 0.35
+                        blurStrength: Math.min(0.35, Theme.effectiveGlassBlurStrength)
                         iterations: 2
                         downscale: 1.5
                         saturation: 1.35
@@ -1013,6 +1013,7 @@ ColumnLayout {
             Layout.topMargin: 4
             spacing: 12
 
+            // @style Button hover=concGetTicketsM.containsMouse pressed=concGetTicketsM.pressed morph
             Rectangle {
                 visible: root.concertTicketUrl.length > 0 || root.parsedConcertTickets.length > 0
                 Layout.fillWidth: true
@@ -1026,6 +1027,7 @@ ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 6
 
+                    // @style Button kind=text hover=concGetTicketsM.containsMouse pressed=concGetTicketsM.pressed
                     Text {
                         text: root.tOr("MusicUI.ConcertDetail.GetTickets.Title", "Get Tickets")
                         font.family: Typography.fontFamily
@@ -1034,6 +1036,7 @@ ColumnLayout {
                         color: root.fgPrimary
                     }
 
+                    // @style Button kind=icon hover=concGetTicketsM.containsMouse pressed=concGetTicketsM.pressed
                     SvgIcon {
                         width: 11
                         height: 11
@@ -1059,6 +1062,7 @@ ColumnLayout {
                 }
             }
 
+            // @style Button hover=concStationM.containsMouse pressed=concStationM.pressed morph
             Rectangle {
                 visible: root.artistId.length > 0
                 Layout.fillWidth: true
@@ -1072,6 +1076,7 @@ ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 6
 
+                    // @style Button kind=icon hover=concStationM.containsMouse pressed=concStationM.pressed
                     SvgIcon {
                         width: 11
                         height: 11
@@ -1081,6 +1086,7 @@ ColumnLayout {
                         iconColor: root.fgPrimary
                     }
 
+                    // @style Button kind=text hover=concStationM.containsMouse pressed=concStationM.pressed
                     Text {
                         text: root.tOr("MusicUI.ConcertDetail.ArtistStation.Title", "Artist Station")
                         font.family: Typography.fontFamily
@@ -1108,6 +1114,7 @@ ColumnLayout {
 
             Repeater {
                 model: root.parsedConcertTickets
+                // @style Button hover=concTvM.containsMouse pressed=concTvM.pressed morph
                 delegate: Rectangle {
                     required property var modelData
                     width: concTvTxt.implicitWidth + 24
@@ -1117,6 +1124,7 @@ ColumnLayout {
                     border.width: 1
                     border.color: root.effectiveDark ? "#1cffffff" : "#14000000"
 
+                    // @style Button kind=text hover=concTvM.containsMouse pressed=concTvM.pressed
                     Text {
                         id: concTvTxt
                         anchors.centerIn: parent
@@ -1139,6 +1147,7 @@ ColumnLayout {
         }
 
         // Grouped frosted info card (Date/Time + Venue/Address)
+        // @style "DetailPage > .card"
         Rectangle {
             visible: concertDetailHeader.formattedFullDate.length > 0 || root.concertVenueName.length > 0
             Layout.fillWidth: true
@@ -1192,6 +1201,7 @@ ColumnLayout {
                             }
                         }
 
+                        // @style Button.icon hover=concCalBtnM.containsMouse pressed=concCalBtnM.pressed morph
                         Rectangle {
                             visible: root.concertStartIso.length > 0
                             Layout.preferredWidth: 34
@@ -1287,12 +1297,14 @@ ColumnLayout {
                             }
                         }
 
+                        // @style Button.icon hover=concMapBtnM.containsMouse pressed=concMapBtnM.pressed morph
                         Rectangle {
                             Layout.preferredWidth: 34
                             Layout.preferredHeight: 34
                             radius: 17
                             color: concMapBtnM.containsMouse ? root.subtleHoverBg : root.subtleBg
 
+                            // @style Button.icon kind=icon hover=concMapBtnM.containsMouse pressed=concMapBtnM.pressed
                             SvgIcon {
                                 anchors.centerIn: parent
                                 width: 14
@@ -1475,6 +1487,7 @@ ColumnLayout {
             Layout.topMargin: Theme.mobileHeaderHeight + 8
             spacing: 14
 
+            // @style "Window Input" focus=squarePlaylistSearchInput.activeFocus
             Rectangle {
                 visible: root.isPlaylist && root.tracks.length > 0
                 Layout.fillWidth: true
@@ -1599,6 +1612,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignHCenter
             spacing: 14
 
+            // @style Button.icon hover=pShufM.containsMouse pressed=pShufM.pressed morph
             Rectangle {
                 visible: !root.isMusicVideo && !root.isStation
                 Layout.preferredWidth: 44
@@ -1606,6 +1620,7 @@ ColumnLayout {
                 radius: 22
                 color: pShufM.containsMouse ? root.subtleHoverBg : root.subtleBg
 
+                // @style Button.icon kind=icon hover=pShufM.containsMouse pressed=pShufM.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     width: 18
@@ -1625,6 +1640,7 @@ ColumnLayout {
                 }
             }
 
+            // @style Button.primary hover=pPlayM.containsMouse pressed=pPlayM.pressed morph
             Rectangle {
                 Layout.preferredWidth: 164
                 Layout.preferredHeight: 44
@@ -1637,6 +1653,7 @@ ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 8
 
+                    // @style Button.primary kind=icon hover=pPlayM.containsMouse pressed=pPlayM.pressed
                     SvgIcon {
                         width: 14
                         height: 14
@@ -1646,6 +1663,7 @@ ColumnLayout {
                         iconColor: root.effectiveDark ? "#1c1c1e" : "#ffffff"
                     }
 
+                    // @style Button.primary kind=text hover=pPlayM.containsMouse pressed=pPlayM.pressed
                     Text {
                         text: Strings.t("ASE.Web.Music.Play")
                         font.family: Typography.fontFamily
@@ -1664,6 +1682,7 @@ ColumnLayout {
                 }
             }
 
+            // @style Button.icon hover=pActionM.containsMouse pressed=pActionM.pressed morph
             Rectangle {
                 visible: !root.isStation
                 Layout.preferredWidth: 44
@@ -1671,6 +1690,7 @@ ColumnLayout {
                 radius: 22
                 color: pActionM.containsMouse ? root.subtleHoverBg : root.subtleBg
 
+                // @style Button.icon kind=icon hover=pActionM.containsMouse pressed=pActionM.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     width: 18
@@ -2949,6 +2969,7 @@ ColumnLayout {
         readonly property var firstLatestItem: (root.latestReleaseShelf && root.latestReleaseShelf.items && root.latestReleaseShelf.items.length > 0)
             ? root.latestReleaseShelf.items[0] : ({})
 
+        // @style "DetailPage > .card"
         Rectangle {
             visible: root.latestReleaseShelf !== null
             Layout.fillWidth: true
@@ -3006,6 +3027,7 @@ ColumnLayout {
                     }
                 }
 
+                // @style Button.icon hover=pLatestAddM.containsMouse pressed=pLatestAddM.pressed morph
                 Rectangle {
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 34
@@ -3013,6 +3035,7 @@ ColumnLayout {
                     radius: 17
                     color: pLatestAddM.containsMouse ? root.subtleHoverBg : root.subtleBg
 
+                    // @style Button.icon kind=icon hover=pLatestAddM.containsMouse pressed=pLatestAddM.pressed
                     SvgIcon {
                         anchors.centerIn: parent
                         width: 15
@@ -4569,6 +4592,7 @@ ColumnLayout {
 
                         Repeater {
                             model: modelData.items || []
+                            // @style "DetailPage > .card" hover=setlistCardM.containsMouse
                             delegate: Rectangle {
                                 required property var modelData
                                 Layout.fillWidth: true
@@ -4615,6 +4639,7 @@ ColumnLayout {
                                         }
                                     }
 
+                                    // @style Button.icon hover=setlistPlayM.containsMouse pressed=setlistPlayM.pressed morph
                                     Rectangle {
                                         Layout.preferredWidth: 34
                                         Layout.preferredHeight: 34
@@ -4622,6 +4647,7 @@ ColumnLayout {
                                         radius: 17
                                         color: setlistPlayM.containsMouse ? root.subtleHoverBg : root.subtleBg
 
+                                        // @style Button.icon kind=icon hover=setlistPlayM.containsMouse pressed=setlistPlayM.pressed
                                         SvgIcon {
                                             anchors.centerIn: parent
                                             anchors.horizontalCenterOffset: 1

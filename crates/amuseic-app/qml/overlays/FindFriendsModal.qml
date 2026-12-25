@@ -72,6 +72,7 @@ Item {
         NumberAnimation { duration: Theme.reducedMotion ? 0 : 150; easing.type: Easing.OutQuad }
     }
 
+    // @style SettingsModal::backdrop
     Rectangle {
         anchors.fill: parent
         color: Theme.modalScrimColor
@@ -101,6 +102,7 @@ Item {
             SpringAnimation { spring: Theme.springFast; damping: Theme.dampingFast }
         }
 
+        // @style SettingsModal kind=shadow
         RectShadow {
             radius: Theme.radiusLg
             offsetY: 16
@@ -109,13 +111,14 @@ Item {
             hollow: true
         }
 
+        // @style SettingsModal kind=backdrop
         GlassBackdrop {
             anchors.fill: parent
             visible: modal.visible && !Theme.increasedContrast && modal.backdropSource !== null
             sourceItem: modal.backdropSource
             live: modal.visible && !Theme.increasedContrast && modal.backdropSource !== null
-            blurStrength: Theme.glassBlurStrength
-            saturation: Theme.glassSaturation
+            blurStrength: Theme.effectiveGlassBlurStrength
+            saturation: Theme.effectiveGlassSaturation
             cornerRadius: Theme.radiusLg
             sourceRect: {
                 const _deps = dialogCard.x + dialogCard.y + dialogCard.width + dialogCard.height + modal.width + modal.height
@@ -125,6 +128,7 @@ Item {
             }
         }
 
+        // @style SettingsModal
         Rectangle {
             anchors.fill: parent
             radius: Theme.radiusLg
@@ -160,12 +164,14 @@ Item {
                     color: Theme.systemPrimary
                 }
 
+                // @style Button.icon hover=findFriendsCloseMouse.containsMouse pressed=findFriendsCloseMouse.pressed morph
                 Rectangle {
                     Layout.preferredWidth: 28
                     Layout.preferredHeight: 28
                     radius: 14
                     color: findFriendsCloseMouse.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary
 
+                    // @style Button.icon kind=icon hover=findFriendsCloseMouse.containsMouse pressed=findFriendsCloseMouse.pressed
                     SvgIcon {
                         anchors.centerIn: parent
                         width: 11
@@ -185,6 +191,7 @@ Item {
                 }
             }
 
+            // @style "SettingsModal Input" focus=searchInput.activeFocus
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 36
@@ -208,6 +215,7 @@ Item {
                         iconColor: Theme.systemSecondary
                     }
 
+                    // @style "SettingsModal Input" kind=text focus=searchInput.activeFocus
                     TextInput {
                         id: searchInput
                         Layout.fillWidth: true
@@ -356,6 +364,7 @@ Item {
                                 }
                             }
 
+                            // @style Button hover=followBtnMouse.containsMouse pressed=followBtnMouse.pressed morph
                             Rectangle {
                                 visible: rowItem.localFollowState !== "self" && rowItem.localFollowState !== "blockedBy"
                                 readonly property bool isFollowing: rowItem.localFollowState === "following"

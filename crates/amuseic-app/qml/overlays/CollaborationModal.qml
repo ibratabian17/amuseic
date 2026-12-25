@@ -125,6 +125,7 @@ Item {
         onTriggered: modal.linkCopied = false
     }
 
+    // @style SettingsModal::backdrop
     Rectangle {
         anchors.fill: parent
         color: Theme.modalScrimColor
@@ -156,6 +157,7 @@ Item {
             SpringAnimation { spring: Theme.springFast; damping: Theme.dampingFast }
         }
 
+        // @style SettingsModal kind=shadow
         RectShadow {
             radius: Theme.radiusLg
             offsetY: 16
@@ -164,13 +166,14 @@ Item {
             hollow: true
         }
 
+        // @style SettingsModal kind=backdrop
         GlassBackdrop {
             anchors.fill: parent
             visible: modal.visible && !Theme.increasedContrast && modal.backdropSource !== null
             sourceItem: modal.backdropSource
             live: modal.visible && !Theme.increasedContrast && modal.backdropSource !== null
-            blurStrength: Theme.glassBlurStrength
-            saturation: Theme.glassSaturation
+            blurStrength: Theme.effectiveGlassBlurStrength
+            saturation: Theme.effectiveGlassSaturation
             cornerRadius: Theme.radiusLg
             sourceRect: {
                 const _deps = dialogCard.x + dialogCard.y + dialogCard.width + dialogCard.height + modal.width + modal.height
@@ -180,6 +183,7 @@ Item {
             }
         }
 
+        // @style SettingsModal
         Rectangle {
             anchors.fill: parent
             radius: Theme.radiusLg
@@ -205,6 +209,7 @@ Item {
             anchors.right: parent.right
             height: 52
 
+            // @style Button.icon hover=closeMouse.containsMouse pressed=closeMouse.pressed morph
             Rectangle {
                 id: btnClose
                 anchors.left: parent.left
@@ -215,6 +220,7 @@ Item {
                 radius: 16
                 color: closeMouse.containsMouse ? Theme.tracklistHoverColor : "transparent"
 
+                // @style Button.icon kind=icon hover=closeMouse.containsMouse pressed=closeMouse.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     source: "qrc:/icons/ui/close.svg"
@@ -433,6 +439,7 @@ Item {
                         color: Theme.systemSecondary
                     }
 
+                    // @style Button.primary hover=startBtnMouse.containsMouse pressed=startBtnMouse.pressed morph
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.topMargin: 8
@@ -443,6 +450,7 @@ Item {
                             : Theme.keyAccentColor
                         opacity: (modal.busy || !modal.appleStoreSignedIn) ? 0.45 : 1.0
 
+                        // @style Button.primary kind=text hover=startBtnMouse.containsMouse pressed=startBtnMouse.pressed
                         Text {
                             anchors.centerIn: parent
                             text: modal.busy ? "Starting Collaboration…" : "Start Collaborating"
@@ -473,6 +481,7 @@ Item {
                     // - Visible when isHost || inviteType == 1 (AnyoneWithLink)
                     // - Enabled only when collaborationInviteUrl (ajCi) is present
                     // - NEVER calls resetCollabInviteURL; only copies/shares the current link
+                    // @style Button hover=copyLinkMouse.containsMouse pressed=copyLinkMouse.pressed morph
                     Rectangle {
                         visible: modal.isHost || modal.inviteType === 1
                         Layout.fillWidth: true
@@ -879,6 +888,7 @@ Item {
                     }
 
                     // Footer: Stop Collaboration (host) / Leave Collaboration (collaborator)
+                    // @style Button:destructive hover=stopOrLeaveMouse.containsMouse pressed=stopOrLeaveMouse.pressed morph
                     Rectangle {
                         visible: modal.isHost || modal.canEdit
                         Layout.fillWidth: true
@@ -888,6 +898,7 @@ Item {
                         color: stopOrLeaveMouse.containsMouse ? Theme.tracklistHoverColor : Theme.systemQuinary
                         opacity: (modal.busy || !modal.appleStoreSignedIn) ? 0.45 : 1.0
 
+                        // @style Button:destructive kind=text hover=stopOrLeaveMouse.containsMouse pressed=stopOrLeaveMouse.pressed
                         Text {
                             anchors.centerIn: parent
                             text: modal.busy
@@ -947,6 +958,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 8
 
+                        // @style "SettingsModal Input" focus=joinLinkInput.activeFocus
                         Rectangle {
                             Layout.fillWidth: true
                             height: 36
@@ -955,6 +967,7 @@ Item {
                             border.width: 1
                             border.color: joinLinkInput.activeFocus ? Theme.keyAccentColor : Theme.navigationBorderColor
 
+                            // @style "SettingsModal Input" kind=text
                             TextInput {
                                 id: joinLinkInput
                                 anchors.fill: parent
@@ -978,6 +991,7 @@ Item {
                             }
                         }
 
+                        // @style Button.primary hover=joinBtnMouse.containsMouse pressed=joinBtnMouse.pressed morph
                         Rectangle {
                             implicitWidth: joinBtnTxt.implicitWidth + 24
                             height: 36
@@ -987,6 +1001,7 @@ Item {
                                 : Theme.keyAccentColor
                             opacity: (modal.busy || !modal.appleStoreSignedIn || joinLinkInput.text.trim().length === 0) ? 0.45 : 1.0
 
+                            // @style Button.primary kind=text hover=joinBtnMouse.containsMouse pressed=joinBtnMouse.pressed
                             Text {
                                 id: joinBtnTxt
                                 anchors.centerIn: parent

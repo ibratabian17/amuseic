@@ -275,6 +275,18 @@ Item {
         if (name === "Modal") {
             return "\nModal {\n  border-radius: 20px;\n  border: 1px solid var(--glass-stroke);\n}\n"
         }
+        if (name === "MobileMiniPlayer") {
+            return "\nMobileMiniPlayer {\n  background: rgba(24, 24, 32, 0.90);\n  border-radius: 24px;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n}\n"
+        }
+        if (name === "MobileTabBar") {
+            return "\nMobileTabBar {\n  background: rgba(20, 20, 28, 0.90);\n  border-radius: 26px;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n}\n"
+        }
+        if (name === "TopMobileHeader") {
+            return "\nTopMobileHeader Button.icon {\n  background: rgba(24, 24, 32, 0.86);\n  border-radius: 999px;\n}\n"
+        }
+        if (name === "VideoPlayer") {
+            return "\nVideoPlayer > .controls {\n  background: rgba(255, 255, 255, 0.16);\n  border-radius: 999px;\n}\n"
+        }
         return "\n" + name + " {\n  border-radius: 14px;\n}\n"
     }
 

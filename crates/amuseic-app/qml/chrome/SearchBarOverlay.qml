@@ -121,8 +121,8 @@ Item {
                 opacity: root.isScrolled ? 1.0 : 0.0
                 sourceItem: root.backdropSource
                 live: root.visible && visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: searchPill.radius
                 sourceRect: {
                     const _deps = root.x + root.y + root.width + innerContainer.x + searchPill.x + searchPill.y + searchPill.width + searchPill.height
@@ -277,8 +277,8 @@ Item {
                 opacity: root.isScrolled ? 1.0 : 0.0
                 sourceItem: root.backdropSource
                 live: root.visible && visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: scopeToggle.radius
                 sourceRect: {
                     const _deps = root.x + root.y + root.width + innerContainer.x + scopeToggle.x + scopeToggle.y + scopeToggle.width + scopeToggle.height
@@ -416,8 +416,8 @@ Item {
                 visible: suggestionsPopup.visible && !Theme.increasedContrast && root.backdropSource !== null
                 sourceItem: root.backdropSource
                 live: root.visible && suggestionsPopup.visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: 12
                 sourceRect: {
                     const _deps = root.x + root.y + root.width + innerContainer.x + suggestionsPopup.x + suggestionsPopup.y + suggestionsPopup.width + suggestionsPopup.height

@@ -421,6 +421,7 @@ ColumnLayout {
             Layout.rightMargin: 0
             spacing: 10
 
+            // @style "LibraryPage > .title"
             Text {
                 Layout.fillWidth: true
                 text: Strings.t("ASE.Web.Music.Your.Library")
@@ -431,6 +432,7 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
 
+            // @style Button.icon hover=newPlBtnM.containsMouse pressed=newPlBtnM.pressed morph
             Rectangle {
                 Layout.preferredWidth: 38
                 Layout.preferredHeight: 38
@@ -439,6 +441,7 @@ ColumnLayout {
                 border.width: 1
                 border.color: Theme.navigationBorderColor
 
+                // @style Button.icon kind=icon hover=newPlBtnM.containsMouse pressed=newPlBtnM.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     width: 18
@@ -480,6 +483,7 @@ ColumnLayout {
 
                         ArtworkImage {
                             anchors.fill: parent
+                            // @style-prop Card borderRadius
                             cornerRadius: 12
                             sourceUrl: modelData.artwork_url || ""
                             bgColor: modelData.bg_color || ""
@@ -529,6 +533,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 50
 
+                    // @style "LibraryPage > .item" hover=hubCatM.containsMouse pressed=hubCatM.pressed
                     Rectangle {
                         anchors.fill: parent
                         radius: 10
@@ -541,6 +546,7 @@ ColumnLayout {
                         anchors.rightMargin: 4
                         spacing: 14
 
+                        // @style "LibraryPage > .item" kind=icon hover=hubCatM.containsMouse pressed=hubCatM.pressed
                         SvgIcon {
                             Layout.preferredWidth: 22
                             Layout.preferredHeight: 22
@@ -550,6 +556,7 @@ ColumnLayout {
                             iconColor: Theme.systemPrimary
                         }
 
+                        // @style "LibraryPage > .item" kind=text hover=hubCatM.containsMouse pressed=hubCatM.pressed
                         Text {
                             Layout.fillWidth: true
                             text: modelData.label

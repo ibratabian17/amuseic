@@ -107,8 +107,8 @@ Item {
                 opacity: root.isScrolled ? 1.0 : 0.7
                 sourceItem: root.backdropSource
                 live: root.visible && visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: collabEditPill.radius
                 sourceRect: {
                     const _deps = root.x + root.y + root.width + controlsRow.x + controlsRow.y + collabEditPill.x + collabEditPill.y + collabEditPill.width + collabEditPill.height
@@ -228,8 +228,8 @@ Item {
                 opacity: root.isScrolled ? 1.0 : 0.7
                 sourceItem: root.backdropSource
                 live: root.visible && visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: actionsPill.radius
                 sourceRect: {
                     const _deps = root.x + root.y + root.width + controlsRow.x + controlsRow.y + actionsPill.x + actionsPill.y + actionsPill.width + actionsPill.height
@@ -376,8 +376,8 @@ Item {
                 opacity: root.isScrolled ? 1.0 : 0.7
                 sourceItem: root.backdropSource
                 live: root.visible && visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: searchPill.radius
                 sourceRect: {
                     const _deps = root.x + root.y + root.width + controlsRow.x + controlsRow.y + searchPill.x + searchPill.y + searchPill.width + searchPill.height
@@ -530,8 +530,8 @@ Item {
             visible: sortMenuPanel.visible && !Theme.increasedContrast && root.backdropSource !== null
             sourceItem: root.backdropSource
             live: root.visible && sortMenuPanel.visible && !Theme.increasedContrast && root.backdropSource !== null
-            blurStrength: Theme.glassBlurStrength
-            saturation: Theme.glassSaturation
+            blurStrength: Theme.effectiveGlassBlurStrength
+            saturation: Theme.effectiveGlassSaturation
             cornerRadius: sortMenuPanel.radius
             sourceRect: {
                 if (!visible) return Qt.rect(0, 0, 1, 1)

@@ -132,10 +132,10 @@ pub fn seed_bundled_themes() {
         return;
     };
     for (slug, seed_ver, css, slots) in [
-        ("retro", "v1", RETRO_THEME_CSS, &[][..]),
+        ("retro", "v2", RETRO_THEME_CSS, &[][..]),
         (
             "material-you-3-expressive",
-            "v2",
+            "v3",
             MATERIAL_3_EXPRESSIVE_CSS,
             &[
                 ("ProgressSlider.qml", MATERIAL_3_PROGRESS_SLIDER_SLOT),
@@ -157,6 +157,7 @@ pub fn seed_bundled_themes() {
             let existing = std::fs::read_to_string(&css_path).unwrap_or_default();
             existing.contains("@version 1.0.0")
                 || existing.contains("@version 1.1.0")
+                || existing.contains("@version 1.2.0")
                 || existing.contains("@version 2.0.0")
                 || existing.contains("@version 3.0.0")
                 || existing.contains("@version 3.1.0")
@@ -2318,8 +2319,14 @@ fn canonical_component_name(raw_base: &str) -> Option<&'static str> {
         "searchbaroverlay" | "search-bar-overlay" | "search-bar" | "searchbar" => {
             Some("SearchBarOverlay")
         }
+        "librarybaroverlay" | "library-bar-overlay" | "library-bar" => Some("LibraryBarOverlay"),
+        "playlistbaroverlay" | "playlist-bar-overlay" | "playlist-bar" => {
+            Some("PlaylistBarOverlay")
+        }
         "footer" => Some("Footer"),
         "topmobileheader" | "top-mobile-header" | "mobile-header" => Some("TopMobileHeader"),
+        "mobileminiplayer" | "mobile-mini-player" | "mini-player-bar" => Some("MobileMiniPlayer"),
+        "mobiletabbar" | "mobile-tab-bar" | "tab-bar" | "tabbar" => Some("MobileTabBar"),
         "linuxwindowcontrols" | "linux-window-controls" | "window-controls" => {
             Some("LinuxWindowControls")
         }
@@ -2333,7 +2340,12 @@ fn canonical_component_name(raw_base: &str) -> Option<&'static str> {
         "casttvview" | "cast-tv-view" => Some("CastTvView"),
         "artistbiomodal" | "artist-bio-modal" | "artist-bio" => Some("ArtistBioModal"),
         "authoauthmodal" | "auth-oauth-modal" | "auth-modal" => Some("AuthOAuthModal"),
+        "collaborationmodal" | "collaboration-modal" | "collab-modal" => Some("CollaborationModal"),
         "editplaylistmodal" | "edit-playlist-modal" | "edit-playlist" => Some("EditPlaylistModal"),
+        "explicitcontentmodal" | "explicit-content-modal" => Some("ExplicitContentModal"),
+        "findfriendsmodal" | "find-friends-modal" => Some("FindFriendsModal"),
+        "handoffintromodal" | "handoff-intro-modal" => Some("HandoffIntroModal"),
+        "handoffsetup" | "handoff-setup" => Some("HandoffSetup"),
         "localeswitchermodal" | "locale-switcher-modal" | "locale-switcher" => {
             Some("LocaleSwitcherModal")
         }
@@ -4327,5 +4339,42 @@ mod tests {
         assert!((eval_calc_expr("12pt").unwrap() - 15.999996).abs() < 1e-6);
         assert_eq!(eval_calc_expr("10 / 0"), None);
         assert_eq!(eval_calc_expr(""), None);
+    }
+
+    #[test]
+    fn canonical_component_name_recognizes_mobile_and_modal_selectors() {
+        assert_eq!(
+            canonical_component_name("MobileMiniPlayer"),
+            Some("MobileMiniPlayer")
+        );
+        assert_eq!(
+            canonical_component_name("mobile-mini-player"),
+            Some("MobileMiniPlayer")
+        );
+        assert_eq!(
+            canonical_component_name("MobileTabBar"),
+            Some("MobileTabBar")
+        );
+        assert_eq!(canonical_component_name("tab-bar"), Some("MobileTabBar"));
+        assert_eq!(
+            canonical_component_name("CollaborationModal"),
+            Some("CollaborationModal")
+        );
+        assert_eq!(
+            canonical_component_name("FindFriendsModal"),
+            Some("FindFriendsModal")
+        );
+        assert_eq!(
+            canonical_component_name("ExplicitContentModal"),
+            Some("ExplicitContentModal")
+        );
+        assert_eq!(
+            canonical_component_name("HandoffIntroModal"),
+            Some("HandoffIntroModal")
+        );
+        assert_eq!(
+            canonical_component_name("HandoffSetup"),
+            Some("HandoffSetup")
+        );
     }
 }

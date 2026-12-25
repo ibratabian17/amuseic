@@ -26,11 +26,17 @@ Item {
                 if (Theme.isDark) return root.pressed ? "#ff141414" : "#ff0a0a0a"
                 return root.pressed ? "#ffe6e6e6" : "#ffdcdcdc"
             }
+            if (root.blurDisabled) {
+                return root.pressed ? Theme.systemQuaternary : Theme.glassMaterialBackground
+            }
             if (Theme.isDark) return root.pressed ? "#99282828" : "#80282828"
             return root.pressed ? "#99f6f6f6" : "#7af6f6f6"
         }
         if (Theme.increasedContrast) {
             return root.hovered ? "#ff0a0a0a" : "#ff000000"
+        }
+        if (root.blurDisabled) {
+            return root.hovered ? Theme.systemQuaternary : Theme.glassMaterialBackground
         }
         return root.hovered ? "#80282828" : "#66282828"
     }
@@ -39,9 +45,11 @@ Item {
     property int borderWidth: 0
     property bool active: root.visible
 
+    readonly property bool blurDisabled: Theme.effectiveGlassBlurStrength <= 0.001
     readonly property bool windowActive: Window.window !== null && Window.window.visible && Window.window.visibility !== Window.Minimized
     readonly property bool liveCapture: root.active
         && root.visible
+        && !root.blurDisabled
         && root.windowActive
         && root.sourceItem !== null
         && !Theme.increasedContrast

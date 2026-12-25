@@ -239,6 +239,7 @@ ColumnLayout {
         Layout.topMargin: Theme.mobileHeaderHeight + 4
         spacing: 14
 
+        // @style "SearchPage > .title"
         Text {
             Layout.fillWidth: true
             text: Strings.t("ASE.Web.Music.Search.Pageheader")
@@ -249,6 +250,7 @@ ColumnLayout {
             elide: Text.ElideRight
         }
 
+        // @style "Window Input" focus=portraitSearchInput.activeFocus
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 44
@@ -278,6 +280,7 @@ ColumnLayout {
                     iconColor: Theme.systemSecondary
                 }
 
+                // @style "Window Input" kind=text
                 TextInput {
                     id: portraitSearchInput
                     Layout.fillWidth: true
@@ -348,6 +351,7 @@ ColumnLayout {
                     { key: "apple_music", label: Strings.t("ASE.Web.Music.AppleMusic") },
                     { key: "library", label: Strings.t("ASE.Web.Music.Your.Library") }
                 ]
+                // @style "SearchPage > .pill" selected=selected morph
                 delegate: Rectangle {
                     required property var modelData
                     readonly property bool selected: root.searchScope === modelData.key
@@ -356,6 +360,7 @@ ColumnLayout {
                     radius: 16
                     color: selected ? Theme.accentColor : (Theme.isDark ? "#1affffff" : "#0f000000")
 
+                    // @style "SearchPage > .pill" kind=text selected=selected
                     Text {
                         anchors.centerIn: parent
                         text: modelData.label

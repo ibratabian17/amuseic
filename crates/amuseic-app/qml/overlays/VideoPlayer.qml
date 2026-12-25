@@ -2057,6 +2057,7 @@ Window {
                             Layout.fillWidth: true
                             spacing: 10
 
+                            // @style VideoPlayer kind=text
                             Text {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
@@ -2094,6 +2095,7 @@ Window {
                             Item { Layout.fillWidth: true }
                         }
 
+                        // @style "VideoPlayer > .subtitle" kind=text
                         Text {
                             Layout.fillWidth: true
                             visible: text.length > 0
@@ -2112,6 +2114,7 @@ Window {
                         spacing: 8
 
                         // Volume mute + inline slider
+                        // @style "VideoPlayer > .controls" hover=muteBtnMouse.containsMouse pressed=muteBtnMouse.pressed morph
                         Rectangle {
                             width: 34
                             height: 34
@@ -2119,6 +2122,7 @@ Window {
                             color: muteBtnMouse.pressed ? "#38ffffff" : (muteBtnMouse.containsMouse ? "#22ffffff" : "transparent")
                             Behavior on color { ColorAnimation { duration: 120 } }
 
+                            // @style "VideoPlayer > .controls" kind=icon hover=muteBtnMouse.containsMouse pressed=muteBtnMouse.pressed
                             SvgIcon {
                                 anchors.centerIn: parent
                                 width: 17
@@ -2168,6 +2172,7 @@ Window {
                                     width: parent.width * volFrac
                                     height: parent.height
                                     radius: parent.radius
+                                    // @style-prop "Slider::track:active" background
                                     color: "#f2ffffff"
                                 }
                             }
@@ -2202,6 +2207,7 @@ Window {
                         }
 
                         // Audio track switcher button
+                        // @style "VideoPlayer > .controls" hover=audioBtnMouse.containsMouse pressed=audioBtnMouse.pressed selected=isHighlighted morph
                         Rectangle {
                             id: audioTrackBtn
                             readonly property bool isHighlighted: root.audioMenuOpen
@@ -2213,6 +2219,7 @@ Window {
                                 : (audioBtnMouse.pressed ? "#38ffffff" : (audioBtnMouse.containsMouse ? "#24ffffff" : "transparent"))
                             Behavior on color { ColorAnimation { duration: 120 } }
 
+                            // @style "VideoPlayer > .controls" kind=icon hover=audioBtnMouse.containsMouse pressed=audioBtnMouse.pressed selected=audioTrackBtn.isHighlighted
                             SvgIcon {
                                 anchors.centerIn: parent
                                 width: 17
@@ -2238,6 +2245,7 @@ Window {
                         }
 
                         // Subtitles / CC button
+                        // @style "VideoPlayer > .controls" hover=ccBtnMouse.containsMouse pressed=ccBtnMouse.pressed selected=isHighlighted morph
                         Rectangle {
                             id: ccTrackBtn
                             readonly property bool ccActive: root.selectedSubtitleIndex >= 0 && root.subtitleTracks.length > 0
@@ -2250,6 +2258,7 @@ Window {
                                 : (ccBtnMouse.pressed ? "#38ffffff" : (ccBtnMouse.containsMouse ? "#24ffffff" : "transparent"))
                             Behavior on color { ColorAnimation { duration: 120 } }
 
+                            // @style "VideoPlayer > .controls" kind=icon hover=ccBtnMouse.containsMouse pressed=ccBtnMouse.pressed selected=ccTrackBtn.isHighlighted
                             SvgIcon {
                                 anchors.centerIn: parent
                                 width: 17
@@ -2277,6 +2286,7 @@ Window {
                         }
 
                         // Fullscreen toggle button
+                        // @style "VideoPlayer > .controls" hover=fsBtnMouse.containsMouse pressed=fsBtnMouse.pressed morph
                         Rectangle {
                             width: 34
                             height: 34
@@ -2284,6 +2294,7 @@ Window {
                             color: fsBtnMouse.pressed ? "#38ffffff" : (fsBtnMouse.containsMouse ? "#24ffffff" : "transparent")
                             Behavior on color { ColorAnimation { duration: 120 } }
 
+                            // @style "VideoPlayer > .controls" kind=icon hover=fsBtnMouse.containsMouse pressed=fsBtnMouse.pressed
                             SvgIcon {
                                 anchors.centerIn: parent
                                 width: 16
@@ -2353,6 +2364,7 @@ Window {
                                 width: parent.width * root.displayFraction
                                 height: parent.height
                                 radius: parent.radius
+                                // @style-prop "Slider::track:active" background
                                 color: "#ffffff"
                             }
                         }

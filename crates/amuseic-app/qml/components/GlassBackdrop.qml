@@ -9,14 +9,15 @@ Item {
     property Item sourceItem: null
     property rect sourceRect: Qt.rect(0, 0, 1, 1)
     property bool live: true
-    property real blurStrength: Theme.glassBlurStrength
-    property real saturation: Theme.glassSaturation
+    property real blurStrength: Theme.effectiveGlassBlurStrength
+    property real saturation: Theme.effectiveGlassSaturation
     property real downscale: 1.0
     property int iterations: 4
     property real cornerRadius: 0.0
 
+    readonly property bool blurActive: root.blurStrength > 0.001
     readonly property bool windowActive: Window.window !== null && Window.window.visible && Window.window.visibility !== Window.Minimized
-    readonly property bool activeCapture: root.visible && root.live && root.windowActive && root.sourceItem !== null && root.width > 0 && root.height > 0
+    readonly property bool activeCapture: root.visible && root.blurActive && root.live && root.windowActive && root.sourceItem !== null && root.width > 0 && root.height > 0
     readonly property bool directLayerSource: root.sourceItem !== null && root.sourceItem.layer.enabled
     readonly property bool needsFallbackCapture: root.activeCapture && !root.directLayerSource
     readonly property real captureDpr: (Window.window && Window.window.devicePixelRatio > 0) ? Math.min(2.0, Window.window.devicePixelRatio) : 1.0
@@ -40,7 +41,7 @@ Item {
     DualKawaseRhiBackdrop {
         id: kawaseRhi
         anchors.fill: parent
-        visible: root.visible && root.sourceItem !== null
+        visible: root.visible && root.blurActive && root.sourceItem !== null
         textureSource: root.directLayerSource ? root.sourceItem : captureSource
         sourceRect: root.directLayerSource ? root.sourceRect : Qt.rect(0, 0, 0, 0)
         blurStrength: root.blurStrength

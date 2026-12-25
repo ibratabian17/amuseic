@@ -210,7 +210,7 @@ Item {
             visible: root.visible && langPopover.visible && !Theme.increasedContrast
             sourceItem: drawerBackdropContent
             live: root.visible && langPopover.visible && !Theme.increasedContrast
-            blurStrength: 0.45
+            blurStrength: Math.min(0.45, Theme.effectiveGlassBlurStrength)
             saturation: 1.0
             iterations: 3
             cornerRadius: Theme.radiusMd
@@ -382,7 +382,7 @@ Item {
             visible: root.visible && optionsPopover.visible && !Theme.increasedContrast
             sourceItem: drawerBackdropContent
             live: root.visible && optionsPopover.visible && !Theme.increasedContrast
-            blurStrength: 0.45
+            blurStrength: Math.min(0.45, Theme.effectiveGlassBlurStrength)
             saturation: 1.0
             iterations: 3
             cornerRadius: 8
@@ -621,7 +621,7 @@ Item {
                 visible: root.visible && offsetTriggerBtn.visible
                 sourceItem: drawerBackdropContent
                 live: root.visible && offsetTriggerBtn.visible
-                blurStrength: 0.45
+                blurStrength: Math.min(0.45, Theme.effectiveGlassBlurStrength)
                 saturation: 1.0
                 iterations: 3
                 cornerRadius: 12
@@ -682,7 +682,7 @@ Item {
                 visible: root.visible && langTriggerBtn.visible
                 sourceItem: drawerBackdropContent
                 live: root.visible && langTriggerBtn.visible
-                blurStrength: 0.45
+                blurStrength: Math.min(0.45, Theme.effectiveGlassBlurStrength)
                 saturation: 1.0
                 iterations: 3
                 cornerRadius: 12
@@ -845,7 +845,7 @@ Item {
                         visible: root.visible && drawerSingPlatter.visible
                         sourceItem: drawerBackdropContent
                         live: root.visible && drawerSingPlatter.visible
-                        blurStrength: 0.45
+                        blurStrength: Math.min(0.45, Theme.effectiveGlassBlurStrength)
                         saturation: 1.0
                         iterations: 3
                         cornerRadius: 0

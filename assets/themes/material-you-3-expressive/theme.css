@@ -1,7 +1,7 @@
 /*
  * @name Material You 3 Expressive
  * @author AMuseic
- * @version 1.1.0
+ * @version 1.2.0
  * @description Authentic Material 3 Expressive: opaque tonal elevation, 10-step shape scale, spring shape-morphing controls, 52x32 M3 switches, and wavy expressive sliders.
  * @disable ambient-tint, accent-color
  */
@@ -856,6 +856,177 @@ FullscreenPlayer {
       width: 4px;
       height: 32px;
       background: var(--md-fs-primary);
+    }
+  }
+}
+
+MobileMiniPlayer {
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  border: 0;
+  border-radius: var(--md-corner-xl);
+  backdrop-filter: none;
+  box-shadow: 0 6px 24px var(--glass-shadow);
+  transition-duration: 240ms;
+
+  > .artwork {
+    border-radius: var(--md-corner-sm);
+  }
+
+  > .subtitle {
+    color: var(--md-on-surface-variant);
+  }
+
+  > .controls {
+    background: var(--md-surface-container-highest);
+    color: var(--md-on-surface-variant);
+    border-radius: var(--md-corner-full);
+    transition-duration: 240ms;
+
+    &:hover {
+      background: color-mix(in srgb, var(--md-surface-container-highest) 90%, var(--md-on-surface) 10%);
+      color: var(--md-on-surface);
+    }
+
+    &:active {
+      border-radius: var(--md-corner-sm);
+    }
+  }
+}
+
+MobileTabBar {
+  background: var(--md-surface-container-low);
+  color: var(--md-on-surface);
+  border: 0;
+  border-radius: var(--md-corner-xl);
+  backdrop-filter: none;
+  box-shadow: 0 6px 24px var(--glass-shadow);
+
+  > .item {
+    border-radius: var(--md-corner-full);
+    color: var(--md-on-surface-variant);
+    transition-duration: 240ms;
+
+    > .icon {
+      color: var(--md-on-surface-variant);
+    }
+
+    &:hover {
+      background: var(--md-surface-container-high);
+      color: var(--md-on-surface);
+    }
+
+    &:selected {
+      background: var(--md-secondary-container);
+      color: var(--md-on-secondary-container);
+
+      > .icon {
+        color: var(--md-on-secondary-container);
+      }
+    }
+
+    &:active {
+      border-radius: var(--md-corner-lg);
+    }
+  }
+}
+
+TopMobileHeader {
+  Button.icon {
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    border: 0;
+    border-radius: var(--md-corner-full);
+    backdrop-filter: none;
+    box-shadow: 0 4px 16px var(--glass-shadow);
+    transition-duration: 240ms;
+
+    &:hover {
+      background: var(--md-surface-container-highest);
+      color: var(--md-on-surface);
+    }
+
+    &:active {
+      border-radius: var(--md-corner-md);
+    }
+  }
+}
+
+VideoPlayer {
+  > .controls {
+    background: var(--md-fs-secondary-container);
+    color: var(--md-fs-on-secondary-container);
+    border-radius: var(--md-corner-full);
+    transition-duration: 240ms;
+
+    &:hover {
+      background: var(--md-fs-surface-container-highest);
+      color: var(--md-fs-on-surface);
+    }
+
+    &:selected {
+      background: var(--md-fs-primary);
+      color: var(--md-fs-on-primary);
+      border-radius: var(--md-corner-md);
+    }
+
+    &:active {
+      border-radius: var(--md-corner-sm);
+    }
+  }
+}
+
+CatalogPage {
+  > .pill {
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    border: 0;
+    border-radius: var(--md-corner-full);
+    transition-duration: 220ms;
+
+    &:hover {
+      background: var(--md-surface-container-highest);
+      color: var(--md-on-surface);
+    }
+
+    &:selected {
+      background: var(--md-secondary-container);
+      color: var(--md-on-secondary-container);
+      border-radius: var(--md-corner-md);
+    }
+  }
+
+  > .item {
+    border-radius: var(--md-corner-md);
+
+    &:hover {
+      background: var(--md-surface-container);
+    }
+  }
+}
+
+SearchPage {
+  > .pill {
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface-variant);
+    border: 0;
+    border-radius: var(--md-corner-full);
+    transition-duration: 220ms;
+
+    &:selected {
+      background: var(--md-secondary-container);
+      color: var(--md-on-secondary-container);
+      border-radius: var(--md-corner-md);
+    }
+  }
+}
+
+LibraryPage {
+  > .item {
+    border-radius: var(--md-corner-md);
+
+    &:hover {
+      background: var(--md-surface-container);
     }
   }
 }

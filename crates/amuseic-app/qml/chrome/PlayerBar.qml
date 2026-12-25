@@ -463,8 +463,8 @@ Item {
                 visible: sleepTimerPanel.visible && !Theme.increasedContrast && root.backdropSource !== null
                 sourceItem: root.backdropSource
                 live: sleepTimerPanel.visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: Theme.radiusMd
                 sourceRect: {
                     const _deps = sleepTimerPanel.x + sleepTimerPanel.y + sleepTimerPanel.width + sleepTimerPanel.height + root.x + root.y

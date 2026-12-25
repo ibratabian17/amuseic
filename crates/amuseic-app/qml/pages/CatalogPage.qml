@@ -390,12 +390,14 @@ ColumnLayout {
                 }
             }
 
+            // @style Button.primary hover=replayBtnM.containsMouse pressed=replayBtnM.pressed morph
             Rectangle {
                 Layout.preferredWidth: replayBtnTxt.implicitWidth + 28
                 Layout.preferredHeight: 36
                 radius: 18
                 color: replayBtnM.containsMouse ? Qt.darker(Theme.systemRed, 1.08) : Theme.systemRed
 
+                // @style Button.primary kind=text hover=replayBtnM.containsMouse pressed=replayBtnM.pressed
                 Text {
                     id: replayBtnTxt
                     anchors.centerIn: parent
@@ -494,6 +496,7 @@ ColumnLayout {
 
             Repeater {
                 model: root.chartKinds
+                // @style "CatalogPage > .pill" hover=ckM.containsMouse selected=active morph
                 delegate: Rectangle {
                     required property var modelData
                     readonly property bool active: (root.chartKind || "") === modelData.key
@@ -502,6 +505,7 @@ ColumnLayout {
                     radius: 15
                     color: active ? Theme.systemRed : (ckM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
 
+                    // @style "CatalogPage > .pill" kind=text hover=ckM.containsMouse selected=active
                     Text {
                         id: ckTxt
                         anchors.centerIn: parent
@@ -524,6 +528,7 @@ ColumnLayout {
                 }
             }
 
+            // @style "CatalogPage > .pill" hover=chartGenreM.containsMouse selected=isFiltered morph
             Rectangle {
                 readonly property bool isFiltered: (root.chartGenreId || "").length > 0
                 width: chartGenreRow.implicitWidth + 22
@@ -536,6 +541,7 @@ ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 6
 
+                    // @style "CatalogPage > .pill" kind=text hover=chartGenreM.containsMouse selected=parent.parent.isFiltered
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.genreLabelFor(root.chartGenreId, "All Genres")
@@ -545,6 +551,7 @@ ColumnLayout {
                         color: parent.parent.isFiltered ? "#ffffff" : Theme.systemPrimary
                     }
 
+                    // @style "CatalogPage > .pill" kind=icon hover=chartGenreM.containsMouse selected=parent.parent.isFiltered
                     SvgIcon {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 9
@@ -584,6 +591,7 @@ ColumnLayout {
 
                 Repeater {
                     model: root.musicGenres
+                    // @style "CatalogPage > .pill" hover=cgfM.containsMouse selected=active morph
                     delegate: Rectangle {
                         required property var modelData
                         readonly property bool active: (root.chartGenreId || "") === modelData.id
@@ -592,6 +600,7 @@ ColumnLayout {
                         radius: 14
                         color: active ? Theme.systemRed : (cgfM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
 
+                        // @style "CatalogPage > .pill" kind=text hover=cgfM.containsMouse selected=active
                         Text {
                             id: cgfTxt
                             anchors.centerIn: parent
@@ -629,6 +638,7 @@ ColumnLayout {
             spacing: 8
 
             // Location pill
+            // @style "CatalogPage > .pill" hover=locChipM.containsMouse selected=isFiltered morph
             Rectangle {
                 readonly property bool isFiltered: (root.concertGeoHash || "").length > 0
                 width: locChipRow.implicitWidth + 28
@@ -645,6 +655,7 @@ ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 6
 
+                    // @style "CatalogPage > .pill" kind=icon hover=locChipM.containsMouse selected=parent.parent.isFiltered
                     SvgIcon {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 13
@@ -655,6 +666,7 @@ ColumnLayout {
                         iconColor: parent.parent.isFiltered ? "#ffffff" : Theme.systemPrimary
                     }
 
+                    // @style "CatalogPage > .pill" kind=text hover=locChipM.containsMouse selected=parent.parent.isFiltered
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.activeCityLabel()
@@ -683,6 +695,7 @@ ColumnLayout {
             }
 
             // Dates pill
+            // @style "CatalogPage > .pill" hover=dateChipM.containsMouse selected=isFiltered morph
             Rectangle {
                 readonly property bool isFiltered: (root.concertDatePreset || "all") !== "all"
                 width: dateChipRow.implicitWidth + 28
@@ -699,6 +712,7 @@ ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 6
 
+                    // @style "CatalogPage > .pill" kind=text hover=dateChipM.containsMouse selected=parent.parent.isFiltered
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.activeDateLabel()
@@ -724,6 +738,7 @@ ColumnLayout {
             }
 
             // Genres pill
+            // @style "CatalogPage > .pill" hover=genreChipM.containsMouse selected=isFiltered morph
             Rectangle {
                 readonly property bool isFiltered: (root.concertGenreId || "").length > 0
                 width: genreChipRow.implicitWidth + 28
@@ -740,6 +755,7 @@ ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 6
 
+                    // @style "CatalogPage > .pill" kind=text hover=genreChipM.containsMouse selected=parent.parent.isFiltered
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.genreLabelFor(root.concertGenreId, root.tOr("MusicUI.ConcertsHub.FacetItem.Genre", Strings.t("Amuseic.Library.Genres")))
@@ -765,6 +781,7 @@ ColumnLayout {
         }
 
         // Location Search + Recents Popover
+        // @style ContextMenu
         Rectangle {
             visible: root.cityMenuOpen
             Layout.maximumWidth: 340
@@ -784,6 +801,7 @@ ColumnLayout {
                 spacing: 10
 
                 // Search input
+                // @style "Window Input" focus=locSearchInput.activeFocus
                 Rectangle {
                     Layout.fillWidth: true
                     height: 34
@@ -1087,6 +1105,7 @@ ColumnLayout {
         }
 
         // Dates Popover (Presets + Interactive Monthly Calendar)
+        // @style ContextMenu
         Rectangle {
             visible: root.dateMenuOpen
             Layout.maximumWidth: 340
@@ -1317,6 +1336,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 8
 
+                    // @style Button hover=clearDateM.containsMouse pressed=clearDateM.pressed morph
                     Rectangle {
                         visible: root.pendingDatePreset.length > 0 || root.pendingStartIso.length > 0 || (root.concertDatePreset || "all") !== "all"
                         Layout.preferredWidth: clearDateTxt.implicitWidth + 24
@@ -1324,6 +1344,7 @@ ColumnLayout {
                         radius: 18
                         color: clearDateM.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary
 
+                        // @style Button kind=text hover=clearDateM.containsMouse pressed=clearDateM.pressed
                         Text {
                             id: clearDateTxt
                             anchors.centerIn: parent
@@ -1349,6 +1370,7 @@ ColumnLayout {
                         }
                     }
 
+                    // @style Button.primary hover=applyDateM.containsMouse pressed=applyDateM.pressed morph
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 36
@@ -1358,6 +1380,7 @@ ColumnLayout {
                             ? (applyDateM.containsMouse ? "#0066D6" : "#007AFF")
                             : Theme.systemQuaternary
 
+                        // @style Button.primary kind=text hover=applyDateM.containsMouse pressed=applyDateM.pressed
                         Text {
                             anchors.centerIn: parent
                             text: root.tOr("MusicUI.ConcertsHub.Filter.Sheet.Submit", "Show Concerts")
@@ -1391,6 +1414,7 @@ ColumnLayout {
         }
 
         // Genres Scrollable Dropdown Popover
+        // @style ContextMenu
         Rectangle {
             visible: root.genreMenuOpen
             Layout.preferredWidth: 220
@@ -1622,6 +1646,7 @@ ColumnLayout {
                             Rectangle {
                                 id: posterCard
                                 anchors.fill: parent
+                                // @style-prop Card borderRadius
                                 radius: 14
                                 clip: true
                                 color: (modelData.bg_color && modelData.bg_color.length > 0) ? ("#" + modelData.bg_color.replace(/^#/, "")) : "#1c1c1e"
@@ -1836,6 +1861,7 @@ ColumnLayout {
 
                         Repeater {
                             model: modelData.items || []
+                            // @style "CatalogPage > .item" hover=concRowM.containsMouse
                             delegate: Rectangle {
                                 required property var modelData
                                 readonly property var badge: root.badgePartsFor(modelData)

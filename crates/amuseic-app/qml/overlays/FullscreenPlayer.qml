@@ -898,6 +898,7 @@ Item {
                 }
             }
 
+            // @style "FullscreenPlayer > .controls" hover=pTopFavM.containsMouse pressed=pTopFavM.pressed morph
             Rectangle {
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
@@ -907,6 +908,7 @@ Item {
                     : (pTopFavM.pressed ? "#44ffffff" : (pTopFavM.containsMouse ? "#38ffffff" : "#24ffffff"))
                 Behavior on color { ColorAnimation { duration: 110 } }
 
+                // @style "FullscreenPlayer > .controls" kind=icon hover=pTopFavM.containsMouse pressed=pTopFavM.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     width: root.isFavorited ? 30 : 14
@@ -928,6 +930,7 @@ Item {
                 }
             }
 
+            // @style "FullscreenPlayer > .controls" hover=pTopMoreM.containsMouse pressed=pTopMoreM.pressed morph
             Rectangle {
                 id: pTopMoreBtn
                 Layout.preferredWidth: 28
@@ -936,6 +939,7 @@ Item {
                 color: pTopMoreM.pressed ? "#44ffffff" : (pTopMoreM.containsMouse ? "#38ffffff" : "#24ffffff")
                 Behavior on color { ColorAnimation { duration: 110 } }
 
+                // @style "FullscreenPlayer > .controls" kind=icon hover=pTopMoreM.containsMouse pressed=pTopMoreM.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     width: 14
@@ -1037,6 +1041,7 @@ Item {
                 NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
             }
 
+            // @style "FullscreenPlayer > .artwork" kind=shadow keep-spread
             RectShadow {
                 radius: Math.round(portraitMorphArtwork.artRadius)
                 offsetY: portraitMorphArtwork.compactMode ? 4 : 16
@@ -1250,7 +1255,9 @@ Item {
                 subtleBg: "#1affffff"
                 hoverBg: "#1affffff"
                 dividerColor: "#18ffffff"
+                // @style-prop "FullscreenPlayer > .controls:selected" background
                 activePillBg: "#e6ffffff"
+                // @style-prop "FullscreenPlayer > .controls:selected" color
                 activePillFg: "#1c1c1e"
                 clearColor: Theme.destructiveColor
                 dragGhostBg: "#48222228"
@@ -1890,8 +1897,8 @@ Item {
             visible: fsLangPopover.visible && !Theme.increasedContrast
             sourceItem: fsBackdropAndLyrics
             live: fsLangPopover.visible && !Theme.increasedContrast
-            blurStrength: Theme.glassBlurStrength
-            saturation: Theme.glassSaturation
+            blurStrength: Theme.effectiveGlassBlurStrength
+            saturation: Theme.effectiveGlassSaturation
             cornerRadius: 12
             sourceRect: {
                 const _deps = fsLangPopover.x + fsLangPopover.y + fsLangPopover.width + fsLangPopover.height + root.width + root.height
@@ -2067,8 +2074,8 @@ Item {
             visible: fsAudioPopover.visible && !Theme.increasedContrast
             sourceItem: fsBackdropAndLyrics
             live: fsAudioPopover.visible && !Theme.increasedContrast
-            blurStrength: Theme.glassBlurStrength
-            saturation: Theme.glassSaturation
+            blurStrength: Theme.effectiveGlassBlurStrength
+            saturation: Theme.effectiveGlassSaturation
             cornerRadius: 14
             sourceRect: {
                 const _deps = fsAudioPopover.x + fsAudioPopover.y + fsAudioPopover.width + fsAudioPopover.height + root.width + root.height
@@ -2539,6 +2546,7 @@ Item {
                     }
                 }
 
+                // @style "FullscreenPlayer > .controls" hover=fsFavM.containsMouse pressed=fsFavM.pressed morph
                 Rectangle {
                     width: 28
                     height: 28
@@ -2548,6 +2556,7 @@ Item {
                         : (fsFavM.pressed ? "#44ffffff" : (fsFavM.containsMouse ? "#38ffffff" : "#24ffffff"))
                     Behavior on color { ColorAnimation { duration: 110 } }
 
+                    // @style "FullscreenPlayer > .controls" kind=icon hover=fsFavM.containsMouse pressed=fsFavM.pressed
                     SvgIcon {
                         anchors.centerIn: parent
                         width: root.isFavorited ? 30 : 14
@@ -2568,6 +2577,7 @@ Item {
                     }
                 }
 
+                // @style "FullscreenPlayer > .controls" hover=fsMoreM.containsMouse pressed=fsMoreM.pressed morph
                 Rectangle {
                     id: fsMoreBtn
                     width: 28
@@ -2576,6 +2586,7 @@ Item {
                     color: fsMoreM.containsMouse ? "#38ffffff" : "#24ffffff"
                     Behavior on color { ColorAnimation { duration: 110 } }
 
+                    // @style "FullscreenPlayer > .controls" kind=icon hover=fsMoreM.containsMouse pressed=fsMoreM.pressed
                     SvgIcon {
                         anchors.centerIn: parent
                         width: 14

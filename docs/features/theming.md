@@ -275,9 +275,32 @@ Use `SidePanel` to style both drawers together, or target `UpNextDrawer` and `Ly
 | `border-radius` / `radius` | `16px` | Drawer corner radius |
 | `backdrop-filter` | `blur(28px) saturate(1.9)` | Drawer backdrop blur & saturation |
 
+### `MobileMiniPlayer`, `MobileTabBar` & `TopMobileHeader`
+
+Style the compact/mobile navigation chrome when the window is in portrait or compact layout:
+
+- **`MobileMiniPlayer`**: Floating mini player bar (`background`, `border`, `border-radius`, `backdrop-filter`, `box-shadow`, `color`), plus child selectors `MobileMiniPlayer > .artwork` (`border-radius`), `MobileMiniPlayer > .subtitle` (`color`), and `MobileMiniPlayer > .controls` (`background`, `color`, `border-radius`, `:hover`, `:active`).
+- **`MobileTabBar`**: Bottom navigation pill (`background`, `border`, `border-radius`, `backdrop-filter`, `box-shadow`), plus `MobileTabBar > .item` (`background`, `color`, `border-radius`, `:hover`, `:selected`, `:active`) and `MobileTabBar > .item > .icon`.
+- **`TopMobileHeader`**: Compact header action buttons via `TopMobileHeader Button.icon` (`background`, `border`, `border-radius`, `color`, `backdrop-filter`, `box-shadow`, `:hover`, `:active`).
+
+### `VideoPlayer`
+
+Style the video playback overlay controls and typography:
+
+- **`VideoPlayer`**: Track title color/typography.
+- **`VideoPlayer > .subtitle`**: Artist/subtitle text color.
+- **`VideoPlayer > .controls`**: Utility buttons (`background`, `color`, `border-radius`, `:hover`, `:selected`, `:active`).
+- **`Slider::track:active`**: Active volume and scrub bar progress fill.
+
+### Page Filter Pills & Lists (`CatalogPage`, `SearchPage`, `LibraryPage`, `DetailPage`)
+
+- **`CatalogPage > .pill`**, **`SearchPage > .pill`**: Filter chips and scope pills (`background`, `color`, `border`, `border-radius`, `:hover`, `:selected`).
+- **`CatalogPage > .item`**, **`LibraryPage > .item`**: Concert list rows and portrait library category rows (`background`, `color`, `border-radius`, `:hover`).
+- **`DetailPage > .card`**: Concert info, setlist, and featured release cards (`background`, `border`, `border-radius`).
+
 ### `Modal` / `Settings`
 
-Customize the Settings dialog and modal surfaces (`Modal` and `Settings` are aliases):
+Customize the Settings dialog and modal surfaces (`Modal`, `Settings`, `SettingsModal`, `CollaborationModal`, `FindFriendsModal`, `ExplicitContentModal`, `HandoffIntroModal`, `HandoffSetup`):
 
 | Property | Values / Example | Effect |
 |---|---|---|

@@ -65,6 +65,7 @@ Item {
         return false
     }
 
+    // @style MobileTabBar kind=shadow
     RectShadow {
         radius: root.height / 2
         offsetY: 8
@@ -73,6 +74,7 @@ Item {
         hollow: true
     }
 
+    // @style MobileTabBar kind=backdrop
     GlassBackdrop {
         anchors.fill: parent
         visible: root.visible && root.backdropSource !== null && !Theme.increasedContrast && root.width > 0 && root.height > 0
@@ -91,6 +93,7 @@ Item {
         }
     }
 
+    // @style MobileTabBar gradient
     Rectangle {
         anchors.fill: parent
         radius: root.height / 2
@@ -121,6 +124,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
+                    // @style "MobileTabBar > .item" hover=tabMouse.containsMouse pressed=tabMouse.pressed selected=tabItem.active morph
                     Rectangle {
                         anchors.fill: parent
                         anchors.topMargin: 6
@@ -139,6 +143,7 @@ Item {
                         width: parent.width - 6
                         spacing: 3
 
+                        // @style "MobileTabBar > .item > .icon" kind=icon hover=tabMouse.containsMouse pressed=tabMouse.pressed selected=tabItem.active
                         SvgIcon {
                             Layout.alignment: Qt.AlignHCenter
                             width: 20
@@ -149,6 +154,7 @@ Item {
                             iconColor: tabItem.active ? Theme.accentColor : root.fgInactive
                         }
 
+                        // @style "MobileTabBar > .item" kind=text hover=tabMouse.containsMouse pressed=tabMouse.pressed selected=tabItem.active
                         Text {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter

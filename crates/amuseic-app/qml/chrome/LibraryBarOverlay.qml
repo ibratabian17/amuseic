@@ -84,8 +84,8 @@ Item {
                 opacity: root.isScrolled ? 1.0 : 0.0
                 sourceItem: root.backdropSource
                 live: root.visible && visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: sortFilterBtn.radius
                 sourceRect: {
                     const _deps = root.x + root.y + root.width + controlsRow.x + controlsRow.y + sortFilterBtn.x + sortFilterBtn.y + sortFilterBtn.width + sortFilterBtn.height
@@ -167,8 +167,8 @@ Item {
                 opacity: root.isScrolled ? 1.0 : 0.0
                 sourceItem: root.backdropSource
                 live: root.visible && visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: searchPill.radius
                 sourceRect: {
                     const _deps = root.x + root.y + root.width + controlsRow.x + controlsRow.y + searchPill.x + searchPill.y + searchPill.width + searchPill.height
@@ -325,8 +325,8 @@ Item {
             visible: sortMenuPanel.visible && !Theme.increasedContrast && root.backdropSource !== null
             sourceItem: root.backdropSource
             live: root.visible && sortMenuPanel.visible && !Theme.increasedContrast && root.backdropSource !== null
-            blurStrength: Theme.glassBlurStrength
-            saturation: Theme.glassSaturation
+            blurStrength: Theme.effectiveGlassBlurStrength
+            saturation: Theme.effectiveGlassSaturation
             cornerRadius: sortMenuPanel.radius
             sourceRect: {
                 if (!visible) return Qt.rect(0, 0, 1, 1)

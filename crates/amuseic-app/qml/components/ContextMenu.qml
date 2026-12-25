@@ -455,8 +455,8 @@ Item {
                 visible: root.visible && !Theme.increasedContrast && root.backdropSource !== null
                 sourceItem: root.backdropSource
                 live: root.visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: menuCard.radius
                 sourceRect: {
                     const _deps = root.anchorX + root.anchorY + root.width + root.height + menuCard.x + menuCard.y + menuCard.width + menuCard.height
@@ -661,8 +661,8 @@ Item {
                 visible: subMenuCard.visible && !Theme.increasedContrast && root.backdropSource !== null
                 sourceItem: root.backdropSource
                 live: subMenuCard.visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: subMenuCard.radius
                 sourceRect: {
                     const _deps = subMenuCard.x + subMenuCard.y + subMenuCard.width + subMenuCard.height + root.width + root.height

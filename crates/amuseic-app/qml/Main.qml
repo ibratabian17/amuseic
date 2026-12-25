@@ -3785,6 +3785,9 @@ ApplicationWindow {
                 model: [
                     { name: "FullscreenPlayer", target: fullscreenPlayer.item, accent: "#f472b6" },
                     { name: "PlayerBar", target: playerBar, accent: "#38bdf8" },
+                    { name: "MobileMiniPlayer", target: mobileMiniPlayer, accent: "#fb7185" },
+                    { name: "MobileTabBar", target: mobileTabBar, accent: "#60a5fa" },
+                    { name: "TopMobileHeader", target: mobileHeader, accent: "#c084fc" },
                     { name: "NavigationSidebar", target: sidebar, accent: "#a78bfa" },
                     { name: "UpNextDrawer", target: upNextDrawer, accent: "#34d399" },
                     { name: "LyricsDrawer", target: lyricsDrawer, accent: "#fbbf24" }
@@ -4048,12 +4051,42 @@ ApplicationWindow {
                 if (castPickerModal.isOpen && containsPt(castPickerModal.item, mx, my)) {
                     return pickFromContainer(castPickerModal.item, "Modal", "CastPickerModal", mx, my)
                 }
+                if (collaborationModal.isOpen && containsPt(collaborationModal.item, mx, my)) {
+                    return pickFromContainer(collaborationModal.item, "Modal", "CollaborationModal", mx, my)
+                }
+                if (findFriendsModal.isOpen && containsPt(findFriendsModal.item, mx, my)) {
+                    return pickFromContainer(findFriendsModal.item, "Modal", "FindFriendsModal", mx, my)
+                }
+                if (explicitContentModal.isOpen && containsPt(explicitContentModal.item, mx, my)) {
+                    return pickFromContainer(explicitContentModal.item, "Modal", "ExplicitContentModal", mx, my)
+                }
+                if (editPlaylistModal.isOpen && containsPt(editPlaylistModal.item, mx, my)) {
+                    return pickFromContainer(editPlaylistModal.item, "Modal", "EditPlaylistModal", mx, my)
+                }
+                if (newPlaylistModal.isOpen && containsPt(newPlaylistModal.item, mx, my)) {
+                    return pickFromContainer(newPlaylistModal.item, "Modal", "NewPlaylistModal", mx, my)
+                }
+                if (newFolderModal.isOpen && containsPt(newFolderModal.item, mx, my)) {
+                    return pickFromContainer(newFolderModal.item, "Modal", "NewFolderModal", mx, my)
+                }
+                if (artistBioModal.isOpen && containsPt(artistBioModal.item, mx, my)) {
+                    return pickFromContainer(artistBioModal.item, "Modal", "ArtistBioModal", mx, my)
+                }
+                if (socialEditorModal.isOpen && containsPt(socialEditorModal.item, mx, my)) {
+                    return pickFromContainer(socialEditorModal.item, "Modal", "SocialEditorModal", mx, my)
+                }
                 if (fullscreenPlayer.isOpen && containsPt(fullscreenPlayer.item, mx, my)) {
                     return pickFromContainer(fullscreenPlayer.item, "FullscreenPlayer", "FullscreenPlayer", mx, my)
                 }
                 const activePlayer = root.useCustomPlayerBarSlot ? customPlayerBarLoader : playerBar
                 if (containsPt(activePlayer, mx, my)) {
                     return pickFromContainer(activePlayer, "PlayerBar", "PlayerBar", mx, my)
+                }
+                if (containsPt(mobileMiniPlayer, mx, my)) {
+                    return pickFromContainer(mobileMiniPlayer, "MobileMiniPlayer", "MobileMiniPlayer", mx, my)
+                }
+                if (containsPt(mobileTabBar, mx, my)) {
+                    return pickFromContainer(mobileTabBar, "MobileTabBar", "MobileTabBar", mx, my)
                 }
                 const activeUpNext = root.useCustomUpNextSlot ? customUpNextLoader : upNextDrawer
                 if (containsPt(activeUpNext, mx, my)) {
@@ -4077,7 +4110,7 @@ ApplicationWindow {
                     return pickFromContainer(playlistBarOverlay, "Input", "PlaylistBarOverlay", mx, my)
                 }
                 if (containsPt(mobileHeader, mx, my)) {
-                    return pickFromContainer(mobileHeader, "Window", "TopMobileHeader", mx, my)
+                    return pickFromContainer(mobileHeader, "TopMobileHeader", "TopMobileHeader", mx, my)
                 }
                 if (containsPt(scrollViewportContainer, mx, my)) {
                     return pickFromContainer(scrollViewportContainer, "Window", "MainViewport", mx, my)

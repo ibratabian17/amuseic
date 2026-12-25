@@ -99,8 +99,8 @@ Item {
                 visible: root.visible && !Theme.increasedContrast && root.backdropSource !== null
                 sourceItem: root.backdropSource
                 live: root.visible && !Theme.increasedContrast && root.backdropSource !== null
-                blurStrength: Theme.glassBlurStrength
-                saturation: Theme.glassSaturation
+                blurStrength: Theme.effectiveGlassBlurStrength
+                saturation: Theme.effectiveGlassSaturation
                 cornerRadius: 14
                 sourceRect: {
                     const _deps = dialogBox.x + dialogBox.y + dialogBox.width + dialogBox.height + root.width + root.height

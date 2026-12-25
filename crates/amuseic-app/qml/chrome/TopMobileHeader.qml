@@ -58,6 +58,7 @@ Rectangle {
             Layout.preferredHeight: 34
             Layout.alignment: Qt.AlignVCenter
 
+            // @style "TopMobileHeader Button.icon" kind=shadow
             RectShadow {
                 radius: 17
                 offsetY: 4
@@ -66,6 +67,7 @@ Rectangle {
                 hollow: true
             }
 
+            // @style "TopMobileHeader Button.icon" kind=backdrop
             GlassBackdrop {
                 anchors.fill: parent
                 visible: backBtnWrap.visible && root.backdropSource !== null && !Theme.increasedContrast && width > 0 && height > 0
@@ -84,6 +86,7 @@ Rectangle {
                 }
             }
 
+            // @style "TopMobileHeader Button.icon" hover=backMouse.containsMouse pressed=backMouse.pressed morph
             Rectangle {
                 anchors.fill: parent
                 radius: 17
@@ -92,6 +95,7 @@ Rectangle {
                 border.color: root.btnBorder
                 Behavior on color { ColorAnimation { duration: 110 } }
 
+                // @style "TopMobileHeader Button.icon" kind=icon hover=backMouse.containsMouse pressed=backMouse.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     width: 17
@@ -120,6 +124,7 @@ Rectangle {
             Layout.preferredHeight: 34
             Layout.alignment: Qt.AlignVCenter
 
+            // @style "TopMobileHeader Button.icon" kind=shadow
             RectShadow {
                 radius: 17
                 offsetY: 4
@@ -128,6 +133,7 @@ Rectangle {
                 hollow: true
             }
 
+            // @style "TopMobileHeader Button.icon" kind=backdrop
             GlassBackdrop {
                 anchors.fill: parent
                 visible: accountBtnWrap.visible && root.backdropSource !== null && !Theme.increasedContrast && width > 0 && height > 0
@@ -146,6 +152,7 @@ Rectangle {
                 }
             }
 
+            // @style "TopMobileHeader Button.icon" hover=acctMouse.containsMouse pressed=acctMouse.pressed morph
             Rectangle {
                 anchors.fill: parent
                 radius: 17
@@ -154,6 +161,7 @@ Rectangle {
                 border.color: root.btnBorder
                 Behavior on color { ColorAnimation { duration: 110 } }
 
+                // @style "TopMobileHeader Button.icon" kind=icon hover=acctMouse.containsMouse pressed=acctMouse.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     width: 18

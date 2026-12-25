@@ -43,6 +43,7 @@ Item {
         }
     }
 
+    // @style MobileMiniPlayer kind=shadow
     RectShadow {
         radius: root.height / 2
         offsetY: 6
@@ -51,6 +52,7 @@ Item {
         hollow: true
     }
 
+    // @style MobileMiniPlayer kind=backdrop
     GlassBackdrop {
         anchors.fill: parent
         visible: root.visible && root.backdropSource !== null && !Theme.increasedContrast && root.width > 0 && root.height > 0
@@ -69,6 +71,7 @@ Item {
         }
     }
 
+    // @style MobileMiniPlayer gradient morph
     Rectangle {
         id: pillSurface
         anchors.fill: parent
@@ -165,6 +168,7 @@ Item {
                         Layout.preferredWidth: 38
                         Layout.preferredHeight: 38
                         Layout.alignment: Qt.AlignVCenter
+                        // @style-prop "MobileMiniPlayer > .artwork" borderRadius
                         cornerRadius: 8
                         lazyLoad: false
                         sourceUrl: root.artworkUrl
@@ -176,6 +180,7 @@ Item {
                         Layout.alignment: Qt.AlignVCenter
                         spacing: 1
 
+                        // @style MobileMiniPlayer kind=text
                         Text {
                             Layout.fillWidth: true
                             text: root.trackTitle
@@ -187,6 +192,7 @@ Item {
                             color: root.fgPrimary
                         }
 
+                        // @style "MobileMiniPlayer > .subtitle" kind=text
                         Text {
                             visible: root.trackArtist.length > 0
                             Layout.fillWidth: true
@@ -201,6 +207,7 @@ Item {
                 }
             }
 
+            // @style "MobileMiniPlayer > .controls" hover=playBtnM.containsMouse pressed=playBtnM.pressed morph
             Rectangle {
                 Layout.preferredWidth: 36
                 Layout.preferredHeight: 36
@@ -208,6 +215,7 @@ Item {
                 radius: 18
                 color: playBtnM.pressed ? (root.effDark ? "#28ffffff" : "#18000000") : "transparent"
 
+                // @style "MobileMiniPlayer > .controls" kind=icon hover=playBtnM.containsMouse pressed=playBtnM.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     anchors.horizontalCenterOffset: root.isPlaying ? 0 : 1
@@ -229,6 +237,7 @@ Item {
                 }
             }
 
+            // @style "MobileMiniPlayer > .controls" hover=nextBtnM.containsMouse pressed=nextBtnM.pressed morph
             Rectangle {
                 Layout.preferredWidth: 36
                 Layout.preferredHeight: 36
@@ -236,6 +245,7 @@ Item {
                 radius: 18
                 color: nextBtnM.pressed ? (root.effDark ? "#28ffffff" : "#18000000") : "transparent"
 
+                // @style "MobileMiniPlayer > .controls" kind=icon hover=nextBtnM.containsMouse pressed=nextBtnM.pressed
                 SvgIcon {
                     anchors.centerIn: parent
                     width: 19
