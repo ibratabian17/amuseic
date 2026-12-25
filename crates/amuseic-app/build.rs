@@ -400,6 +400,7 @@ fn main() {
         "qml/overlays/ExplicitContentModal.qml",
         "qml/overlays/NewPlaylistModal.qml",
         "qml/overlays/EditPlaylistModal.qml",
+        "qml/overlays/EditSongInfoModal.qml",
         "qml/overlays/CollaborationModal.qml",
         "qml/overlays/NewFolderModal.qml",
         "qml/chrome/NavigationSidebar.qml",

@@ -2342,10 +2342,9 @@ fn canonical_component_name(raw_base: &str) -> Option<&'static str> {
         "authoauthmodal" | "auth-oauth-modal" | "auth-modal" => Some("AuthOAuthModal"),
         "collaborationmodal" | "collaboration-modal" | "collab-modal" => Some("CollaborationModal"),
         "editplaylistmodal" | "edit-playlist-modal" | "edit-playlist" => Some("EditPlaylistModal"),
-        "explicitcontentmodal" | "explicit-content-modal" => Some("ExplicitContentModal"),
-        "findfriendsmodal" | "find-friends-modal" => Some("FindFriendsModal"),
-        "handoffintromodal" | "handoff-intro-modal" => Some("HandoffIntroModal"),
-        "handoffsetup" | "handoff-setup" => Some("HandoffSetup"),
+        "editsonginfomodal" | "edit-song-info-modal" | "edit-song-info" => {
+            Some("EditSongInfoModal")
+        }
         "localeswitchermodal" | "locale-switcher-modal" | "locale-switcher" => {
             Some("LocaleSwitcherModal")
         }

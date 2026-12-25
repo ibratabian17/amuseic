@@ -761,6 +761,14 @@ ApplicationWindow {
                 root.activeEntry.model.load_route(root.activeEntry.routePath)
             }
         }
+        function onSong_tags_revisionChanged() {
+            root._tagEditAwaitingSync = true
+            if (!pageModel.loading && /^\/library(\/|$)/.test(Router.currentPath)) pageModel.load_route(Router.currentPath)
+        }
+        // A failed save opens the form again with everything still in it.
+        function onSong_tags_errorChanged() {
+            if (authBridge.song_tags_error.length > 0) editSongInfoModal.open()
+        }
         function onPlaylist_edit_revisionChanged() {
             if (editPlaylistModal.isOpen && !authBridge.playlist_edit_busy && authBridge.playlist_edit_error.length === 0) {
                 const pending = editPlaylistModal._pendingHeaderUpdate
@@ -982,6 +990,7 @@ ApplicationWindow {
         && !localeModal.shown
         && !settingsModal.shown
         && !editPlaylistModal.shown
+        && !editSongInfoModal.shown
         && !collaborationModal.shown
         && !contextMenu.shown
         && !fullscreenPlayer.shown
@@ -1137,9 +1146,12 @@ ApplicationWindow {
                 root._pendingPlaylistAddTitle = ""
                 playlistDropBanner.showStatus("Added to " + title, 2200)
             }
+            const tagsEdited = root._tagEditAwaitingSync
+            root._tagEditAwaitingSync = false
             if (!pageModel.loading && (
                 pageModel.route_kind === "library"
                 || (pageModel.route_kind === "playlist" && pageModel.resource_id.startsWith("p."))
+                || (tagsEdited && /^\/library\/(albums|artists)\//.test(Router.currentPath))
             )) {
                 pageModel.load_route(Router.currentPath)
             }
@@ -1368,6 +1380,7 @@ ApplicationWindow {
             else if (playlistBarOverlay.sortMenuOpen) playlistBarOverlay.closeMenu()
             else if (playerBar.sleepTimerMenuOpen) playerBar.closeSleepTimerMenu()
             else if (editPlaylistModal.isOpen) editPlaylistModal.item.requestClose()
+            else if (editSongInfoModal.isOpen) editSongInfoModal.close()
             else if (collaborationModal.isOpen) collaborationModal.item.requestClose()
             else if (root.findFriendsOpen) { root.findFriendsOpen = false; authBridge.clear_social_search() }
             else if (root.socialEditorOpen && !authBridge.social_busy) root.socialEditorOpen = false
@@ -1627,7 +1640,7 @@ ApplicationWindow {
             }
 
             function canSwipeBack() {
-                if (root.fullscreenCoversMain || settingsModal.isOpen || authModal.isOpen || localeModal.isOpen || root.artistBioOpen || root.socialEditorOpen || root.findFriendsOpen || root.newPlaylistModalOpen || editPlaylistModal.isOpen || collaborationModal.isOpen || root.newFolderModalOpen) {
+                if (root.fullscreenCoversMain || settingsModal.isOpen || authModal.isOpen || localeModal.isOpen || root.artistBioOpen || root.socialEditorOpen || root.findFriendsOpen || root.newPlaylistModalOpen || editPlaylistModal.isOpen || editSongInfoModal.isOpen || collaborationModal.isOpen || root.newFolderModalOpen) {
                     return false
                 }
                 return root.activeSeeAllShelf !== null || Router.canGoBack
@@ -3364,9 +3377,7 @@ ApplicationWindow {
             id: fullscreenPlayer
             sourceComponent: FullscreenPlayer {
                 hasLeftTrafficLights: root.showMacTrafficLights
-                topWindowInset: root.topWindowControlsHeight
-                allowDoubleClickMaximize: root.hasTopRightWindowControls
-                backdropCaptureActive: root.fullscreenCoversMain && (contextMenu.shown || castPickerModal.shown || handoffIntroModal.shown || settingsModal.shown || authModal.shown || localeModal.shown || socialEditorModal.shown || findFriendsModal.shown || artistBioModal.shown || maxPinsModal.shown || explicitContentModal.shown || newPlaylistModal.shown || editPlaylistModal.shown || collaborationModal.shown || newFolderModal.shown || playerBar.sleepTimerMenuOpen)
+                backdropCaptureActive: root.fullscreenCoversMain && (contextMenu.shown || castPickerModal.shown || handoffIntroModal.shown || settingsModal.shown || authModal.shown || localeModal.shown || socialEditorModal.shown || findFriendsModal.shown || artistBioModal.shown || maxPinsModal.shown || explicitContentModal.shown || newPlaylistModal.shown || editPlaylistModal.shown || editSongInfoModal.shown || collaborationModal.shown || newFolderModal.shown || playerBar.sleepTimerMenuOpen)
                 playerBridge: root.playerBridgeRef
                 lyricsBridge: root.lyricsBridgeRef
                 onRightPaneModeChanged: {
@@ -3411,12 +3422,13 @@ ApplicationWindow {
         Binding {
             target: Theme
             property: "fullScreenModalOpen"
-            value: fullscreenPlayer.isOpen || authModal.isOpen || localeModal.isOpen || settingsModal.isOpen || root.artistBioOpen || root.socialEditorOpen || root.findFriendsOpen || editPlaylistModal.isOpen || collaborationModal.isOpen
+            value: fullscreenPlayer.isOpen || authModal.isOpen || localeModal.isOpen || settingsModal.isOpen || root.artistBioOpen || root.socialEditorOpen || root.findFriendsOpen || editPlaylistModal.isOpen || editSongInfoModal.isOpen || collaborationModal.isOpen
         }
 
         LazyOverlay {
             id: contextMenu
             sourceComponent: ContextMenu {
+                canEditSongInfo: playerBridge.apple_store_signed_in
                 backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
                 isAuthenticated: authBridge.is_authenticated
                 userPlaylists: root.parsedPlaylists
@@ -4348,6 +4360,25 @@ ApplicationWindow {
     }
 
     LazyOverlay {
+        id: editSongInfoModal
+        sourceComponent: EditSongInfoModal {
+            backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
+            busy: authBridge.song_tags_busy
+            loading: authBridge.song_tags_loading
+            tagsJson: authBridge.song_tags_json
+            currentCover: authBridge.song_tags_cover
+            catalogCover: authBridge.song_tags_catalog_cover
+            errorKey: authBridge.song_tags_error
+            progressDone: authBridge.song_tags_done
+            progressTotal: authBridge.song_tags_total
+            suggest: (field, typed) => root.safeJsonArray(bridge.tag_suggestions(field, typed))
+            titleTool: (tool, songs) => bridge.apply_title_tool(tool, songs)
+            onSaveRequested: (editedJson, cover) => authBridge.save_song_tags(editedJson, cover)
+            onClosed: authBridge.cancel_song_tags_load()
+        }
+    }
+
+    LazyOverlay {
         id: collaborationModal
         sourceComponent: CollaborationModal {
             backdropSource: root.fullscreenCoversMain ? fullscreenPlayer.item : scrollViewportContainer
@@ -4652,6 +4683,10 @@ ApplicationWindow {
             root.newPlaylistItem = it
             root.newPlaylistModalOpen = true
         }
+        else if (actionId === "edit_song_info" && id) {
+            authBridge.load_song_tags(JSON.stringify([id]))
+            editSongInfoModal.open()
+        }
         else if (actionId === "edit_playlist" && id) {
             root.openEditPlaylistModal(it)
         }
@@ -4714,6 +4749,11 @@ ApplicationWindow {
         }
         if (actionId === "add_library") {
             forEachIdBatch(tracks.filter(t => !t.in_library), (kind, ids) => authBridge.add_to_library(kind, ids))
+            return
+        }
+        if (actionId === "edit_song_info") {
+            authBridge.load_song_tags(JSON.stringify(tracks.map(t => String(t.id))))
+            editSongInfoModal.open()
             return
         }
         if (actionId === "delete_library") {
@@ -4830,6 +4870,7 @@ ApplicationWindow {
 
     property string dragHoverPlaylistTitle: ""
     property string _pendingPlaylistAddTitle: ""
+    property bool _tagEditAwaitingSync: false
 
     function handleTracksDroppedOnPlaylist(playlistId, playlistTitle, tracks) {
         root.dragHoverPlaylistTitle = ""

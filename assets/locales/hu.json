@@ -595,6 +595,130 @@
     "description": "Label for the vocal volume slider shown when Sing Mode is active in the player.",
     "value": "Ének"
   },
+  "Amuseic.EditInfo.AlbumArtist": {
+    "description": "Label of the album artist field.",
+    "value": "Album előadója"
+  },
+  "Amuseic.EditInfo.ChangeCover": {
+    "description": "Button that picks a new cover image for the song or album.",
+    "value": "Borító cseréje…"
+  },
+  "Amuseic.EditInfo.Comment": {
+    "description": "Label of the comment field.",
+    "value": "Megjegyzés"
+  },
+  "Amuseic.EditInfo.Compilation": {
+    "description": "Switch marking the album as a compilation of songs by various artists.",
+    "value": "Válogatás része"
+  },
+  "Amuseic.EditInfo.Composer": {
+    "description": "Label of the composer field.",
+    "value": "Zeneszerző"
+  },
+  "Amuseic.EditInfo.CoverFailed": {
+    "description": "Error shown when uploading the new cover fails.",
+    "value": "Nem sikerült lecserélni a borítót."
+  },
+  "Amuseic.EditInfo.Disc": {
+    "description": "Label of the disc number field.",
+    "value": "Lemez"
+  },
+  "Amuseic.EditInfo.DiscCount": {
+    "description": "Accessible name of the field for the number of discs in the album.",
+    "value": "Lemezek száma"
+  },
+  "Amuseic.EditInfo.Genre": {
+    "description": "Label of the genre field.",
+    "value": "Műfaj"
+  },
+  "Amuseic.EditInfo.Header": {
+    "description": "Context menu item and dialog title for editing the tags of a library song.",
+    "value": "Adatok szerkesztése"
+  },
+  "Amuseic.EditInfo.LoadFailed": {
+    "description": "Error shown when the tags of a song could not be loaded.",
+    "value": "Nem sikerült betölteni a dal adatait."
+  },
+  "Amuseic.EditInfo.Mixed": {
+    "description": "Placeholder in a field where the open songs have different values.",
+    "value": "Vegyes"
+  },
+  "Amuseic.EditInfo.PartlySaved": {
+    "description": "Error shown when saving stopped partway through several songs.",
+    "value": "@@total@@ dalból @@done@@ mentve. A többit nem sikerült menteni."
+  },
+  "Amuseic.EditInfo.RevertCover": {
+    "description": "Button that puts Apple Music's own cover back on a song or album whose cover was changed.",
+    "value": "Eredeti borító visszaállítása"
+  },
+  "Amuseic.EditInfo.SaveFailed": {
+    "description": "Error shown when the edited tags could not be saved.",
+    "value": "Nem sikerült menteni a dal adatait."
+  },
+  "Amuseic.EditInfo.Tool.AddToEnd": {
+    "description": "Tool that adds text to the end of every song title.",
+    "value": "Hozzáadás a végéhez"
+  },
+  "Amuseic.EditInfo.Tool.Apply": {
+    "description": "Button that runs the open title tool.",
+    "value": "Alkalmazás"
+  },
+  "Amuseic.EditInfo.Tool.BadLine": {
+    "description": "Error shown when a line of the pasted tracklist cannot be read.",
+    "value": "Ezt a sort nem sikerült beolvasni: @@line@@"
+  },
+  "Amuseic.EditInfo.Tool.FindReplace": {
+    "description": "Tool that finds and replaces text in every song title.",
+    "value": "Keresés és csere"
+  },
+  "Amuseic.EditInfo.Tool.NumberFromTitle": {
+    "description": "Tool that moves a leading number such as “01.” from the title to the track number.",
+    "value": "Szám a címből"
+  },
+  "Amuseic.EditInfo.Tool.RemoveDownloadId": {
+    "description": "Tool that removes the long number some downloads have at the end of the title.",
+    "value": "Letöltési azonosító törlése"
+  },
+  "Amuseic.EditInfo.Tool.RemoveWord": {
+    "description": "Tool that removes a word from every song title.",
+    "value": "Szó törlése"
+  },
+  "Amuseic.EditInfo.Tool.SetNumbers": {
+    "description": "Button that sets track numbers from the pasted tracklist.",
+    "value": "Sorszámok beállítása"
+  },
+  "Amuseic.EditInfo.Tool.SetTitles": {
+    "description": "Button that sets song titles from the pasted tracklist.",
+    "value": "Címek beállítása"
+  },
+  "Amuseic.EditInfo.Tool.TitleCase": {
+    "description": "Tool that capitalises every song title like a headline.",
+    "value": "Nagy kezdőbetűk"
+  },
+  "Amuseic.EditInfo.Tool.Tracklist": {
+    "description": "Tool that sets titles or track numbers from a pasted tracklist.",
+    "value": "Dallista beillesztése"
+  },
+  "Amuseic.EditInfo.Tool.TracklistHint": {
+    "description": "Help above the box where a tracklist is pasted.",
+    "value": "Soronként egy dal, például „1. Cím”."
+  },
+  "Amuseic.EditInfo.Tool.Unmatched": {
+    "description": "Shown when lines of the pasted tracklist fit none of the open songs.",
+    "value": "Nincs egyező dal ehhez: @@titles@@"
+  },
+  "Amuseic.EditInfo.Track": {
+    "description": "Label of the track number field.",
+    "value": "Szám"
+  },
+  "Amuseic.EditInfo.TrackCount": {
+    "description": "Accessible name of the field for the number of tracks on the disc.",
+    "value": "Számok száma"
+  },
+  "Amuseic.EditInfo.Year": {
+    "description": "Label of the release year field.",
+    "value": "Év"
+  },
   "Amuseic.Footer.ChangeRegion": {
     "description": "Footer button label to open the storefront country and region picker.",
     "value": "Régió és nyelv módosítása"

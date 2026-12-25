@@ -4,8 +4,7 @@ use super::state::{
     shared_hls_backend, shared_library_store, shared_runtime, wait_for_session_boot,
 };
 use amuseic_api::endpoints;
-use amuseic_core::artwork::signed_artwork_expiry_unix;
-use amuseic_core::i18n::I18nCatalog;
+use amuseic_core::artwork::is_custom_artwork;
 use amuseic_core::models::{LockupItem, PageData, ShelfSection, TrackItem};
 use amuseic_core::router::Route;
 use amuseic_musickit::library_store::LibraryDetailKind;
@@ -2329,17 +2328,14 @@ fn mock_library_search_page(term: &str) -> PageData {
 }
 
 fn merge_catalog_album_metadata(local: &mut PageData, cat: &PageData) {
-    if !cat.bg_color.is_empty() {
-        local.bg_color = cat.bg_color.clone();
-        local.is_dark_ambient = cat.is_dark_ambient;
-    }
-    let has_uploaded_cover = signed_artwork_expiry_unix(&local.artwork_url).is_some();
-    if !has_uploaded_cover {
+    // The catalog page may be a cached copy that holds a since replaced cover.
+    if !is_custom_artwork(&local.artwork_url) && !is_custom_artwork(&cat.artwork_url) {
+        if !cat.bg_color.is_empty() {
+            local.bg_color = cat.bg_color.clone();
+            local.is_dark_ambient = cat.is_dark_ambient;
+        }
         if !cat.artwork_url.is_empty() {
             local.artwork_url = cat.artwork_url.clone();
-        }
-        if !cat.hero_artwork_url.is_empty() {
-            local.hero_artwork_url = cat.hero_artwork_url.clone();
         }
         if !cat.video_url.is_empty() {
             local.video_url = cat.video_url.clone();
@@ -2505,6 +2501,35 @@ mod tests {
 
         let merged: Vec<TrackItem> = serde_json::from_str(&json.to_string()).unwrap();
         assert_eq!(merged, [song("i.1"), song("i.2"), song("i.3")]);
+    }
+
+    #[test]
+    fn catalog_album_metadata_keeps_a_changed_cover() {
+        let page = |artwork: &str| PageData {
+            artwork_url: artwork.into(),
+            video_url: format!("{artwork}/video"),
+            copyright: artwork.into(),
+            ..Default::default()
+        };
+        let catalog = page("https://is1-ssl.mzstatic.com/image/thumb/catalog.jpg");
+        for custom in [
+            "file:///tmp/cover.png",
+            "https://store-033.blobstore.apple.com/eusa/image?X-Amz-Signature=x",
+        ] {
+            let mut local = PageData {
+                artwork_url: custom.into(),
+                ..Default::default()
+            };
+            merge_catalog_album_metadata(&mut local, &catalog);
+            assert_eq!(local.artwork_url, custom);
+            assert_eq!(local.video_url, "");
+            assert_eq!(local.copyright, catalog.copyright);
+        }
+
+        let mut local = page("https://is1-ssl.mzstatic.com/image/thumb/library.jpg");
+        merge_catalog_album_metadata(&mut local, &catalog);
+        assert_eq!(local.artwork_url, catalog.artwork_url);
+        assert_eq!(local.video_url, catalog.video_url);
     }
 
     #[test]

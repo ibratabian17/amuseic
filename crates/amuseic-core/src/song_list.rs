@@ -262,6 +262,11 @@ impl<'a> Song<'a> {
         self.list.text_list(self.row.genre_names)
     }
 
+    /// Disc and track number, for sorting an album.
+    pub fn position(&self) -> (u32, u32) {
+        (self.row.disc_number, self.row.track_number)
+    }
+
     pub fn artist_id(&self) -> &'a str {
         self.list.text(self.row.artist_id)
     }

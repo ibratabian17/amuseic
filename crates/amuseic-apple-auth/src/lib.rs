@@ -14,7 +14,7 @@ pub use daap::{
     CollaborativePosition, CollaborativeTrackEntry, CollaboratorInviteType, DaapAddTarget,
     DaapAlbum, DaapArtist, DaapCollaborator, DaapContainer, DaapLibrarySyncResult,
     DaapMutationResult, DaapPin, DaapPinEditCommand, DaapPinEntity, DaapPinPositionType,
-    DaapPlaylistMetadataOptions, DaapPlaylistTrackRef, DaapTrack,
+    DaapPlaylistMetadataOptions, DaapPlaylistTrackRef, DaapSongTags, DaapSongTagsEdit, DaapTrack,
 };
 pub use state_storage::session_path_for;
 pub use store_playback::{LEASE_SYNC, StorePlayback, TRACK_SYNC};

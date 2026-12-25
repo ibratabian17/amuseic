@@ -14,6 +14,7 @@ Item {
     property bool isOpen: false
     property Item backdropSource: null
     property bool isAuthenticated: false
+    property bool canEditSongInfo: false
     property bool playerBarActions: false
     property var targetItem: ({})
     property var userPlaylists: []
@@ -284,6 +285,9 @@ Item {
         if ((kind === "library-playlists" || kind === "library-albums") && (it.catalog_id || "").length > 0) {
             list.push({ id: "show_in_apple_music", label: Strings.t("Amuseic.Detail.ShowInAppleMusic"), icon: "qrc:/icons/actions/external-arrow.svg" })
         }
+        if (root.canEditSongInfo && (kind === "library-albums" || (inLib && (kind === "songs" || kind === "library-songs")))) {
+            list.push({ id: "edit_song_info", label: Strings.t("Amuseic.EditInfo.Header"), icon: "qrc:/icons/actions/edit.svg" })
+        }
         if (isTrack) {
             list.push({ id: "view_credits", label: Strings.t("ASE.Web.Music.ContextualMenu.ViewCredits"), icon: "qrc:/icons/actions/info.svg" })
         }
@@ -342,6 +346,13 @@ Item {
                 label: Strings.t("Amuseic.Offline.DownloadForOffline"),
                 icon: "qrc:/icons/actions/download.svg"
             })
+        }
+        const allEditable = tracks.every(t => {
+            const k = ((t && t.kind) || "").toLowerCase()
+            return k === "library-songs" || (k === "songs" && !!t.in_library)
+        })
+        if (root.canEditSongInfo && allEditable) {
+            list.push({ id: "edit_song_info", label: Strings.t("Amuseic.EditInfo.Header"), icon: "qrc:/icons/actions/edit.svg" })
         }
         list.push({ id: "sep2", separator: true })
         list.push({

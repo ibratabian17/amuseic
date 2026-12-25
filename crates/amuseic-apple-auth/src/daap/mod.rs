@@ -3,6 +3,7 @@ pub(crate) mod dmap;
 pub(crate) mod library;
 pub mod mutations;
 pub(crate) mod session;
+pub(crate) mod tags;
 
 pub use collaboration::{
     CollaborationResponse, CollaborativeEditCommand, CollaborativeMetadataUpdate,
@@ -25,3 +26,4 @@ pub use mutations::{
     DaapAddTarget, DaapMutationResult, DaapPinEditCommand, DaapPinEntity, DaapPinPositionType,
     DaapPlaylistMetadataOptions, DaapPlaylistTrackRef,
 };
+pub use tags::{DaapSongTags, DaapSongTagsEdit};

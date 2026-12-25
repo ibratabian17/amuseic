@@ -3,6 +3,8 @@ import QtQuick
 
 QtObject {
     property var bridge: null
+    // The TrackSelection whose songs the command line sees.
+    property var selectionOwner: null
     property string currentPath: "/new"
     property var backStack: []
     property var forwardStack: []

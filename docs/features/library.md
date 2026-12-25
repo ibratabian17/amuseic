@@ -17,6 +17,57 @@ library or add to a playlist. Sort preferences in library views are persisted
 automatically across sessions. Available actions depend on the item type and
 account authorization.
 
+## Editing song info
+
+When you are signed in with an Apple Account, right-click a library song and
+choose **Edit Info** to change its title, artist, album, album artist, composer,
+genre, year, track and disc numbers, compilation flag, comment or cover. Artist,
+album, composer and genre fields suggest names from your library.
+
+AMuseic shows the change right away and saves the fields you changed to your iCloud
+Music Library in the background. If Apple rejects the save, the songs go back to how
+they were and the form opens again with what you typed. Other apps, including Music,
+can take several minutes to show the edit.
+
+The form opens with what your library already knows. Year, album artist, comment and the
+track and disc counts show **…** until Apple returns them, about half a second per song.
+You can edit and save before that. AMuseic remembers these tags until it quits or the song
+changes elsewhere.
+
+A cover you set can be replaced but not removed. For a song from Apple Music,
+**Restore Original Cover** uploads Apple Music's own cover in its place.
+
+To edit several songs at once, select them, or choose **Edit Info** on an album. A
+field that differs between the songs shows **Mixed** and stays as it is unless you type
+in it. Under **Songs** you can edit each title and track number, or use a tool on all
+of them. The old title stays visible under the new one until you save, and **Undo**
+takes back the last tool.
+
+| Tool | What it does |
+|---|---|
+| Number from Title | Moves a leading number from the title to the track number |
+| Title Case | Capitalizes titles |
+| Remove Download ID | Removes a number of 8 or more digits from the end |
+| Find and Replace, Remove Word, Add to End | Change the text of every title |
+| Paste Tracklist | Sets track numbers or titles from a numbered list |
+
+### Edit tags from a terminal
+
+While AMuseic is running and signed in with an Apple Account, the `tags` command
+reads and edits the same tags. On macOS the program is
+`/Applications/AMuseic.app/Contents/MacOS/AMuseic`.
+
+```sh
+AMuseic tags list --selected               # songs selected in the window
+AMuseic tags list --album "Moon Safari"    # an album, in track order
+AMuseic tags list --find sexy boy          # up to 50 matching songs
+echo '[{"id": "i.abc", "title": "New title"}]' | AMuseic tags set
+```
+
+`list` prints a JSON array. `set` reads an array in the same shape: each song needs
+its `id`, and tags you leave out keep their value. Reading and saving each take
+about two seconds per song.
+
 ## Offline downloads and song cache
 
 - **Downloaded tracks**: You can download supported tracks, albums, and

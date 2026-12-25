@@ -107,6 +107,17 @@ pub struct AuthBridgeRust {
     pub(super) playlist_edit_busy: bool,
     pub(super) playlist_edit_error: QString,
     pub(super) playlist_edit_revision: i32,
+    pub(super) song_tags_busy: bool,
+    pub(super) song_tags_loading: bool,
+    pub(super) song_tags_json: QString,
+    pub(super) song_tags_cover: QString,
+    pub(super) song_tags_catalog_cover: QString,
+    pub(super) song_tags_error: QString,
+    pub(super) song_tags_revision: i32,
+    pub(super) song_tags_done: i32,
+    pub(super) song_tags_total: i32,
+    pub(super) song_tags_request: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    pub(super) song_tags_loaded: Vec<super::song_tags::LoadedSongTags>,
     pub(super) collab_busy: bool,
     pub(super) collab_error: QString,
     pub(super) collab_invite_link: QString,
@@ -152,6 +163,17 @@ impl Default for AuthBridgeRust {
             playlist_edit_busy: false,
             playlist_edit_error: QString::default(),
             playlist_edit_revision: 0,
+            song_tags_busy: false,
+            song_tags_loading: false,
+            song_tags_json: QString::default(),
+            song_tags_cover: QString::default(),
+            song_tags_catalog_cover: QString::default(),
+            song_tags_error: QString::default(),
+            song_tags_revision: 0,
+            song_tags_done: 0,
+            song_tags_total: 0,
+            song_tags_request: Default::default(),
+            song_tags_loaded: Vec::new(),
             collab_busy: false,
             collab_error: QString::default(),
             collab_invite_link: QString::default(),
@@ -798,7 +820,7 @@ impl qobject::AuthBridge {
                         Ok(_) => {
                             queue_library_toast(&qt_thread, "Amuseic.Library.Added");
                             queue_library_mutated(qt_thread, "Added to Library (DAAP)".into());
-                            super::library_sync::spawn_library_sync_after_add();
+                            super::library_sync::spawn_library_sync_after_change();
                             return;
                         }
                         Err(e) => {
@@ -817,7 +839,7 @@ impl qobject::AuthBridge {
                 Ok(()) => {
                     queue_library_toast(&qt_thread, "Amuseic.Library.Added");
                     queue_library_mutated(qt_thread, "Added to Library".into());
-                    super::library_sync::spawn_library_sync_after_add();
+                    super::library_sync::spawn_library_sync_after_change();
                 }
                 Err(e) => log_error("library", &format!("Could not add to Library: {e}")),
             }
@@ -3821,7 +3843,7 @@ fn normalize_catalog_type(kind: &str) -> String {
     }
 }
 
-fn resolve_local_file_path(raw: &str) -> PathBuf {
+pub(super) fn resolve_local_file_path(raw: &str) -> PathBuf {
     let trimmed = raw.trim();
     if let Some(rest) = trimmed.strip_prefix("file://") {
         let stripped =

@@ -9,6 +9,8 @@ mod pool;
 pub mod resource_map;
 pub mod router;
 pub mod song_list;
+pub mod tag_suggestions;
+pub mod title_tools;
 
 pub const DEFAULT_STOREFRONT: &str = "us";
 pub const RESTRICTED_STOREFRONTS: &[&str] = &[

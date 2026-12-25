@@ -15,6 +15,8 @@ const MAX_UPLOAD_RESPONSE_ATTEMPTS: usize = 6;
 
 #[derive(Debug, Clone)]
 struct WorkOrder {
+    /// `upload-playlist` or `upload-track`, repeated in the final request.
+    action: String,
     upload_url: String,
     headers: Vec<(String, String)>,
     response_data: Option<plist::Value>,
@@ -76,6 +78,39 @@ pub(crate) fn upload_playlist_artwork_inner(
         dsid,
         cloud_id,
         &image_bytes,
+    )
+}
+
+/// Uploads the image as the cover of the library song `daap_id`, which the artwork
+/// service takes as the song's cloud ID.
+pub(crate) fn upload_song_artwork_inner(
+    client: *mut aauth_client,
+    session: *mut aauth_store_session,
+    guid: &str,
+    account_id: &str,
+    cached_cloud_info: &mut Option<(String, String)>,
+    daap_id: u32,
+    image_bytes: &[u8],
+) -> Result<String, AppleStoreError> {
+    validate_artwork(image_bytes)?;
+    let dsid = parse_dsid(account_id)?;
+    let bag = resolve_cloud_bag_urls(client, session)?;
+    let (cuid, troveid) = ensure_cloud_client_info(
+        client,
+        session,
+        &bag.cloud_add_computer,
+        guid,
+        cached_cloud_info,
+    )?;
+    upload_artwork_bytes_with_ctx(
+        client,
+        session,
+        &bag,
+        &cuid,
+        &troveid,
+        dsid,
+        i64::from(daap_id),
+        image_bytes,
     )
 }
 
@@ -146,6 +181,11 @@ fn read_and_validate_artwork(image_path: &Path) -> Result<Vec<u8>, AppleStoreErr
             image_path.display()
         ))
     })?;
+    validate_artwork(&image_bytes)?;
+    Ok(image_bytes)
+}
+
+fn validate_artwork(image_bytes: &[u8]) -> Result<(), AppleStoreError> {
     if image_bytes.is_empty() {
         return Err(AppleStoreError::Store("Cover image file is empty".into()));
     }
@@ -154,7 +194,7 @@ fn read_and_validate_artwork(image_path: &Path) -> Result<Vec<u8>, AppleStoreErr
             "Cover image exceeds 25 MB limit".into(),
         ));
     }
-    Ok(image_bytes)
+    Ok(())
 }
 
 fn parse_dsid(account_id: &str) -> Result<i64, AppleStoreError> {
@@ -249,6 +289,7 @@ fn upload_artwork_bytes_with_ctx(
         troveid,
         dsid,
         cloud_id,
+        &order.action,
         put_status,
         order.response_data,
     );
@@ -749,6 +790,7 @@ fn build_final_metadata_plist(
     troveid: &str,
     dsid: i64,
     cloud_id: i64,
+    action_name: &str,
     response_code: u16,
     response_data: Option<plist::Value>,
 ) -> plist::Value {
@@ -762,10 +804,7 @@ fn build_final_metadata_plist(
     assets.insert("artwork".into(), plist::Value::Dictionary(artwork));
 
     let mut action = plist::Dictionary::new();
-    action.insert(
-        "action".into(),
-        plist::Value::String("upload-playlist".into()),
-    );
+    action.insert("action".into(), plist::Value::String(action_name.into()));
     action.insert("assets".into(), plist::Value::Dictionary(assets));
     if let Some(rd) = response_data {
         action.insert("response-data".into(), rd);
@@ -830,9 +869,11 @@ fn is_client_generated_header(hd: &plist::Dictionary) -> bool {
 
 fn parse_work_order(root: &plist::Dictionary) -> Option<WorkOrder> {
     for action in iter_payload_actions(root) {
-        if action.get("action").and_then(|v| v.as_string()) != Some("upload-playlist") {
+        let Some(name @ ("upload-playlist" | "upload-track")) =
+            action.get("action").and_then(|v| v.as_string())
+        else {
             continue;
-        }
+        };
         let op = action
             .get("assets")
             .or_else(|| action.get("asset"))
@@ -878,6 +919,7 @@ fn parse_work_order(root: &plist::Dictionary) -> Option<WorkOrder> {
 
         let response_data = action.get("response-data").cloned();
         return Some(WorkOrder {
+            action: name.to_owned(),
             upload_url,
             headers,
             response_data,
@@ -1301,6 +1343,7 @@ mod tests {
             "trove-1",
             12345,
             98765,
+            "upload-track",
             200,
             Some(plist::Value::String("rd-token".into())),
         );
@@ -1316,7 +1359,7 @@ mod tests {
         let action = actions[0].as_dictionary().unwrap();
         assert_eq!(
             action.get("action").and_then(|v| v.as_string()),
-            Some("upload-playlist")
+            Some("upload-track")
         );
         assert_eq!(
             action.get("response-data").and_then(|v| v.as_string()),
@@ -1358,10 +1401,7 @@ mod tests {
         let mut asset = plist::Dictionary::new();
         asset.insert("artwork".into(), plist::Value::Dictionary(artwork));
         let mut action = plist::Dictionary::new();
-        action.insert(
-            "action".into(),
-            plist::Value::String("upload-playlist".into()),
-        );
+        action.insert("action".into(), plist::Value::String("upload-track".into()));
         action.insert("asset".into(), plist::Value::Dictionary(asset));
         action.insert(
             "response-data".into(),
@@ -1377,6 +1417,7 @@ mod tests {
         root.insert("payload".into(), plist::Value::Dictionary(payload));
 
         let parsed = parse_work_order(&root).expect("work order parsed");
+        assert_eq!(parsed.action, "upload-track");
         assert_eq!(parsed.upload_url, "test-upload-endpoint");
         assert_eq!(parsed.headers, vec![("X-Apple-Token".into(), "abc".into())]);
         assert_eq!(

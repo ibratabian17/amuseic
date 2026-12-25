@@ -1,5 +1,6 @@
 use crate::instance::{PlayerRepeatMode, PlayerShuffleMode};
 use crate::media_item::MediaItem;
+use amuseic_core::models::TrackItem;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -94,6 +95,33 @@ impl QueueManager {
     pub fn current_item_mut(&mut self) -> Option<&mut MediaItem> {
         let index = self.current_index.filter(|&idx| idx < self.items.len())?;
         Some(Arc::make_mut(&mut Arc::make_mut(&mut self.items)[index]))
+    }
+
+    /// Shows edited tags and covers on the same songs in the queue and history.
+    pub fn update_song_tags(&mut self, tracks: &[TrackItem]) {
+        for list in [
+            &mut self.items,
+            &mut self.unshuffled_items,
+            &mut self.history,
+        ] {
+            for track in tracks {
+                if !list.iter().any(|item| item.id == track.id) {
+                    continue;
+                }
+                for item in Arc::make_mut(list).iter_mut().filter(|i| i.id == track.id) {
+                    let item = Arc::make_mut(item);
+                    item.title = track.title.clone();
+                    item.artist_name = track.artist_name.clone();
+                    item.artist_id = track.artist_id.clone();
+                    item.artists = track.artists.clone();
+                    item.album_name = track.album_name.clone();
+                    item.album_id = track.album_id.clone();
+                    item.artwork_url = track.artwork_url.clone();
+                    item.track_number = track.track_number;
+                    item.disc_number = track.disc_number;
+                }
+            }
+        }
     }
 
     pub fn up_next_items(&self) -> &[Arc<MediaItem>] {
