@@ -439,25 +439,14 @@ Item {
             color: Theme.systemPrimary
         }
 
-        Row {
+        Spinner {
             anchors.right: parent.right
             anchors.rightMargin: 20
             anchors.verticalCenter: header.verticalCenter
-            visible: modal.loading
-            spacing: 8
-
-            Text {
-                visible: modal.progressTotal > 1
-                text: modal.progressDone + " / " + modal.progressTotal
-                font.family: Typography.fontFamily
-                font.pixelSize: Typography.bodySize
-                color: Theme.systemSecondary
-            }
-            Spinner {
-                running: modal.loading
-                width: 16
-                height: 16
-            }
+            visible: modal.loading && !modal.several
+            running: visible
+            width: 16
+            height: 16
         }
 
         Flickable {
@@ -602,12 +591,29 @@ Item {
                     visible: modal.several
                     spacing: 8
 
-                    Text {
-                        text: Strings.t("ASE.Web.Music.SideBar.Songs")
-                        font.family: Typography.fontFamily
-                        font.pixelSize: Typography.title3Size
-                        font.weight: Font.Bold
-                        color: Theme.systemPrimary
+                    RowLayout {
+                        spacing: 8
+
+                        Text {
+                            text: Strings.t("ASE.Web.Music.SideBar.Songs")
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.title3Size
+                            font.weight: Font.Bold
+                            color: Theme.systemPrimary
+                        }
+                        Spinner {
+                            visible: modal.loading
+                            running: visible
+                            Layout.preferredWidth: 16
+                            Layout.preferredHeight: 16
+                        }
+                        Text {
+                            visible: modal.loading
+                            text: modal.progressDone + " / " + modal.progressTotal
+                            font.family: Typography.fontFamily
+                            font.pixelSize: Typography.bodySize
+                            color: Theme.systemSecondary
+                        }
                     }
 
                     Flow {
