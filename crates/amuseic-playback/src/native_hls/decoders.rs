@@ -22,7 +22,7 @@ use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::packet::Packet;
-use symphonia::core::units::{Time, Timestamp};
+use symphonia::core::units::{Time, TimeBase, Timestamp};
 
 fn push_to_sing_pipe(stereo_44100: &[f32], shared: &SharedAudio) {
     if stereo_44100.is_empty() {
@@ -126,7 +126,7 @@ pub(super) fn run_next_track_decoder(
 
     match source {
         ActiveDecodeSource::Progressive(bytes) => {
-            let cursor = Cursor::new(ArcBytes(bytes));
+            let cursor = Cursor::new(ArcBytes(Arc::clone(&bytes)));
             let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
             let Ok(mut format) = symphonia::default::get_probe().probe(
                 &Hint::new(),
@@ -143,7 +143,13 @@ pub(super) fn run_next_track_decoder(
             let Some(params) = track.codec_params.as_ref().and_then(|p| p.audio()).cloned() else {
                 return;
             };
+            let time_base = track.time_base;
             let src_rate = params.sample_rate.unwrap_or(44_100).max(1);
+            let mut skip_src_frames = if params.codec == CODEC_ID_AAC {
+                crate::cenc::aac_skip_frames(&bytes, &bytes, 0, 0, src_rate).unwrap_or(0)
+            } else {
+                0
+            };
             let Ok(mut decoder) = symphonia::default::get_codecs()
                 .make_audio_decoder(&params, &audio_decoder_options())
             else {
@@ -169,9 +175,21 @@ pub(super) fn run_next_track_decoder(
                             let spec = decoded.spec();
                             let ch = spec.channels().count();
                             let rate = spec.rate().max(src_rate);
+                            let keep = unpadded_frames(
+                                params.codec,
+                                time_base,
+                                pkt.dur.get(),
+                                spec.rate(),
+                                decoded.frames(),
+                            );
                             decoded.copy_to_vec_interleaved(&mut sample_buf);
+                            let skip = skip_src_frames.min(keep as u64) as usize;
+                            skip_src_frames -= skip as u64;
+                            if skip == keep {
+                                continue;
+                            }
                             push_interleaved_to_target(
-                                &sample_buf,
+                                &sample_buf[skip * ch..keep * ch],
                                 ch,
                                 rate,
                                 out_rate,
@@ -206,6 +224,7 @@ pub(super) fn run_next_track_decoder(
             let mut persistent_decoder: Option<(AudioCodecId, u32, Box<dyn AudioDecoder>)> = None;
             let mut use_fallback = false;
             let mut seg_idx = 0usize;
+            let mut at_track_start = true;
             let mut track_pos_us = 0u64;
             loop {
                 if !still_valid() {
@@ -257,6 +276,7 @@ pub(super) fn run_next_track_decoder(
                     continue;
                 };
                 let track_id = track.id;
+                let time_base = track.time_base;
                 let Some(mut params) = track.codec_params.as_ref().and_then(|p| p.audio()).cloned()
                 else {
                     continue;
@@ -276,7 +296,22 @@ pub(super) fn run_next_track_decoder(
                     }
                 }
                 let src_rate = params.sample_rate.unwrap_or(44_100).max(1);
-                let mut skip_src_frames = fetched.exact_skip_src_frames.unwrap_or_else(|| {
+                let aligned_skip = if at_track_start && params.codec == CODEC_ID_AAC {
+                    aac_segment_skip(
+                        &stream,
+                        use_fallback,
+                        cur_seg_idx,
+                        fetched.intra_seek_ms,
+                        &active_init,
+                        &seg_bytes,
+                        src_rate,
+                    )
+                } else {
+                    None
+                };
+                at_track_start = false;
+                let exact_skip = fetched.exact_skip_src_frames.or(aligned_skip);
+                let mut skip_src_frames = exact_skip.unwrap_or_else(|| {
                     if fetched.intra_seek_ms > 0 {
                         (fetched.intra_seek_ms.saturating_mul(u64::from(src_rate))) / 1000
                     } else {
@@ -313,7 +348,15 @@ pub(super) fn run_next_track_decoder(
                                 let spec = decoded.spec();
                                 let ch = spec.channels().count();
                                 let rate = spec.rate().max(src_rate);
+                                let keep = unpadded_frames(
+                                    params.codec,
+                                    time_base,
+                                    pkt.dur.get(),
+                                    spec.rate(),
+                                    decoded.frames(),
+                                );
                                 decoded.copy_to_vec_interleaved(&mut sample_buf);
+                                sample_buf.truncate(keep * ch);
                                 let raw = &sample_buf;
                                 let target_rate = if shared.sing.is_enabled() {
                                     DEMUCS_SAMPLE_RATE
@@ -386,8 +429,41 @@ impl AsRef<[u8]> for ArcBytes {
     }
 }
 
+/// Frames of a decoded packet that hold real audio. The last AAC packet of a track declares a
+/// shorter duration than it decodes to; the rest is encoder padding.
+fn unpadded_frames(
+    codec: AudioCodecId,
+    time_base: Option<TimeBase>,
+    packet_dur: u64,
+    rate: u32,
+    decoded_frames: usize,
+) -> usize {
+    // A coarser time base rounds every packet's duration, so it can't mark padding.
+    let sample_accurate = time_base.is_some_and(|tb| tb.numer.get() == 1 && tb.denom.get() == rate);
+    if codec != CODEC_ID_AAC || !sample_accurate || packet_dur == 0 {
+        return decoded_frames;
+    }
+    decoded_frames.min(packet_dur as usize)
+}
+
+/// Frames to skip in the segment decoding starts from, at a track start or after a seek.
+fn aac_segment_skip(
+    stream: &SegmentedStreamState,
+    use_fallback: bool,
+    seg_idx: usize,
+    intra_seek_ms: u64,
+    init: &[u8],
+    seg: &[u8],
+    src_rate: u32,
+) -> Option<u64> {
+    let seg_start_ms = stream.segment_start_ms(use_fallback, seg_idx)?;
+    let target_ms = seg_start_ms.saturating_add(intra_seek_ms);
+    crate::cenc::aac_skip_frames(init, seg, seg_start_ms, target_ms, src_rate)
+}
+
 fn push_decoded_packet(
     decoded: GenericAudioBufferRef<'_>,
+    keep_frames: Option<usize>,
     out_rate: u32,
     resampler: &mut StereoResampler,
     skip_src_frames: &mut u64,
@@ -403,6 +479,9 @@ fn push_decoded_packet(
         return false;
     }
     decoded.copy_to_vec_interleaved(sample_buf);
+    if let Some(keep) = keep_frames {
+        sample_buf.truncate(keep * ch);
+    }
     push_interleaved_f32(
         sample_buf,
         ch,
@@ -652,6 +731,7 @@ pub(super) fn run_streaming_hls_decoder(
     let mut track_pos_us: u64 = start_ms.saturating_mul(1000);
     let mut local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
     let mut pending_cue_ms: Option<u64> = if start_ms > 0 { Some(start_ms) } else { None };
+    let mut needs_align = true;
     let mut resampler = StereoResampler::new();
     let mut decode_errors = 0u64;
     let mut live_empty_polls = 0u32;
@@ -676,6 +756,7 @@ pub(super) fn run_streaming_hls_decoder(
             intra_seek_ms = next_intra;
             track_pos_us = target_ms.saturating_mul(1000);
             pending_cue_ms = Some(target_ms);
+            needs_align = true;
             shared.clear_samples();
             shared.decode_eof.store(false, Ordering::Relaxed);
             shared.reset_clock(target_ms);
@@ -778,6 +859,7 @@ pub(super) fn run_streaming_hls_decoder(
             .and_then(|format| {
                 let track = format.default_track(TrackType::Audio)?;
                 let track_id = track.id;
+                let time_base = track.time_base;
                 let mut params = track
                     .codec_params
                     .as_ref()
@@ -797,10 +879,10 @@ pub(super) fn run_streaming_hls_decoder(
                 {
                     params.sample_rate = Some(cfg.sample_rate);
                 }
-                Some((format, track_id, params))
+                Some((format, track_id, time_base, params))
             });
 
-        let Some((mut format, track_id, params)) = symphonia_ready else {
+        let Some((mut format, track_id, time_base, params)) = symphonia_ready else {
             if let Ok(samples) = extract_fmp4_audio_samples(&combined) {
                 let mut sought_away = false;
                 let mut skip_src_frames = 0u64;
@@ -820,6 +902,7 @@ pub(super) fn run_streaming_hls_decoder(
                             seg_idx = next_idx;
                             intra_seek_ms = next_intra;
                             pending_cue_ms = Some(target_ms);
+                            needs_align = true;
                             shared.clear_samples();
                             shared.decode_eof.store(false, Ordering::Relaxed);
                             shared.reset_clock(target_ms);
@@ -918,7 +1001,21 @@ pub(super) fn run_streaming_hls_decoder(
         }
         let decoder = &mut persistent_decoder.as_mut().unwrap().2;
 
-        let mut skip_src_frames: u64 = if let Some(exact) = exact_skip_src_frames {
+        let aligned_skip = if needs_align && params.codec == CODEC_ID_AAC {
+            aac_segment_skip(
+                &stream,
+                use_fallback,
+                seg_idx,
+                intra_seek_ms,
+                &active_init,
+                &seg_bytes,
+                src_rate,
+            )
+        } else {
+            None
+        };
+        needs_align = false;
+        let mut skip_src_frames: u64 = if let Some(exact) = exact_skip_src_frames.or(aligned_skip) {
             intra_seek_ms = 0;
             exact
         } else if intra_seek_ms > 0 {
@@ -947,6 +1044,7 @@ pub(super) fn run_streaming_hls_decoder(
                     intra_seek_ms = next_intra;
                     track_pos_us = target_ms.saturating_mul(1000);
                     pending_cue_ms = Some(target_ms);
+                    needs_align = true;
                     shared.clear_samples();
                     shared.decode_eof.store(false, Ordering::Relaxed);
                     shared.reset_clock(target_ms);
@@ -990,8 +1088,16 @@ pub(super) fn run_streaming_hls_decoder(
                         sought_away = true;
                         break;
                     }
+                    let keep = unpadded_frames(
+                        params.codec,
+                        time_base,
+                        packet.dur.get(),
+                        decoded.spec().rate(),
+                        decoded.frames(),
+                    );
                     if push_decoded_packet(
                         decoded,
+                        Some(keep),
                         out_rate,
                         &mut resampler,
                         &mut skip_src_frames,
@@ -1186,7 +1292,12 @@ pub(super) fn run_symphonia_decoder(
         }
     };
 
-    let mut prog_skip_frames: u64 = 0;
+    let priming_frames = if params.codec == CODEC_ID_AAC {
+        crate::cenc::aac_skip_frames(&bytes, &bytes, 0, 0, src_rate).unwrap_or(0)
+    } else {
+        0
+    };
+    let mut prog_skip_frames = priming_frames;
     let mut pending_cue_ms: Option<u64> = if start_ms > 0 { Some(start_ms) } else { None };
     if start_ms > 0
         && let Ok(seeked) = format.seek(
@@ -1198,7 +1309,7 @@ pub(super) fn run_symphonia_decoder(
         )
         && seeked.required_ts > seeked.actual_ts
     {
-        prog_skip_frames = ts_delta_to_frames(
+        prog_skip_frames += ts_delta_to_frames(
             seeked
                 .required_ts
                 .saturating_delta(seeked.actual_ts)
@@ -1223,7 +1334,7 @@ pub(super) fn run_symphonia_decoder(
             && let Some(target_ms) = seek_opt.take()
         {
             local_seek_seq = shared.seek_seq.load(Ordering::SeqCst);
-            prog_skip_frames = 0;
+            prog_skip_frames = priming_frames;
             if let Ok(seeked) = format.seek(
                 SeekMode::Accurate,
                 SeekTo::Time {
@@ -1235,7 +1346,7 @@ pub(super) fn run_symphonia_decoder(
                 shared.clear_samples();
                 shared.decode_eof.store(false, Ordering::Relaxed);
                 if seeked.required_ts > seeked.actual_ts {
-                    prog_skip_frames = ts_delta_to_frames(
+                    prog_skip_frames += ts_delta_to_frames(
                         seeked
                             .required_ts
                             .saturating_delta(seeked.actual_ts)
@@ -1291,8 +1402,16 @@ pub(super) fn run_symphonia_decoder(
                 if shared.seek_seq.load(Ordering::SeqCst) != local_seek_seq {
                     continue;
                 }
+                let keep = unpadded_frames(
+                    params.codec,
+                    time_base,
+                    packet.dur.get(),
+                    decoded.spec().rate(),
+                    decoded.frames(),
+                );
                 if push_decoded_packet(
                     decoded,
+                    Some(keep),
                     out_rate,
                     &mut resampler,
                     &mut prog_skip_frames,
@@ -1469,6 +1588,7 @@ fn run_adts_live_decoder(
             if let Ok(decoded) = decoder.decode(&pkt) {
                 push_decoded_packet(
                     decoded,
+                    None,
                     out_rate,
                     &mut resampler,
                     &mut skip_frames,
@@ -1650,6 +1770,7 @@ pub(super) fn run_live_icy_decoder(
                 if let Ok(decoded) = decoder.decode(&packet) {
                     push_decoded_packet(
                         decoded,
+                        None,
                         out_rate,
                         &mut resampler,
                         &mut skip_frames,
@@ -1664,5 +1785,22 @@ pub(super) fn run_live_icy_decoder(
             }
             Ok(None) | Err(_) => break,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_aac_packet_keeps_only_its_declared_frames() {
+        let tb = TimeBase::try_new(1, 44_100);
+        assert_eq!(unpadded_frames(CODEC_ID_AAC, tb, 223, 44_100, 1024), 223);
+    }
+
+    #[test]
+    fn millisecond_time_base_does_not_trim_full_packets() {
+        let tb = TimeBase::try_new(1, 1000);
+        assert_eq!(unpadded_frames(CODEC_ID_AAC, tb, 23, 44_100, 1024), 1024);
     }
 }

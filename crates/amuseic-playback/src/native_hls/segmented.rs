@@ -241,6 +241,18 @@ impl SegmentedStreamState {
         (false, idx, intra)
     }
 
+    pub(super) fn segment_start_ms(&self, use_fallback: bool, idx: usize) -> Option<u64> {
+        if use_fallback {
+            return self
+                .fallback
+                .as_ref()?
+                .segments
+                .get(idx)
+                .map(|s| s.start_ms);
+        }
+        self.segments.lock().ok()?.get(idx).map(|s| s.start_ms)
+    }
+
     pub(super) fn segment_index_for_ms(&self, target_ms: u64) -> (usize, u64) {
         let Ok(segs) = self.segments.lock() else {
             return (0, 0);
