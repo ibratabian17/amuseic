@@ -8,10 +8,6 @@ Delete this file before the branch is merged.
   cover. That is fixed and has a store test, but the library had no custom cover left to try
   it on. Quit the installed app first: it shares `library-cache/library.db` and does not have
   this fix. Set a cover, then sync a day later.
-- **One bad song loses a whole batch.** `item cloud-artwork-info batch failed: ... HTTP 500`
-  was one batch of 16 songs. Asked one at a time, 4 failed, 11 returned a cover and 1
-  returned none. Those 11 covers are dropped at each sync. Retrying a failed batch song by
-  song in `daap/library.rs` would keep them.
 
 ## Escape pressed twice
 
