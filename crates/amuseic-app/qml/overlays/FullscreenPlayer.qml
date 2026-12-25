@@ -249,7 +249,7 @@ Item {
         return []
     }
     readonly property string trackAlbumId: playerBridge ? (playerBridge.track_album_id || "") : ""
-    readonly property bool isPortrait: Theme.isPortraitLayout(width, height)
+    readonly property bool isPortrait: Theme.isPortraitLayout(width, height) || width < 832
     readonly property string artworkUrl: highResArt(playerBridge ? (playerBridge.track_artwork_url || "") : "")
     readonly property string artworkVideoUrl: playerBridge ? (playerBridge.track_artwork_video_url || "") : ""
     readonly property string artworkVideoUrlMobile: playerBridge ? (playerBridge.track_artwork_video_url_mobile || "") : ""

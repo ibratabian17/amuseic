@@ -418,7 +418,7 @@ ApplicationWindow {
     readonly property bool mainLyricsVisible: mainWindowVisibleOnScreen && (
         fullscreenPlayer.isOpen
             ? (fullscreenPlayer.item.rightPaneMode === "lyrics")
-            : playerBridge.lyrics_open
+            : (!isMobileLayout && playerBridge.lyrics_open)
     )
     readonly property bool miniLyricsVisible: !root.appHidden
         && Boolean(root.miniPlayerWindow
@@ -1020,6 +1020,10 @@ ApplicationWindow {
         sequence: "L"
         enabled: root.playbackShortcutsEnabled && playerBridge.has_track
         onActivated: {
+            if (root.isMobileLayout) {
+                fullscreenPlayer.open("lyrics")
+                return
+            }
             if (!playerBridge.lyrics_open) playerBridge.queue_open = false
             playerBridge.lyrics_open = !playerBridge.lyrics_open
         }
@@ -1028,6 +1032,10 @@ ApplicationWindow {
         sequence: "Q"
         enabled: root.playbackShortcutsEnabled
         onActivated: {
+            if (root.isMobileLayout) {
+                if (playerBridge.has_track) fullscreenPlayer.open("queue")
+                return
+            }
             if (!playerBridge.queue_open) playerBridge.lyrics_open = false
             playerBridge.queue_open = !playerBridge.queue_open
         }
@@ -3019,9 +3027,9 @@ ApplicationWindow {
 
         UpNextDrawer {
             id: upNextDrawer
-            readonly property bool isOpen: playerBridge.queue_open
+            readonly property bool isOpen: !root.isMobileLayout && playerBridge.queue_open
             opacity: isOpen ? 1.0 : 0.0
-            visible: opacity > 0.01 && !root.fullscreenCoversMain && !root.useCustomUpNextSlot
+            visible: !root.isMobileLayout && opacity > 0.01 && !root.fullscreenCoversMain && !root.useCustomUpNextSlot
             enabled: isOpen
             transform: Translate {
                 x: (root.dockedSidePanel && root.sidePanelDock === "left") ? (upNextDrawer.isOpen ? 0 : -40) : (upNextDrawer.isOpen ? 0 : 40)
@@ -3072,7 +3080,7 @@ ApplicationWindow {
                     }
                 }
             }
-            visible: status === Loader.Ready && playerBridge.queue_open && !root.fullscreenCoversMain
+            visible: !root.isMobileLayout && status === Loader.Ready && playerBridge.queue_open && !root.fullscreenCoversMain
             width: root.dockedSidePanel ? root.rightPanelWidth : Math.min(340, parent.width - 24)
             x: (root.dockedSidePanel && root.sidePanelDock === "left")
                 ? 0
@@ -3173,9 +3181,9 @@ ApplicationWindow {
 
         LyricsDrawer {
             id: lyricsDrawer
-            readonly property bool isOpen: playerBridge.lyrics_open
+            readonly property bool isOpen: !root.isMobileLayout && playerBridge.lyrics_open
             opacity: isOpen ? 1.0 : 0.0
-            visible: opacity > 0.01 && !root.fullscreenCoversMain && !root.useCustomLyricsSlot
+            visible: !root.isMobileLayout && opacity > 0.01 && !root.fullscreenCoversMain && !root.useCustomLyricsSlot
             enabled: isOpen
             transform: Translate {
                 x: (root.dockedSidePanel && root.sidePanelDock === "left") ? (lyricsDrawer.isOpen ? 0 : -40) : (lyricsDrawer.isOpen ? 0 : 40)
@@ -3227,7 +3235,7 @@ ApplicationWindow {
                     }
                 }
             }
-            visible: status === Loader.Ready && playerBridge.lyrics_open && !root.fullscreenCoversMain
+            visible: !root.isMobileLayout && status === Loader.Ready && playerBridge.lyrics_open && !root.fullscreenCoversMain
             width: root.dockedSidePanel ? root.rightPanelWidth : Math.min(390, parent.width - 24)
             x: (root.dockedSidePanel && root.sidePanelDock === "left")
                 ? 0

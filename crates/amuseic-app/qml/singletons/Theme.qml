@@ -1539,7 +1539,7 @@ QtObject {
     readonly property var bezierLegacy: [0.4, 0.0, 0.2, 1.0, 1.0, 1.0]
 
     function isXSmall(w) { return w < 484 }
-    function isPortraitLayout(w, h) { return w < 540 || (h > w && w < 680) }
+    function isPortraitLayout(w, h) { return w < 760 || (h > w && w < 860) }
     function isSmall(w) { return w >= 1000 && w < 1260 }
     function isMedium(w) { return w >= 1260 && w < 1580 }
     function isLarge(w) { return w >= 1580 && w < 1940 }
