@@ -4,6 +4,7 @@ use super::state::{
     shared_hls_backend, shared_library_store, shared_runtime, wait_for_session_boot,
 };
 use amuseic_api::endpoints;
+use amuseic_core::artwork::signed_artwork_expiry_unix;
 use amuseic_core::i18n::I18nCatalog;
 use amuseic_core::models::{LockupItem, PageData, ShelfSection, TrackItem};
 use amuseic_core::router::Route;
@@ -2332,17 +2333,20 @@ fn merge_catalog_album_metadata(local: &mut PageData, cat: &PageData) {
         local.bg_color = cat.bg_color.clone();
         local.is_dark_ambient = cat.is_dark_ambient;
     }
-    if !cat.artwork_url.is_empty() {
-        local.artwork_url = cat.artwork_url.clone();
-    }
-    if !cat.hero_artwork_url.is_empty() {
-        local.hero_artwork_url = cat.hero_artwork_url.clone();
-    }
-    if !cat.video_url.is_empty() {
-        local.video_url = cat.video_url.clone();
-    }
-    if !cat.video_url_mobile.is_empty() {
-        local.video_url_mobile = cat.video_url_mobile.clone();
+    let has_uploaded_cover = signed_artwork_expiry_unix(&local.artwork_url).is_some();
+    if !has_uploaded_cover {
+        if !cat.artwork_url.is_empty() {
+            local.artwork_url = cat.artwork_url.clone();
+        }
+        if !cat.hero_artwork_url.is_empty() {
+            local.hero_artwork_url = cat.hero_artwork_url.clone();
+        }
+        if !cat.video_url.is_empty() {
+            local.video_url = cat.video_url.clone();
+        }
+        if !cat.video_url_mobile.is_empty() {
+            local.video_url_mobile = cat.video_url_mobile.clone();
+        }
     }
     if !cat.release_date.is_empty() {
         local.release_date = cat.release_date.clone();
@@ -2418,6 +2422,19 @@ fn merge_catalog_album_metadata(local: &mut PageData, cat: &PageData) {
     }
 }
 
+/// Compares album titles, ignoring case and the catalog's " - Single" / " - EP" suffix.
+fn is_same_album_title(a: &str, b: &str) -> bool {
+    let key = |title: &str| {
+        let title = title.trim().to_lowercase();
+        [" - single", " - ep"]
+            .iter()
+            .find_map(|suffix| title.strip_suffix(suffix))
+            .unwrap_or(&title)
+            .to_owned()
+    };
+    key(a) == key(b)
+}
+
 async fn enrich_library_album_with_catalog(
     client: &amuseic_api::client::AmpClient,
     sf: &str,
@@ -2448,7 +2465,7 @@ async fn enrich_library_album_with_catalog(
         endpoints::fetch_song_to_album_page(client, sf, lang, &song_cat_id)
             .await
             .ok()
-            .filter(|p| p.resource_kind == "albums")
+            .filter(|p| p.resource_kind == "albums" && is_same_album_title(&p.title, &local.title))
     } else {
         None
     };
@@ -2501,5 +2518,41 @@ mod tests {
     #[test]
     fn a_page_of_known_songs_appends_nothing() {
         assert_eq!(new_songs_json(&["i.1".to_owned()], vec![song("i.1")]), None);
+    }
+
+    fn album_page(title: &str, artwork_url: &str) -> PageData {
+        PageData {
+            title: title.into(),
+            artwork_url: artwork_url.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn uploaded_cover_survives_catalog_metadata() {
+        let upload = "https://blob/a?X-Amz-Date=20261223T100000Z&X-Amz-Expires=86400";
+        let mut catalog = album_page("Eraserhead", "catalog.webp");
+        catalog.video_url = "motion.m3u8".into();
+        catalog.hero_artwork_url = "hero.webp".into();
+        catalog.release_date = "2026-01-01".into();
+
+        let mut local = album_page("Eraserhead", upload);
+        merge_catalog_album_metadata(&mut local, &catalog);
+        assert_eq!(local.artwork_url, upload);
+        assert_eq!(local.video_url, "");
+        assert_eq!(local.hero_artwork_url, "");
+        assert_eq!(local.release_date, "2026-01-01");
+
+        let mut local = album_page("Eraserhead", "old.webp");
+        merge_catalog_album_metadata(&mut local, &catalog);
+        assert_eq!(local.artwork_url, "catalog.webp");
+        assert_eq!(local.video_url, "motion.m3u8");
+    }
+
+    #[test]
+    fn catalog_album_matches_only_under_the_same_title() {
+        assert!(is_same_album_title("Break! - EP", "break!"));
+        assert!(is_same_album_title("Motorway", "Motorway - Single"));
+        assert!(!is_same_album_title("Other", "Window Eyes - Single"));
     }
 }
