@@ -48,6 +48,17 @@ Item {
             return inputs[0]
         }
 
+        function test_theFormAppearsOnceItsSongsAreThere() {
+            compare(form.visible, false)
+            form.tagsJson = fromLibrary
+            tryCompare(form, "opacity", 1)
+        }
+
+        function test_aFailedLoadShowsItsError() {
+            form.errorKey = "Amuseic.EditInfo.LoadFailed"
+            tryCompare(form, "opacity", 1)
+        }
+
         function test_songsCanBeSavedWhileTagsLoad() {
             form.loading = true
             form.tagsJson = fromLibrary

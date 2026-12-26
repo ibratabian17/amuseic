@@ -355,6 +355,10 @@ pub mod qobject {
         #[qinvokable]
         fn delete_from_library(self: Pin<&mut AuthBridge>, kind: &QString, id: &QString);
 
+        /// The Songs page can show the edits that `song_tags_revision` announced.
+        #[qsignal]
+        fn song_list_updated(self: Pin<&mut AuthBridge>);
+
         /// Carries a locale key confirming an add to or removal from the library.
         #[qsignal]
         fn library_toast(self: Pin<&mut AuthBridge>, message_key: QString);

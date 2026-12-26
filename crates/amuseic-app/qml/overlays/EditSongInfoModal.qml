@@ -240,8 +240,11 @@ Item {
         onLoaded: item.open()
     }
 
+    // The form gets its size from the songs, so it waits for them instead of growing on screen.
+    readonly property bool showsForm: isOpen && (loaded || errorKey.length > 0)
+
     visible: opacity > 0.01
-    opacity: isOpen ? 1.0 : 0.0
+    opacity: showsForm ? 1.0 : 0.0
     enabled: isOpen
     anchors.fill: parent
     z: Theme.zModal + 3
@@ -389,7 +392,7 @@ Item {
         anchors.centerIn: parent
         width: Math.min(modal.several ? 640 : 480, parent.width - 48)
         height: Math.min(header.height + form.implicitHeight + footer.implicitHeight + 72, parent.height - 48)
-        scale: modal.isOpen ? 1.0 : 0.96
+        scale: modal.showsForm ? 1.0 : 0.96
 
         Behavior on scale {
             enabled: !Theme.reducedMotion

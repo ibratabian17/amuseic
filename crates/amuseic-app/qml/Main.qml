@@ -763,7 +763,10 @@ ApplicationWindow {
         }
         function onSong_tags_revisionChanged() {
             root._tagEditAwaitingSync = true
-            if (!pageModel.loading && /^\/library(\/|$)/.test(Router.currentPath)) pageModel.load_route(Router.currentPath)
+            if (!pageModel.loading && /^\/library(\/(?!songs)|$)/.test(Router.currentPath)) pageModel.load_route(Router.currentPath)
+        }
+        function onSong_list_updated() {
+            if (!pageModel.loading && Router.currentPath.startsWith("/library/songs")) pageModel.load_route(Router.currentPath)
         }
         // A failed save opens the form again with everything still in it.
         function onSong_tags_errorChanged() {

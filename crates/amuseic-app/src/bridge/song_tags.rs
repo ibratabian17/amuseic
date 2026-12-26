@@ -328,11 +328,11 @@ impl qobject::AuthBridge {
                 })
                 .collect();
             show(&before, &songs, &expected, cover.as_ref());
+            // A form opened during the save must not show the old tags.
+            store_tags(&expected);
             publish(&qt_thread);
 
             let original = songs.clone();
-            // A form opened during the save must not show the old tags.
-            store_tags(&expected);
             let (saved, mut result) = save_tags(&mut songs, &edited);
             let mut with_new_cover = Vec::new();
             if let (Ok(()), Some(cover)) = (&result, &cover) {
@@ -403,12 +403,23 @@ impl SaveFailure {
     }
 }
 
-/// Reloads what is on screen from the library.
+/// Reloads what is on screen from the library. The Songs page follows once its list, which
+/// takes a second to read in a large library, is ready.
 fn publish(qt_thread: &CxxQtThread<qobject::AuthBridge>) {
     let _ = qt_thread.queue(|mut qobj| {
         let next = qobj.song_tags_revision.wrapping_add(1);
         qobj.as_mut().set_song_tags_revision(next);
     });
+    let Some(songs) = shared_library_store().songs_all() else {
+        return;
+    };
+    let (_, lang) = current_locale();
+    shared_runtime().block_on(super::library_sync::install_song_snapshot(
+        shared_client(),
+        &lang,
+        songs,
+    ));
+    let _ = qt_thread.queue(|qobj| qobj.song_list_updated());
 }
 
 /// Keeps what the form shows until the next sync. Songs that were not completely loaded are
@@ -464,14 +475,6 @@ fn show(
     }
     library.regroup_edited_songs(&mut tracks);
     library.put_songs(&tracks);
-    if let Some(songs) = library.songs_all() {
-        let (_, lang) = current_locale();
-        shared_runtime().block_on(super::library_sync::install_song_snapshot(
-            shared_client(),
-            &lang,
-            songs,
-        ));
-    }
     update_player(tracks);
 }
 
