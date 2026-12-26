@@ -48,6 +48,7 @@ pub struct DaapTrack {
     pub reactions: Vec<String>,
     /// What the Edit Info form shows. `None` when the request left some of the tags out.
     pub tags: Option<super::DaapSongTags>,
+    pub artwork_colors: Vec<String>,
 }
 
 impl DaapTrack {

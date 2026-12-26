@@ -2345,6 +2345,10 @@ fn canonical_component_name(raw_base: &str) -> Option<&'static str> {
         "editsonginfomodal" | "edit-song-info-modal" | "edit-song-info" => {
             Some("EditSongInfoModal")
         }
+        "explicitcontentmodal" | "explicit-content-modal" => Some("ExplicitContentModal"),
+        "findfriendsmodal" | "find-friends-modal" => Some("FindFriendsModal"),
+        "handoffintromodal" | "handoff-intro-modal" => Some("HandoffIntroModal"),
+        "handoffsetup" | "handoff-setup" => Some("HandoffSetup"),
         "localeswitchermodal" | "locale-switcher-modal" | "locale-switcher" => {
             Some("LocaleSwitcherModal")
         }
