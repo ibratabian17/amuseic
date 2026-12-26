@@ -1953,6 +1953,7 @@ impl qobject::PlayerBridge {
                 ("htdemucs_fp16_v2.mlmodelc", "htdemucs_fp16_v2.onnx")
             }
         };
+        #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
         let mlmodelc_dir = cache_dir.join(mlmodelc_name);
         let onnx_path = cache_dir.join(onnx_name);
         let want_ane = mode == amuseic_playback::SingBackendMode::Ane;
@@ -3079,7 +3080,7 @@ async fn download_sing_model(
     cache_dir: &std::path::Path,
     qt_thread: &cxx_qt::CxxQtThread<qobject::PlayerBridge>,
     model_kind: amuseic_playback::SingModelKind,
-    want_ane: bool,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] want_ane: bool,
 ) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(cache_dir).map_err(|e| format!("create cache dir: {e}"))?;
     let http = reqwest::Client::builder()
