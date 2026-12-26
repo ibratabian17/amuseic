@@ -277,7 +277,7 @@ impl qobject::AppBridge {
                 if is_tiling_wm {
                     return QString::from("linux-tiling");
                 }
-                return QString::from("linux-csd");
+                QString::from("linux-csd")
             }
         }
     }

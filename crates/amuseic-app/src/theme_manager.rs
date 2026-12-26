@@ -1712,7 +1712,7 @@ fn parse_linear_gradient(raw: &str) -> Option<Value> {
         .into_iter()
         .enumerate()
         .map(|(i, (color, pos))| {
-            let p = pos.unwrap_or_else(|| (i as f64) / last_idx);
+            let p = pos.unwrap_or((i as f64) / last_idx);
             json!({ "color": color, "pos": p })
         })
         .collect();
