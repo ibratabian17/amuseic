@@ -341,7 +341,7 @@ ColumnLayout {
                 const title = String(t.title || "").toLowerCase()
                 const artist = String(t.artist_name || "").toLowerCase()
                 const album = String(t.album_name || "").toLowerCase()
-                const genre = String(t.genre || "").toLowerCase()
+                const genre = (t.genre_names || []).join("\n").toLowerCase()
                 return title.indexOf(q) !== -1 || artist.indexOf(q) !== -1 || album.indexOf(q) !== -1 || genre.indexOf(q) !== -1
             })
         }

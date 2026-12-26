@@ -83,6 +83,7 @@ pub struct PageModelRust {
     pub(super) active_request_id: u64,
     pub(super) active_suggestion_id: u64,
     pub(super) active_artist_detail_req_id: u64,
+    pub(super) active_find_id: u64,
 }
 
 impl Default for PageModelRust {
@@ -151,6 +152,7 @@ impl Default for PageModelRust {
             active_request_id: 0,
             active_suggestion_id: 0,
             active_artist_detail_req_id: 0,
+            active_find_id: 0,
         }
     }
 }
@@ -1555,9 +1557,10 @@ impl qobject::PageModel {
         self.as_mut().set_tracks_json(QString::from(&raw));
     }
 
-    /// Appends the next Songs window; the Songs list calls this when scrolled near its end.
-    pub fn find_library_songs(self: Pin<&mut Self>, query: &QString) {
+    pub fn find_library_songs(mut self: Pin<&mut Self>, query: &QString) {
         let query = query.to_string();
+        let find_id = self.active_find_id.wrapping_add(1);
+        self.as_mut().rust_mut().active_find_id = find_id;
         let qt_thread = self.qt_thread();
         shared_runtime().spawn_blocking(move || {
             let Some(songs) = shared_library_store().songs_containing(&query, FOUND_SONGS_LIMIT)
@@ -1567,7 +1570,9 @@ impl qobject::PageModel {
             match serde_json::to_string(&songs) {
                 Ok(songs) => {
                     let _ = qt_thread.queue(move |qobj| {
-                        qobj.library_songs_found(QString::from(&query), QString::from(&songs));
+                        if qobj.active_find_id == find_id {
+                            qobj.library_songs_found(QString::from(&query), QString::from(&songs));
+                        }
                     });
                 }
                 Err(err) => log_error("page", &format!("finding songs failed: {err}")),
@@ -1575,6 +1580,7 @@ impl qobject::PageModel {
         });
     }
 
+    /// Appends the next Songs window; the Songs list calls this when scrolled near its end.
     pub fn load_more_library_songs(mut self: Pin<&mut Self>) {
         if *self.loading_more()
             || !*self.library_more_available()

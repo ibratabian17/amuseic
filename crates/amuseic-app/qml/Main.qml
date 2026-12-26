@@ -4843,6 +4843,13 @@ ApplicationWindow {
         if (id === pageModel.resource_id) pageModel.set_header_favorited(favorited)
         if (id === playerBridge.track_id) playerBridge.set_track_favorited(favorited)
         pageModel.set_track_item_favorited(id, favorited)
+        const found = root.activeEntry ? root.activeEntry.foundSongs : null
+        if (found) {
+            root.activeEntry.foundSongs = {
+                query: found.query,
+                songs: found.songs.map(s => s.id === id || s.catalog_id === id ? Object.assign({}, s, { is_favorited: favorited }) : s)
+            }
+        }
         rememberItemRating(id, rating)
     }
 

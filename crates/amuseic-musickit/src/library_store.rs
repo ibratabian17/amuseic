@@ -3448,8 +3448,14 @@ impl LibraryStore {
     /// genre. `None` when the library is not stored.
     pub fn songs_containing(&self, text: &str, limit: usize) -> Option<Vec<TrackItem>> {
         let songs = self.read_songs()?;
+        let hidden = self.hidden.read().unwrap_or_else(|e| e.into_inner());
         let found = songs
             .iter()
+            .filter(|song| {
+                ![song.id(), song.catalog_id(), song.album_id()]
+                    .into_iter()
+                    .any(|id| hidden.contains(id))
+            })
             .filter(|song| {
                 [song.title(), song.artist_name(), song.album_name()]
                     .into_iter()
@@ -3459,7 +3465,7 @@ impl LibraryStore {
             .take(limit)
             .map(|song| song.to_track())
             .collect();
-        Some(self.without_hidden_songs(found))
+        Some(found)
     }
 
     pub fn playlists_items(&self) -> Option<Vec<LockupItem>> {
@@ -5918,7 +5924,10 @@ mod tests {
         assert_eq!(reopened.find_daap_ids_for_ref("i.2"), [2]);
         assert_eq!(reopened.songs_window(0, 9).unwrap().1, 1);
         assert_eq!(reopened.songs_containing("owne", 9).unwrap().len(), 1);
-        assert!(reopened.songs_containing("other", 9).unwrap().is_empty());
+        assert!(reopened.songs_containing("playlist", 9).unwrap().is_empty());
+        reopened.hide_item("i.1");
+        assert!(reopened.songs_containing("owne", 9).unwrap().is_empty());
+        reopened.show_item("i.1");
 
         reopened.apply_daap_playlist_only_sync(HashMap::new(), [2], false);
         assert_eq!(rows(&reopened)[1], (String::new(), true));
