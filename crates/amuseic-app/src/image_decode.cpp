@@ -1,3 +1,4 @@
+#include <QColorSpace>
 #include <QImage>
 #include <cstddef>
 #include <cstdint>
@@ -16,11 +17,21 @@ extern "C" int amuseic_decode_image_rgba(
         return 0;
     }
     QImage scaled = img.scaled(
-                           static_cast<int>(target_size),
-                           static_cast<int>(target_size),
-                           Qt::IgnoreAspectRatio,
-                           Qt::SmoothTransformation)
-                        .convertToFormat(QImage::Format_RGBA8888);
+        static_cast<int>(target_size),
+        static_cast<int>(target_size),
+        Qt::IgnoreAspectRatio,
+        Qt::SmoothTransformation);
+    const QColorSpace cs = scaled.colorSpace();
+    if (cs.isValid() && cs != QColorSpace::SRgb) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        scaled.convertToColorSpace(QColorSpace::SRgb, QImage::Format_RGBA8888);
+#else
+        scaled = scaled.convertToFormat(QImage::Format_RGBA8888);
+        scaled.convertToColorSpace(QColorSpace::SRgb);
+#endif
+    } else if (scaled.format() != QImage::Format_RGBA8888) {
+        scaled = scaled.convertToFormat(QImage::Format_RGBA8888);
+    }
     if (scaled.isNull() || scaled.width() != static_cast<int>(target_size)
         || scaled.height() != static_cast<int>(target_size)) {
         return 0;

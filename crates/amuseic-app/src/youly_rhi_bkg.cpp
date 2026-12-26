@@ -8,6 +8,7 @@
 #include <QQmlNetworkAccessManagerFactory>
 
 #include <QBuffer>
+#include <QColorSpace>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -33,6 +34,7 @@
 #include <QSGTextureMaterial>
 #include <QSGTextureProvider>
 #include <QStandardPaths>
+#include <QSurfaceFormat>
 #include <QThread>
 #include <QThreadPool>
 #include <rhi/qrhi.h>
@@ -121,6 +123,26 @@ QImage defaultArtworkImage() {
     return img;
 }
 
+QImage normalizeImageToSrgb(QImage img, QImage::Format desired) {
+    if (img.isNull()) {
+        return img;
+    }
+    const QColorSpace cs = img.colorSpace();
+    if (cs.isValid() && cs != QColorSpace::SRgb) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        img.convertToColorSpace(QColorSpace::SRgb, desired);
+        return img;
+#else
+        if (img.format() != desired) {
+            img = img.convertToFormat(desired);
+        }
+        img.convertToColorSpace(QColorSpace::SRgb);
+        return img;
+#endif
+    }
+    return img.format() == desired ? img : img.convertToFormat(desired);
+}
+
 QImage prefilterArtwork(const QImage &src) {
     if (src.isNull()) {
         return defaultArtworkImage();
@@ -134,7 +156,7 @@ QImage prefilterArtwork(const QImage &src) {
     if (cur.width() != kArtworkSize || cur.height() != kArtworkSize) {
         cur = cur.scaled(kArtworkSize, kArtworkSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
-    return cur.format() == QImage::Format_RGBA8888 ? cur : cur.convertToFormat(QImage::Format_RGBA8888);
+    return normalizeImageToSrgb(std::move(cur), QImage::Format_RGBA8888);
 }
 
 struct RotateUniformBlock {
@@ -1503,9 +1525,7 @@ QImage decodeImageBytes(const QByteArray &bytes, const QSize &targetSize, bool i
         const QImage::Format desired = img.hasAlphaChannel()
             ? QImage::Format_RGBA8888_Premultiplied
             : QImage::Format_RGBX8888;
-        if (img.format() != desired) {
-            img = img.convertToFormat(desired);
-        }
+        img = normalizeImageToSrgb(std::move(img), desired);
     }
     return img;
 }
@@ -1692,9 +1712,7 @@ void RoundedArtworkItem::startLoad() {
                 const QImage::Format desired = img.hasAlphaChannel()
                     ? QImage::Format_RGBA8888_Premultiplied
                     : QImage::Format_RGBX8888;
-                if (img.format() != desired) {
-                    img = img.convertToFormat(desired);
-                }
+                img = normalizeImageToSrgb(std::move(img), desired);
                 artworkMemoryCache().insert(memKey, img);
             }
             if (QCoreApplication *app = QCoreApplication::instance()) {
@@ -3538,6 +3556,13 @@ extern "C" void amuseic_ensure_quick_controls_style() {
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
         qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     }
+#ifdef __APPLE__
+    // Tag Cocoa/Metal swapchains as sRGB so sRGB artwork and UI colors are not
+    // interpreted as raw Display P3 primaries on wide-gamut Mac displays.
+    QSurfaceFormat fmt = QSurfaceFormat::defaultFormat();
+    fmt.setColorSpace(QColorSpace::SRgb);
+    QSurfaceFormat::setDefaultFormat(fmt);
+#endif
 }
 
 extern "C" void amuseic_apply_early_application_icon() {

@@ -828,6 +828,15 @@ void amuseic_configure_macos_windows() {
         if (!nsWin) {
             continue;
         }
+        // Ensure macOS composites Qt's sRGB framebuffer as sRGB rather than native
+        // Display P3, preventing wide-gamut oversaturation on MacBook/Studio displays.
+        nsWin.colorSpace = [NSColorSpace sRGBColorSpace];
+        if ([view.layer isKindOfClass:[CAMetalLayer class]]) {
+            static CGColorSpaceRef s_srgbColorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            if (s_srgbColorSpace) {
+                static_cast<CAMetalLayer *>(view.layer).colorspace = s_srgbColorSpace;
+            }
+        }
         if (hiddenWindows) {
             nsWin.alphaValue = 0.0;
             nsWin.ignoresMouseEvents = YES;
