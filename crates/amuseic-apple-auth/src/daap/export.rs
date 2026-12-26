@@ -83,6 +83,7 @@ impl DaapLibraryExport {
             .iter()
             .filter(|(_, track, _)| track.is_apple_music())
             .map(|(id, track, _)| (track.effective_catalog_id(), *id))
+            .filter(|(catalog_id, _)| !catalog_id.is_empty())
             .collect();
         let playlist_ids = self.playlists.iter().map(|p| p.daap_id);
         let highest_id = playlist_ids.chain(used.iter().copied()).max().unwrap_or(0);
@@ -458,8 +459,12 @@ mod tests {
             cloud_match: 8,
             ..track(12, "Added")
         };
+        let without_id = DaapTrack {
+            cloud_match: 8,
+            ..track(14, "No store id")
+        };
         let library = parse(&DaapLibraryExport {
-            tracks: vec![track(10, "Owned"), kept.clone(), added],
+            tracks: vec![track(10, "Owned"), kept.clone(), added, without_id],
             playlists: vec![
                 playlist(70, 0, "Mine", &[kept, track(10, ""), track(10, "")]),
                 playlist(
@@ -472,13 +477,13 @@ mod tests {
             ],
         });
         let lists = playlists(&library);
-        assert_eq!(item_ids(lists[0]), [10, 12]);
+        assert_eq!(item_ids(lists[0]), [10, 12, 14]);
         assert_eq!(item_ids(lists[1]), [11, 10, 10]);
         assert_eq!(item_ids(lists[2]), [73, 12]);
         assert_eq!(item_ids(lists[3]), [73]);
 
         let tracks = library["Tracks"].as_dictionary().unwrap();
-        assert_eq!(tracks.len(), 4);
+        assert_eq!(tracks.len(), 5);
         let outside = |id: &str| {
             let track = tracks[id].as_dictionary().unwrap();
             track.contains_key("Playlist Only")

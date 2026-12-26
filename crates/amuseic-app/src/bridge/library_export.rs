@@ -6,12 +6,18 @@ use cxx_qt::Threading;
 use cxx_qt_lib::QString;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static EXPORTING: AtomicBool = AtomicBool::new(false);
 
 impl qobject::AuthBridge {
     pub fn export_library(self: Pin<&mut Self>, file_url: &QString) {
         let path = resolve_local_file_path(&file_url.to_string());
         let qt_thread = self.qt_thread();
         queue_library_toast(&qt_thread, "Amuseic.Library.Exporting");
+        if EXPORTING.swap(true, Ordering::AcqRel) {
+            return;
+        }
         super::state::shared_runtime().spawn_blocking(move || {
             let key = match write_library(&path) {
                 Ok(summary) => {
@@ -23,6 +29,7 @@ impl qobject::AuthBridge {
                     "Amuseic.Library.ExportFailed"
                 }
             };
+            EXPORTING.store(false, Ordering::Release);
             queue_library_toast(&qt_thread, key);
         });
     }
