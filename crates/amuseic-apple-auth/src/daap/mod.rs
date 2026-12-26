@@ -1,5 +1,6 @@
 pub mod collaboration;
 pub(crate) mod dmap;
+mod export;
 pub(crate) mod library;
 pub mod mutations;
 pub(crate) mod session;
@@ -9,6 +10,7 @@ pub use collaboration::{
     CollaborationResponse, CollaborativeEditCommand, CollaborativeMetadataUpdate,
     CollaborativePosition, CollaborativeTrackEntry, CollaboratorInviteType,
 };
+pub use export::DaapLibraryExport;
 pub use library::{
     DaapAlbum, DaapArtist, DaapCollaborator, DaapContainer, DaapLibrarySyncResult, DaapPin,
     DaapTrack, parse_albums_response as parse_daap_albums_response,
@@ -20,7 +22,7 @@ pub use library::{
 };
 pub(crate) use library::{
     check_revision, fetch_container_items, fetch_containers_artwork, fetch_items_artwork,
-    sync_library,
+    fetch_library_export, sync_library,
 };
 pub use mutations::{
     DaapAddTarget, DaapMutationResult, DaapPinEditCommand, DaapPinEntity, DaapPinPositionType,

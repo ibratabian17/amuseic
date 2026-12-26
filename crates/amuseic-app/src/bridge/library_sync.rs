@@ -1198,15 +1198,7 @@ async fn try_run_daap_sync(
             let mut incoming_containers: Vec<(u32, u32, LockupItem)> = daap_res
                 .upserted_containers
                 .iter()
-                .filter(|c| {
-                    !c.is_system_or_smart()
-                        && (!c.is_hidden
-                            || c.is_folder
-                            || c.is_subscribed
-                            || c.is_curator_owned
-                            || c.is_favorite_songs()
-                            || c.global_id.trim().starts_with("pl."))
-                })
+                .filter(|c| c.is_listed())
                 .map(|c| (c.daap_id, c.parent_id, daap_container_to_lockup_item(c)))
                 .filter(|(daap_id, _, item)| *daap_id > 0 || !item.id.is_empty())
                 .collect();

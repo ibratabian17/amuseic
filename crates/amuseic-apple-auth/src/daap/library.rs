@@ -9,6 +9,9 @@ const DAAP_ITEMS_META: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap
 const DAAP_ITEMS_META_MINIMAL: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap.itemkind,dmap.itemdateadded,daap.songdatemodified,daap.songartist,daap.songalbum,daap.songalbumartist,daap.songtime,daap.songtracknumber,daap.songdiscnumber,com.apple.itunes.adam-id,com.apple.itunes.store.subscription-adam-id,com.apple.itunes.store.universal-library-id,com.apple.itunes.extended-media-kind,com.apple.itunes.liked-state";
 const DAAP_CONTAINERS_META_FALLBACK: &str = "dmap.itemid,dmap.itemname,dmap.itemhidden,dmap.parentcontainerid,dmap.itemdateadded,daap.baseplaylist,com.apple.itunes.cloud-id,com.apple.itunes.is-folder,com.apple.itunes.liked-state,com.apple.itunes.store.universal-library-id";
 
+const DAAP_EXPORT_EXTRA_META: &str = "daap.songuserplaycount,daap.songdateplayed,daap.songuserskipcount,daap.songlastskipdate,daap.songbitrate,daap.songsamplerate,daap.songsize,daap.songdatereleased";
+
+const FOLDER_PLAYLIST_KIND: u32 = 4;
 const MAX_DAAP_ITEM_PAGES: usize = 200;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -49,9 +52,28 @@ pub struct DaapTrack {
     /// What the Edit Info form shows. `None` when the request left some of the tags out.
     pub tags: Option<super::DaapSongTags>,
     pub artwork_colors: Vec<String>,
+    pub date_modified_unix: u64,
+    /// File extension, such as `mp3`.
+    pub file_format: String,
+    pub cloud_match: u32,
+    // Only a library export asks for the fields below; 0 or empty means Apple sent none.
+    pub play_count: u32,
+    pub last_played_unix: u64,
+    pub skip_count: u32,
+    pub last_skipped_unix: u64,
+    pub bit_rate: u32,
+    pub sample_rate: u32,
+    pub size_bytes: u64,
+    pub release_date_unix: i64,
 }
 
 impl DaapTrack {
+    /// Part of the subscription, and not a purchase or an upload that Apple matched to a song.
+    pub fn is_apple_music(&self) -> bool {
+        const SUBSCRIPTION: u32 = 8;
+        self.cloud_match == SUBSCRIPTION
+    }
+
     pub fn is_music_video(&self) -> bool {
         if (self.extended_media_kind & (32 | 2048)) != 0 {
             return true;
@@ -161,6 +183,16 @@ impl DaapContainer {
             || self.playlist_kind == 5
             || self.playlist_kind == 6
             || self.special_playlist > 0
+    }
+
+    pub fn is_listed(&self) -> bool {
+        !self.is_system_or_smart()
+            && (!self.is_hidden
+                || self.is_folder
+                || self.is_subscribed
+                || self.is_curator_owned
+                || self.is_favorite_songs()
+                || self.global_id.trim().starts_with("pl."))
     }
 }
 
@@ -301,19 +333,7 @@ pub(crate) fn sync_library(
     // Subscribed/curated and friend-shared containers arrive from `/containers`
     // as stubs (often missing `minm` / description). Fetch their full metadata
     // via `POST /databases/{id}/subscribed-containers`.
-    let mut sub_ids: Vec<u32> = upserted_containers
-        .iter()
-        .filter(|c| {
-            c.daap_id > 0
-                && !c.is_base_playlist
-                && !c.is_folder
-                && (c.is_subscribed || c.is_curator_owned || c.name.trim().is_empty())
-        })
-        .map(|c| c.daap_id)
-        .collect();
-    sub_ids.sort_unstable();
-    sub_ids.dedup();
-    for chunk in sub_ids.chunks(50) {
+    for chunk in subscribed_ids(&upserted_containers).chunks(50) {
         match fetch_subscribed_containers_raw(&daap, db_id, server_revision, chunk) {
             Ok(body) => {
                 let hydrated = parse_subscribed_containers_response(&body);
@@ -402,6 +422,89 @@ pub(crate) fn sync_library(
         deleted_container_ids,
         pins,
     })
+}
+
+/// The containers that `/containers` sends as stubs.
+fn subscribed_ids(containers: &[DaapContainer]) -> Vec<u32> {
+    let mut ids: Vec<u32> = containers
+        .iter()
+        .filter(|c| {
+            c.daap_id > 0
+                && !c.is_base_playlist
+                && !c.is_folder
+                && (c.is_subscribed || c.is_curator_owned || c.name.trim().is_empty())
+        })
+        .map(|c| c.daap_id)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// The whole library with the play counts and file details that a sync leaves out.
+///
+/// It takes over a minute for a big library, so the store is free between requests: playback
+/// needs it for song keys.
+pub(crate) fn fetch_library_export(
+    store: &crate::AppleMusicStore,
+) -> Result<super::DaapLibraryExport, AppleStoreError> {
+    let (daap, revision, db_id) = store.with_session(|client, session| {
+        let bag = resolve_cloud_bag_urls(client, session)?;
+        let daap = DaapSession::open(client, session, &bag.daap_base_url)?;
+        let revision = daap.update_revision()?;
+        let db_id = daap.database_id(revision)?;
+        Ok((daap, revision, db_id))
+    })?;
+
+    let meta = format!("{DAAP_ITEMS_META},{DAAP_EXPORT_EXTRA_META}");
+    let url = build_items_url(daap.base_url(), db_id, daap.session_id(), revision, 0);
+    let (tracks, _) = fetch_item_pages(&meta, |payload| {
+        store.with_session(|client, session| {
+            daap.for_session(client, session)
+                .post_dmap(&url, payload, "DAAP items")
+        })
+    })?;
+
+    let body = store.with_session(|client, session| {
+        fetch_containers_raw(&daap.for_session(client, session), db_id, revision, 0)
+    })?;
+    let (mut playlists, _) = parse_containers_response(&body);
+    for playlist in &mut playlists {
+        playlist.is_folder |= playlist.playlist_kind == FOLDER_PLAYLIST_KIND;
+    }
+    for chunk in subscribed_ids(&playlists).chunks(50) {
+        let body = store.with_session(|client, session| {
+            let daap = daap.for_session(client, session);
+            fetch_subscribed_containers_raw(&daap, db_id, revision, chunk)
+        })?;
+        merge_subscribed_containers(&mut playlists, &parse_subscribed_containers_response(&body));
+        fill_subscribed_songs(&mut playlists, &parse_subscribed_songs(&body));
+    }
+    // Apple sends neither name nor songs for a subscribed playlist that is gone.
+    playlists.retain(|p| p.daap_id > 0 && p.is_listed() && !p.name.is_empty());
+    Ok(super::DaapLibraryExport { tracks, playlists })
+}
+
+/// A subscribed playlist lists only store ids. The songs come beside it, in `adbs`.
+fn parse_subscribed_songs(body: &[u8]) -> Vec<DaapTrack> {
+    dmap::iter_atoms(body)
+        .filter(|(tag, _)| tag == b"ajsR")
+        .flat_map(|(_, response)| dmap::iter_atoms(response))
+        .filter(|(tag, _)| tag == b"adbs")
+        .flat_map(|(_, songs)| parse_items_response(songs).0)
+        .collect()
+}
+
+fn fill_subscribed_songs(playlists: &mut [DaapContainer], songs: &[DaapTrack]) {
+    let songs: HashMap<u64, &DaapTrack> = songs.iter().map(|s| (s.adam_id, s)).collect();
+    for item in playlists.iter_mut().flat_map(|p| &mut p.item_tracks) {
+        if item.daap_id == 0
+            && item.title.is_empty()
+            && let Some(song) = songs.get(&item.adam_id)
+        {
+            *item = (*song).clone();
+        }
+    }
 }
 
 /// Apple answers a whole batch with HTTP 500 when it refuses one of its songs, so a refused
@@ -692,13 +795,20 @@ fn fetch_items_with_meta(
     meta: &str,
 ) -> Result<(Vec<DaapTrack>, Vec<u32>), AppleStoreError> {
     let url = build_items_url(daap.base_url(), db_id, daap.session_id(), revision, delta);
+    fetch_item_pages(meta, |payload| daap.post_dmap(&url, payload, "DAAP items"))
+}
+
+fn fetch_item_pages(
+    meta: &str,
+    post: impl Fn(&[u8]) -> Result<Vec<u8>, AppleStoreError>,
+) -> Result<(Vec<DaapTrack>, Vec<u32>), AppleStoreError> {
     let mut all_items = Vec::new();
     let mut all_deleted = Vec::new();
     let mut next_token: Option<String> = None;
 
     for _ in 0..MAX_DAAP_ITEM_PAGES {
         let payload = build_items_request_payload(meta, next_token.as_deref(), None, Some(false));
-        let body = daap.post_dmap(&url, &payload, "DAAP items")?;
+        let body = post(&payload)?;
         let (mut items, mut deleted, page_token) = parse_items_response_page(&body);
         all_items.append(&mut items);
         all_deleted.append(&mut deleted);
@@ -1209,10 +1319,61 @@ fn parse_track_mlit(buf: &[u8]) -> Option<DaapTrack> {
                 }
             }
             b"asdm" => {
-                if track.date_added_unix == 0
-                    && let Some(v) = dmap::decode_uint(val)
-                {
-                    track.date_added_unix = v;
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.date_modified_unix = v;
+                    if track.date_added_unix == 0 {
+                        track.date_added_unix = v;
+                    }
+                }
+            }
+            b"aeCM" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.cloud_match = v as u32;
+                }
+            }
+            b"aspc" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.play_count = v as u32;
+                }
+            }
+            b"aspl" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.last_played_unix = v;
+                }
+            }
+            b"askp" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.skip_count = v as u32;
+                }
+            }
+            b"askd" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.last_skipped_unix = v;
+                }
+            }
+            b"asbr" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.bit_rate = v as u32;
+                }
+            }
+            b"assr" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.sample_rate = v as u32;
+                }
+            }
+            b"assz" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.size_bytes = v;
+                }
+            }
+            b"asdr" => {
+                if let Some(v) = dmap::decode_uint(val) {
+                    track.release_date_unix = i64::from(v as i32);
+                }
+            }
+            b"asfm" => {
+                if let Some(s) = dmap::decode_str(val) {
+                    track.file_format = s;
                 }
             }
             b"arid" | b"aeCA" => {
@@ -2467,6 +2628,65 @@ mod tests {
         assert!(!containers[2].is_subscribed);
         assert!(!containers[2].is_curator_owned);
         assert_eq!(containers[2].name, "Shared Mix");
+    }
+
+    #[test]
+    fn reads_the_play_counts_and_file_details_of_an_export() {
+        let mut song = atom(b"miid", &7u32.to_be_bytes());
+        for (tag, value) in [
+            (b"aspc", 3u32),
+            (b"aspl", 1_724_587_286),
+            (b"askp", 2),
+            (b"askd", 1_724_587_300),
+            (b"asbr", 256),
+            (b"assr", 44_100),
+            (b"assz", 6_792_565),
+            (b"asdr", (-157_737_600i32) as u32),
+        ] {
+            song.extend(atom(tag, &value.to_be_bytes()));
+        }
+        song.extend(atom(b"aeCM", &[8]));
+        song.extend(atom(b"asfm", b"m4a"));
+        let (tracks, _) = parse_items_response(&atom(b"mlcl", &atom(b"mlit", &song)));
+        assert_eq!(
+            tracks,
+            [DaapTrack {
+                daap_id: 7,
+                play_count: 3,
+                last_played_unix: 1_724_587_286,
+                skip_count: 2,
+                last_skipped_unix: 1_724_587_300,
+                bit_rate: 256,
+                sample_rate: 44_100,
+                size_bytes: 6_792_565,
+                file_format: "m4a".into(),
+                cloud_match: 8,
+                release_date_unix: -157_737_600,
+                ..Default::default()
+            }]
+        );
+    }
+
+    #[test]
+    fn songs_of_a_subscribed_playlist_come_from_beside_it() {
+        let listed = |id: u64| atom(b"mlit", &atom(b"aeAi", &id.to_be_bytes()));
+        let song = [listed(5)[8..].to_vec(), atom(b"minm", b"Mad City")].concat();
+        let playlist = [
+            atom(b"miid", &70u32.to_be_bytes()),
+            atom(b"apso", &atom(b"mlcl", &[listed(5), listed(6)].concat())),
+        ];
+        let songs = atom(b"adbs", &atom(b"mlcl", &atom(b"mlit", &song)));
+        let lists = atom(b"aply", &atom(b"mlcl", &atom(b"mlit", &playlist.concat())));
+        let body = atom(b"ajsR", &[songs, lists].concat());
+
+        let mut playlists: Vec<_> = parse_subscribed_containers_response(&body)
+            .into_iter()
+            .map(|p| p.container)
+            .filter(|p| p.daap_id == 70)
+            .collect();
+        fill_subscribed_songs(&mut playlists, &parse_subscribed_songs(&body));
+        let titles: Vec<_> = playlists[0].item_tracks.iter().map(|t| &t.title).collect();
+        assert_eq!(titles, ["Mad City", ""]);
     }
 
     #[test]

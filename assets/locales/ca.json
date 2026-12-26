@@ -791,6 +791,18 @@
     "description": "Sidebar navigation item and page title for the Composers library section.",
     "value": "Composers"
   },
+  "Amuseic.Library.ExportFailed": {
+    "description": "Toast after the library could not be saved to a file.",
+    "value": "No s'ha pogut exportar la biblioteca"
+  },
+  "Amuseic.Library.Exported": {
+    "description": "Toast confirming the library was saved to a file.",
+    "value": "S'ha exportat la biblioteca"
+  },
+  "Amuseic.Library.Exporting": {
+    "description": "Toast shown while the library is being saved to a file.",
+    "value": "S'està exportant la biblioteca…"
+  },
   "Amuseic.Library.FilterAll": {
     "description": "",
     "value": "Tot"

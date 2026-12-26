@@ -209,6 +209,7 @@ static void amuseic_build_macos_menu_bar() {
 
     h.newPlaylistItem = amuseic_action_item(@"New Playlist…", @"new_playlist", @"n", NSEventModifierFlagCommand, @"music.note.list");
     [fileMenu addItem:h.newPlaylistItem];
+    [fileMenu addItem:amuseic_action_item(@"Export Library…", @"export_library", @"", 0, @"square.and.arrow.up")];
     [fileMenu addItem:[NSMenuItem separatorItem]];
     NSMenuItem *closeItem = amuseic_responder_item(@"Close Window", @selector(handleClose:), @"w", NSEventModifierFlagCommand, @"xmark.square");
     closeItem.target = [AmuseicMenuTarget shared];

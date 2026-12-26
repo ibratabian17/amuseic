@@ -3726,7 +3726,10 @@ fn queue_auth_error(qt_thread: cxx_qt::CxxQtThread<qobject::AuthBridge>, msg: St
     });
 }
 
-fn queue_library_toast(qt_thread: &cxx_qt::CxxQtThread<qobject::AuthBridge>, key: &'static str) {
+pub(super) fn queue_library_toast(
+    qt_thread: &cxx_qt::CxxQtThread<qobject::AuthBridge>,
+    key: &'static str,
+) {
     let _ = qt_thread.queue(move |mut qobj| {
         qobj.as_mut().library_toast(QString::from(key));
     });

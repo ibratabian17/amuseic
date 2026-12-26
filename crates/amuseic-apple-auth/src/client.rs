@@ -751,6 +751,30 @@ impl AppleMusicStore {
         Ok(res)
     }
 
+    pub fn daap_fetch_library_export(
+        &self,
+    ) -> Result<crate::daap::DaapLibraryExport, AppleStoreError> {
+        let export = crate::daap::fetch_library_export(self)?;
+        self.with_session(|client, session| checkpoint_state(client, session, &self.state_path))?;
+        Ok(export)
+    }
+
+    /// Locks the store for one request.
+    pub(crate) fn with_session<T>(
+        &self,
+        request: impl FnOnce(*mut aauth_client, *mut aauth_store_session) -> Result<T, AppleStoreError>,
+    ) -> Result<T, AppleStoreError> {
+        let guard = self
+            .inner
+            .lock()
+            .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
+        let state = guard.as_ref().ok_or(AppleStoreError::NotSignedIn)?;
+        if state.session.is_null() {
+            return Err(AppleStoreError::NotSignedIn);
+        }
+        request(state.client, state.session)
+    }
+
     pub fn daap_fetch_playlist_items(
         &self,
         container_id: u32,

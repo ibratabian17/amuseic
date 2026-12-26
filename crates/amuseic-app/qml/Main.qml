@@ -1,6 +1,8 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic as Basic
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Effects
 import QtQuick.Window
@@ -625,6 +627,12 @@ ApplicationWindow {
             } else {
                 root.newPlaylistItem = ({})
                 root.newPlaylistModalOpen = true
+            }
+        } else if (actionId === "export_library") {
+            if (!authBridge.is_authenticated) {
+                authModal.open()
+            } else {
+                exportLibraryDialog.active = true
             }
         } else if (actionId === "focus_search" || actionId === "nav_search") {
             if (!Router.currentPath.startsWith("/search")) {
@@ -3475,6 +3483,24 @@ ApplicationWindow {
                 onRatingLookupRequested: (kind, id) => authBridge.load_item_rating(kind, id)
                 onActionTriggered: (actionId, item, extra) => handleContextAction(actionId, item, extra)
             }
+        }
+
+        Loader {
+            id: exportLibraryDialog
+            active: false
+            sourceComponent: FileDialog {
+                fileMode: FileDialog.SaveFile
+                defaultSuffix: "xml"
+                nameFilters: ["XML (*.xml)"]
+                currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+                selectedFile: currentFolder + "/Library " + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".xml"
+                onAccepted: {
+                    authBridge.export_library(String(selectedFile))
+                    exportLibraryDialog.active = false
+                }
+                onRejected: exportLibraryDialog.active = false
+            }
+            onLoaded: item.open()
         }
 
         Rectangle {

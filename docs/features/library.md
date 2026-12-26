@@ -71,6 +71,16 @@ echo '[{"id": "i.abc", "title": "New title"}]' | AMuseic tags set
 its `id`, and tags you leave out keep their value. Reading takes
 about half a second per song. All songs are saved together.
 
+## Exporting your library
+
+On macOS, **File > Export Library…** saves your songs, playlists and playlist folders to an XML
+file laid out like the one Apple Music exports. You need to be signed in with an Apple Account.
+AMuseic reads everything from Apple again, which can take a minute or two for a large library, and
+shows a message when the file is ready.
+
+The file has no paths to local files and no smart playlists. Its persistent IDs differ from the
+ones in Apple Music's own export.
+
 ## Offline downloads and song cache
 
 - **Downloaded tracks**: You can download supported tracks, albums, and

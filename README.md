@@ -114,7 +114,7 @@ Availability, audio quality and features can vary by account, storefront, device
 | Back / forward | `Alt+Left` / `Alt+Right` or `Ctrl+[` / `Ctrl+]` |
 | Close topmost panel | `Escape` |
 
-macOS menus add more, including `⌘1`–`⌘5` for Home/New/Radio/Library/Search and `⌘N` for a new playlist.
+macOS menus add more, including `⌘1`–`⌘5` for Home/New/Radio/Library/Search, `⌘N` for a new playlist, and **File > Export Library…**, which saves your library and playlists as an XML file like the one Apple Music exports.
 
 ## FAQ
 

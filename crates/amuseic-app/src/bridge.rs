@@ -355,11 +355,14 @@ pub mod qobject {
         #[qinvokable]
         fn delete_from_library(self: Pin<&mut AuthBridge>, kind: &QString, id: &QString);
 
+        #[qinvokable]
+        fn export_library(self: Pin<&mut AuthBridge>, file_url: &QString);
+
         /// The Songs page can show the edits that `song_tags_revision` announced.
         #[qsignal]
         fn song_list_updated(self: Pin<&mut AuthBridge>);
 
-        /// Carries a locale key confirming an add to or removal from the library.
+        /// Carries a locale key saying how a library change or export went.
         #[qsignal]
         fn library_toast(self: Pin<&mut AuthBridge>, message_key: QString);
 
@@ -1247,6 +1250,7 @@ mod app;
 mod auth;
 pub(crate) mod debug_server;
 mod ios_handoff;
+mod library_export;
 pub(crate) mod library_sync;
 mod lyrics;
 mod page;
