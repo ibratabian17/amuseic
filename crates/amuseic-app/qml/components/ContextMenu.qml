@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
 import "../singletons"
+import "../js/LibraryItem.js" as LibraryItem
 
 // @slot ContextMenu
 Item {
@@ -23,6 +24,8 @@ Item {
     property var downloadingIds: []
     // Ratings by item id that are newer than the ones in item payloads.
     property var itemRatings: ({})
+    // Player and queue items do not say whether the library has them: id => { in_library, catalog_id, is_explicit }.
+    property var songLibraryState: (id) => ({})
     property real anchorX: 0
     property real anchorY: 0
     property real edgeMargin: 12
@@ -84,7 +87,7 @@ Item {
     readonly property var menuItems: buildMenuItems()
 
     function openAt(itemPayload, gx, gy, showPlayerActions) {
-        targetItem = itemPayload || ({})
+        targetItem = withLibraryState(itemPayload || ({}))
         playerBarActions = !!showPlayerActions
         const mapped = root.mapFromGlobal(gx, gy)
         anchorX = mapped.x
@@ -94,6 +97,11 @@ Item {
         subMenuMode = "playlist"
         isOpen = true
         menuFocusScope.forceActiveFocus()
+    }
+
+    function withLibraryState(item) {
+        if (item.in_library !== undefined || !/^library-(songs|music-videos)$/.test(item.kind || "")) return item
+        return Object.assign({}, item, songLibraryState(item.id))
     }
 
     function close() {
@@ -112,7 +120,7 @@ Item {
         }
         const kind = (it.kind || "").toLowerCase()
         const isPinContext = !!it.is_pin_context
-        const inLib = !!it.in_library || kind.indexOf("library-") === 0
+        const inLib = LibraryItem.isInLibrary(it)
         const rating = sessionRating(it)
         const isFav = rating !== undefined ? rating === 1 : !!it.is_favorited
         const isSuggestedLess = (rating !== undefined ? rating : it.rating) === -1
@@ -178,7 +186,7 @@ Item {
             }
             if (inLib) {
                 list.push({ id: "delete_library", label: Strings.t("ASE.Web.Music.Shared.ContextualMenu.DeleteFromLibrary"), icon: "qrc:/icons/actions/trash.svg" })
-            } else if (!isUnavailable) {
+            } else if (LibraryItem.canAdd(it)) {
                 list.push({ id: "add_library", label: Strings.t("ASE.Web.Music.Shared.ContextualMenu.AddToLibrary"), icon: "qrc:/icons/actions/add.svg" })
             }
 
@@ -305,14 +313,8 @@ Item {
 
     function buildSelectionMenuItems(tracks, contextItem) {
         const anyPlayable = tracks.some(t => !(t && t.is_unavailable))
-        const anyNotInLib = tracks.some(t => {
-            const k = ((t && t.kind) || "").toLowerCase()
-            return !(t && t.is_unavailable) && !(t && t.in_library) && k.indexOf("library-") !== 0
-        })
-        const anyInLib = tracks.some(t => {
-            const k = ((t && t.kind) || "").toLowerCase()
-            return !!(t && t.in_library) || k.indexOf("library-") === 0
-        })
+        const anyNotInLib = tracks.some(LibraryItem.canAdd)
+        const anyInLib = tracks.some(LibraryItem.isInLibrary)
         const anyDownloadable = tracks.some(t => {
             const k = ((t && t.kind) || "").toLowerCase()
             return !(t && t.is_unavailable) && (k === "songs" || k === "library-songs")
@@ -349,7 +351,7 @@ Item {
         }
         const allEditable = tracks.every(t => {
             const k = ((t && t.kind) || "").toLowerCase()
-            return k === "library-songs" || (k === "songs" && !!t.in_library)
+            return LibraryItem.isInLibrary(t) && (k === "songs" || k === "library-songs")
         })
         if (root.canEditSongInfo && allEditable) {
             list.push({ id: "edit_song_info", label: Strings.t("Amuseic.EditInfo.Header"), icon: "qrc:/icons/actions/edit.svg" })

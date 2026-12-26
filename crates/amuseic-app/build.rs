@@ -440,7 +440,11 @@ fn main() {
             dest_path.display()
         ));
     }
-    const JS_FILES: &[&str] = &["qml/js/ShelfScroll.js", "qml/js/MediaFormat.js"];
+    const JS_FILES: &[&str] = &[
+        "qml/js/ShelfScroll.js",
+        "qml/js/MediaFormat.js",
+        "qml/js/LibraryItem.js",
+    ];
     for js in JS_FILES {
         println!("cargo::rerun-if-changed={js}");
         let src_path = manifest_dir.join(js);

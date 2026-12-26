@@ -511,6 +511,13 @@ impl LibraryStore {
         out
     }
 
+    /// The song with this id, if a playlist holds it and the library does not.
+    pub fn playlist_only_song(&self, id: &str) -> Option<TrackItem> {
+        self.with_db(|db| db.load_playlist_only_songs())?
+            .into_values()
+            .find(|t| t.id == id)
+    }
+
     /// Returns true if the cached songs list contains legacy synthetic `daap.*` IDs
     /// that AMP API endpoints reject and must be re-synced from AMP.
     pub fn songs_have_synthetic_daap_ids(&self) -> bool {
@@ -5898,6 +5905,11 @@ mod tests {
             [("Owned".into(), true), ("Playlist only".into(), false)]
         );
         assert_eq!(reopened.find_daap_ids_for_ref("i.2"), [2]);
+        assert!(reopened.playlist_only_song("i.1").is_none());
+        assert_eq!(
+            reopened.playlist_only_song("i.2").unwrap().title,
+            "Playlist only"
+        );
         assert_eq!(reopened.songs_window(0, 9).unwrap().1, 1);
 
         reopened.apply_daap_playlist_only_sync(HashMap::new(), [2], false);

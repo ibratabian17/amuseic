@@ -12,6 +12,7 @@ import "components"
 import "pages"
 import "overlays"
 import "js/MediaFormat.js" as MediaFormat
+import "js/LibraryItem.js" as LibraryItem
 
 ApplicationWindow {
     id: root
@@ -3368,6 +3369,7 @@ ApplicationWindow {
                 downloadedIds: root.parsedOfflineStats.downloaded_ids || []
                 downloadingIds: root.parsedOfflineStats.downloading_ids || []
                 itemRatings: root.itemRatings
+                songLibraryState: root.songLibraryState
                 onRatingLookupRequested: (kind, id) => authBridge.load_item_rating(kind, id)
                 onVisibleChanged: {
                     root.syncMacMenuState()
@@ -3472,6 +3474,7 @@ ApplicationWindow {
                 downloadedIds: root.parsedOfflineStats.downloaded_ids || []
                 downloadingIds: root.parsedOfflineStats.downloading_ids || []
                 itemRatings: root.itemRatings
+                songLibraryState: root.songLibraryState
                 onRatingLookupRequested: (kind, id) => authBridge.load_item_rating(kind, id)
                 onActionTriggered: (actionId, item, extra) => handleContextAction(actionId, item, extra)
             }
@@ -4669,12 +4672,12 @@ ApplicationWindow {
             if (!Theme.allowExplicitContent && it.is_explicit) {
                 root.promptExplicitRestriction("add", () => {
                     if (id === pageModel.resource_id) pageModel.set_header_in_library(true)
-                    authBridge.add_to_library(kind, id)
+                    authBridge.add_to_library(kind, LibraryItem.addId(it))
                 })
                 return
             }
             if (id === pageModel.resource_id) pageModel.set_header_in_library(true)
-            authBridge.add_to_library(kind, id)
+            authBridge.add_to_library(kind, LibraryItem.addId(it))
         }
         else if (actionId === "delete_library" && id) {
             if (id === pageModel.resource_id) pageModel.set_header_in_library(false)
@@ -4784,7 +4787,13 @@ ApplicationWindow {
             return
         }
         if (actionId === "add_library") {
-            forEachIdBatch(tracks.filter(t => !t.in_library), (kind, ids) => authBridge.add_to_library(kind, ids))
+            const addable = tracks.filter(LibraryItem.canAdd).map(t => ({ id: LibraryItem.addId(t), kind: t.kind }))
+            const add = () => forEachIdBatch(addable, (kind, ids) => authBridge.add_to_library(kind, ids))
+            if (!Theme.allowExplicitContent && tracks.some(t => LibraryItem.canAdd(t) && t.is_explicit)) {
+                root.promptExplicitRestriction("add", add)
+            } else {
+                add()
+            }
             return
         }
         if (actionId === "edit_song_info") {
@@ -4793,11 +4802,7 @@ ApplicationWindow {
             return
         }
         if (actionId === "delete_library") {
-            const removable = tracks.filter(t => {
-                if (!t) return false
-                const k = String(t.kind || "").toLowerCase()
-                return !!t.in_library || k.indexOf("library-") === 0
-            })
+            const removable = tracks.filter(LibraryItem.isInLibrary)
             for (let i = 0; i < removable.length; i++) {
                 const id = removable[i].id || ""
                 if (!id) continue
@@ -4827,6 +4832,10 @@ ApplicationWindow {
                 forEachIdBatch(tracks.filter(t => !t.in_library && t.id && !String(t.id).startsWith("i.")), (kind, ids) => authBridge.add_to_library(kind, ids))
             }
         }
+    }
+
+    function songLibraryState(id) {
+        return JSON.parse(authBridge.playlist_only_song_json(id))
     }
 
     function rememberItemRating(id, rating) {

@@ -20,6 +20,9 @@ account authorization.
 An item you delete from the library disappears at once. If Apple Music refuses the
 deletion, the item comes back with a message.
 
+A playlist can hold songs that are not in your library. Their menu offers **Add to
+Library** instead of **Delete from Library**.
+
 ## Editing song info
 
 When you are signed in with an Apple Account, right-click a library song and

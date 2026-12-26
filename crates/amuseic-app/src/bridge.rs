@@ -352,6 +352,10 @@ pub mod qobject {
         #[qinvokable]
         fn add_to_library(self: Pin<&mut AuthBridge>, kind: &QString, id: &QString);
 
+        /// `in_library`, `catalog_id` and `is_explicit` of a song only a playlist holds, or `{}`.
+        #[qinvokable]
+        fn playlist_only_song_json(self: &AuthBridge, id: &QString) -> QString;
+
         #[qinvokable]
         fn delete_from_library(self: Pin<&mut AuthBridge>, kind: &QString, id: &QString);
 

@@ -782,56 +782,37 @@ impl qobject::AuthBridge {
             let (_, lang) = current_locale();
             let store = Arc::clone(shared_hls_backend().apple_store());
             if store.is_signed_in() {
-                let target = if kind_s.contains("playlist") || id_s.starts_with("pl.") {
-                    if let Ok(adam_id) = id_s.parse::<u64>()
-                        && adam_id > 0
-                    {
-                        Some(amuseic_apple_auth::DaapAddTarget::AdamId {
-                            adam_id,
-                            is_container: true,
-                        })
-                    } else {
-                        Some(amuseic_apple_auth::DaapAddTarget::PlaylistGlobalId(
-                            id_s.clone(),
-                        ))
-                    }
-                } else if let Ok(adam_id) = id_s.parse::<u64>()
-                    && adam_id > 0
-                {
-                    Some(amuseic_apple_auth::DaapAddTarget::AdamId {
-                        adam_id,
-                        is_container: false,
-                    })
-                } else {
-                    None
-                };
-
-                if let Some(target) = target {
-                    let store_bg = Arc::clone(&store);
-                    let daap_res =
-                        tokio::task::spawn_blocking(move || store_bg.daap_add_to_library(&target))
-                            .await
-                            .unwrap_or_else(|e| {
-                                Err(amuseic_apple_auth::AppleStoreError::Store(format!(
-                                    "DAAP add-to-library task panicked: {e}"
-                                )))
-                            });
-                    match daap_res {
-                        Ok(_) => {
-                            queue_library_toast(&qt_thread, "Amuseic.Library.Added");
-                            queue_library_mutated(qt_thread, "Added to Library (DAAP)".into());
-                            super::library_sync::spawn_library_sync_after_change();
-                            return;
-                        }
-                        Err(e) => {
-                            log_error("library", &format!("DAAP add to library failed: {e}"));
+                let added = tokio::task::spawn_blocking(move || {
+                    let add = |id: &str| {
+                        let target = daap_add_target(&kind_s, id)
+                            .ok_or_else(|| format!("unsupported id '{id}'"))?;
+                        store
+                            .daap_add_to_library(&target)
+                            .map_err(|e| format!("{id}: {e}"))
+                    };
+                    let mut added = 0;
+                    for id in id_s.split(',') {
+                        match add(id.trim()) {
+                            Ok(_) => added += 1,
+                            Err(e) => {
+                                log_error("library", &format!("DAAP add to library failed: {e}"));
+                            }
                         }
                     }
-                } else {
+                    added
+                })
+                .await
+                .unwrap_or_else(|e| {
                     log_error(
                         "library",
-                        &format!("DAAP add to library failed: unsupported id '{id_s}'"),
+                        &format!("DAAP add-to-library task panicked: {e}"),
                     );
+                    0
+                });
+                if added > 0 {
+                    queue_library_toast(&qt_thread, "Amuseic.Library.Added");
+                    queue_library_mutated(qt_thread, "Added to Library (DAAP)".into());
+                    super::library_sync::spawn_library_sync_after_change();
                 }
                 return;
             }
@@ -844,6 +825,21 @@ impl qobject::AuthBridge {
                 Err(e) => log_error("library", &format!("Could not add to Library: {e}")),
             }
         });
+    }
+
+    pub fn playlist_only_song_json(&self, id: &QString) -> QString {
+        let song = super::state::shared_library_store().playlist_only_song(&id.to_string());
+        let state = song.map_or_else(
+            || serde_json::json!({}),
+            |t| {
+                serde_json::json!({
+                    "in_library": false,
+                    "catalog_id": t.catalog_id,
+                    "is_explicit": t.is_explicit,
+                })
+            },
+        );
+        QString::from(&state.to_string())
     }
 
     pub fn delete_from_library(mut self: Pin<&mut Self>, kind: &QString, id: &QString) {
@@ -3841,6 +3837,20 @@ fn queue_social_error(qt_thread: cxx_qt::CxxQtThread<qobject::AuthBridge>, msg: 
         qobj.as_mut().set_social_busy(false);
         qobj.as_mut().set_social_status_message(QString::from(&msg));
     });
+}
+
+fn daap_add_target(kind: &str, id: &str) -> Option<amuseic_apple_auth::DaapAddTarget> {
+    let is_container = kind.contains("playlist") || id.starts_with("pl.");
+    match id.parse::<u64>() {
+        Ok(adam_id) if adam_id > 0 => Some(amuseic_apple_auth::DaapAddTarget::AdamId {
+            adam_id,
+            is_container,
+        }),
+        _ if is_container => Some(amuseic_apple_auth::DaapAddTarget::PlaylistGlobalId(
+            id.to_owned(),
+        )),
+        _ => None,
+    }
 }
 
 fn normalize_catalog_type(kind: &str) -> String {

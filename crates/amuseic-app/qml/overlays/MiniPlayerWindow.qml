@@ -30,6 +30,7 @@ Window {
     property var downloadedIds: []
     property var downloadingIds: []
     property var itemRatings: ({})
+    property var songLibraryState: (id) => ({})
 
     function syncNativeBackdrop() {
         if (!visible || !appBridge || typeof appBridge.configure_window !== "function") return
@@ -820,6 +821,7 @@ Window {
             downloadedIds: miniWin.downloadedIds
             downloadingIds: miniWin.downloadingIds
             itemRatings: miniWin.itemRatings
+            songLibraryState: miniWin.songLibraryState
             onRatingLookupRequested: (kind, id) => miniWin.ratingLookupRequested(kind, id)
             onActionTriggered: (actionId, item, extra) => {
                 miniContextWindow.visible = false
