@@ -827,6 +827,12 @@ impl LibraryStore {
                     changed.push((daap_id, track));
                 }
             }
+            // A song added again has a new DAAP ID, and Apple may reuse the old one.
+            id_map.retain(|daap_id, id| {
+                changed_pos
+                    .get(id)
+                    .is_none_or(|&idx| changed[idx].0 == *daap_id)
+            });
             let mut replaced = HashSet::new();
             for song in existing_songs.iter() {
                 if deleted_track_ids.contains(song.id()) {
@@ -2081,7 +2087,13 @@ impl LibraryStore {
 
     fn without_hidden_items(&self, mut items: Vec<LockupItem>) -> Vec<LockupItem> {
         let hidden = self.hidden.read().unwrap_or_else(|e| e.into_inner());
-        items.retain(|item| !hidden.contains(&item.id) && !hidden.contains(&item.catalog_id));
+        fn retain_shown(items: &mut Vec<LockupItem>, hidden: &HashSet<String>) {
+            items.retain(|item| !hidden.contains(&item.id) && !hidden.contains(&item.catalog_id));
+            for item in items {
+                retain_shown(&mut item.children, hidden);
+            }
+        }
+        retain_shown(&mut items, &hidden);
         items
     }
 
@@ -3285,7 +3297,7 @@ impl LibraryStore {
         if trimmed.is_empty() {
             return None;
         }
-        let playlists = self.read_playlists()?;
+        let playlists = self.without_hidden_items(self.read_playlists()?);
         fn find_folder<'a>(items: &'a [LockupItem], id: &str) -> Option<&'a LockupItem> {
             for item in items {
                 if item.id == id {
@@ -3461,6 +3473,14 @@ impl LibraryStore {
             shelves,
             ..Default::default()
         })
+    }
+
+    pub fn albums_with_covers(&self) -> HashSet<String> {
+        let albums = self.read_albums().unwrap_or_default().into_iter();
+        albums
+            .filter(|album| !album.artwork_url.is_empty())
+            .map(|album| album.id)
+            .collect()
     }
 
     pub fn albums_page(&self) -> Option<PageData> {
@@ -3721,7 +3741,8 @@ impl LibraryStore {
 
     pub fn tv_and_movies_page(&self) -> Option<PageData> {
         let (items, tracks) = self.read_music_videos().unwrap_or_default();
-        let tv_items: Vec<LockupItem> = items
+        let tv_items: Vec<LockupItem> = self
+            .without_hidden_items(items)
             .into_iter()
             .filter(|it| {
                 matches!(
@@ -3730,7 +3751,8 @@ impl LibraryStore {
                 )
             })
             .collect();
-        let tv_tracks: Vec<TrackItem> = tracks
+        let tv_tracks: Vec<TrackItem> = self
+            .without_hidden_songs(tracks)
             .into_iter()
             .filter(|t| {
                 matches!(
@@ -4051,6 +4073,10 @@ impl LibraryStore {
     }
 
     pub fn clear_all(&self) {
+        self.hidden
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         {
             let mut db_guard = self.db.write().unwrap_or_else(|e| e.into_inner());
             *db_guard = None;
@@ -5332,7 +5358,9 @@ mod tests {
         let (store, _probe) = seed_complete_store(&base, now);
         assert!(store.cache_dir().unwrap().exists());
 
+        store.hide_item("i.1");
         store.clear_all();
+        assert!(store.hide_item("i.1"));
         assert!(!store.cache_dir().unwrap().exists());
         assert!(store.songs_all().is_none());
         assert!(store.albums_page().is_none());
@@ -5432,6 +5460,31 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_item_leaves_its_folder_and_tv_and_movies() {
+        let base = temp_base("hidden-nested");
+        let store = LibraryStore::new(Some(base.clone()));
+        let lockup = |id: &str, kind: &str| LockupItem {
+            id: id.into(),
+            title: id.into(),
+            kind: kind.into(),
+            ..Default::default()
+        };
+        store.save_playlists(vec![LockupItem {
+            children: vec![lockup("p.1", "library-playlists")],
+            ..lockup("p.folder", "library-playlist-folders")
+        }]);
+        store.save_music_videos(vec![lockup("i.1", "music-movies")], Vec::new());
+
+        store.hide_item("p.1");
+        store.hide_item("i.1");
+
+        let folder = store.local_playlist_folder("p.folder").unwrap();
+        assert!(folder.shelves.is_empty());
+        assert!(store.tv_and_movies_page().unwrap().shelves.is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn a_song_added_again_under_another_daap_id_is_saved_once() {
         let base = temp_base("added-again");
         let store = LibraryStore::new(Some(base.clone()));
@@ -5444,7 +5497,7 @@ mod tests {
         let (tracks, _) = store.songs_window(0, 10).unwrap();
         let titles: Vec<_> = tracks.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(titles, ["new", "old"]);
-        assert!(store.find_daap_ids_for_ref("i.1").contains(&9));
+        assert_eq!(store.find_daap_ids_for_ref("i.1"), [9]);
         let _ = std::fs::remove_dir_all(&base);
     }
 

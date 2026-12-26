@@ -184,20 +184,26 @@ fn publish_progress(progress: LibrarySyncProgress) {
 }
 
 /// Gives songs that are new in the library their catalog cover, so they do not show without
-/// one until the covers of the whole library are checked.
-async fn fill_covers_of_new_songs(client: &AmpClient, lang: &str, songs: &mut [(u32, TrackItem)]) {
+/// one until the covers of the whole library are checked. Songs of an album that already has
+/// a cover are left for `apply_daap_songs_sync`, since that cover may be a custom one.
+async fn fill_covers_of_new_songs(
+    client: &AmpClient,
+    sf: &str,
+    lang: &str,
+    songs: &mut [(u32, TrackItem)],
+) {
     let ids = songs.iter().map(|(_, song)| song.id.clone()).collect();
     let known = shared_library_store().songs_by_ids(&ids);
     let known: HashSet<String> = known.into_iter().map(|song| song.id).collect();
+    let with_covers = shared_library_store().albums_with_covers();
     let mut new_songs: Vec<&mut TrackItem> = songs
         .iter_mut()
         .map(|(_, song)| song)
-        .filter(|song| !known.contains(&song.id))
+        .filter(|song| !known.contains(&song.id) && !with_covers.contains(&song.album_id))
         .collect();
     let song_of_album = one_song_per_coverless_album(&new_songs);
     let catalog_ids: Vec<String> = song_of_album.values().cloned().collect();
-    let (sf, _) = current_locale();
-    let covers = endpoints::fetch_catalog_song_artworks(client, &sf, lang, &catalog_ids).await;
+    let covers = endpoints::fetch_catalog_song_artworks(client, sf, lang, &catalog_ids).await;
     put_album_covers(&mut new_songs, &song_of_album, &covers);
 }
 
@@ -1160,7 +1166,7 @@ async fn try_run_daap_sync(
             store.apply_daap_playlist_only_sync(playlist_only, no_longer_playlist_only, is_full);
 
             if !is_full {
-                fill_covers_of_new_songs(client, lang, &mut incoming_songs).await;
+                fill_covers_of_new_songs(client, sf, lang, &mut incoming_songs).await;
                 if !is_current_epoch(epoch) {
                     return Ok(());
                 }
