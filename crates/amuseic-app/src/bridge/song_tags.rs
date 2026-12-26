@@ -405,7 +405,7 @@ impl SaveFailure {
 
 /// Reloads what is on screen from the library. The Songs page follows once its list, which
 /// takes a second to read in a large library, is ready.
-fn publish(qt_thread: &CxxQtThread<qobject::AuthBridge>) {
+pub(super) fn publish(qt_thread: &CxxQtThread<qobject::AuthBridge>) {
     let _ = qt_thread.queue(|mut qobj| {
         let next = qobj.song_tags_revision.wrapping_add(1);
         qobj.as_mut().set_song_tags_revision(next);

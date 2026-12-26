@@ -20,7 +20,7 @@ use amuseic_musickit::library_store::{
     RECENTLY_ADDED_PROBE_LIMIT, now_unix_secs,
 };
 use cxx_qt_lib::QString;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -180,6 +180,44 @@ fn publish_progress(progress: LibrarySyncProgress) {
             qobj.as_mut()
                 .set_library_sync_error(QString::from(&progress.error));
         });
+    }
+}
+
+/// Gives songs that are new in the library their catalog cover, so they do not show without
+/// one until the covers of the whole library are checked.
+async fn fill_covers_of_new_songs(client: &AmpClient, lang: &str, songs: &mut [(u32, TrackItem)]) {
+    let ids = songs.iter().map(|(_, song)| song.id.clone()).collect();
+    let known = shared_library_store().songs_by_ids(&ids);
+    let known: HashSet<String> = known.into_iter().map(|song| song.id).collect();
+    let mut song_of_album = HashMap::new();
+    for (_, song) in songs.iter() {
+        if song.artwork_url.is_empty()
+            && !song.catalog_id.is_empty()
+            && !song.album_id.is_empty()
+            && !known.contains(&song.id)
+        {
+            song_of_album
+                .entry(song.album_id.clone())
+                .or_insert_with(|| song.catalog_id.clone());
+        }
+    }
+    let catalog_ids: Vec<String> = song_of_album.values().cloned().collect();
+    let (sf, _) = current_locale();
+    let covers = endpoints::fetch_catalog_song_artworks(client, &sf, lang, &catalog_ids).await;
+    for (_, song) in songs
+        .iter_mut()
+        .filter(|(_, song)| !known.contains(&song.id))
+    {
+        if song.artwork_url.is_empty()
+            && !song.catalog_id.is_empty()
+            && let Some(catalog_id) = song_of_album.get(&song.album_id)
+            && let Some((cover, colors)) = covers.get(catalog_id)
+        {
+            song.artwork_url.clone_from(cover);
+            if song.artwork_colors.is_empty() {
+                song.artwork_colors.clone_from(colors);
+            }
+        }
     }
 }
 
@@ -1108,6 +1146,9 @@ async fn try_run_daap_sync(
                 .chain(incoming_mvs.iter().map(|(daap_id, _)| *daap_id));
             store.apply_daap_playlist_only_sync(playlist_only, no_longer_playlist_only, is_full);
 
+            if !is_full {
+                fill_covers_of_new_songs(client, lang, &mut incoming_songs).await;
+            }
             let (songs, mut id_map) =
                 store.apply_daap_songs_sync(incoming_songs, &removed_ids, is_full);
             store.apply_daap_music_videos_sync(incoming_mvs, &removed_ids, is_full, &mut id_map);
