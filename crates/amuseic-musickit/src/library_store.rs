@@ -3,7 +3,7 @@ use amuseic_core::artwork::{is_custom_artwork, signed_artwork_expiry_unix};
 use amuseic_core::library_search::{LibraryQuery, SEARCH_RESULT_LIMIT};
 use amuseic_core::models::{LockupItem, PageData, PlaylistCollaborator, ShelfSection, TrackItem};
 use amuseic_core::song_list::{Song, SongList, SongListBuilder};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -12,8 +12,10 @@ use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const LIBRARY_STORE_VERSION: u32 = 2;
-pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 14;
-pub const DETAIL_STORE_VERSION: u32 = 12;
+pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 13;
+/// Raise it when a sync starts to store more about each song. The next sync is then a full one.
+const DAAP_ITEM_SCHEMA_VERSION: u32 = 1;
+pub const DETAIL_STORE_VERSION: u32 = 11;
 pub const FULL_RECONCILE_TTL_SECS: u64 = 24 * 3600;
 pub const RECENTLY_ADDED_PROBE_LIMIT: usize = 15;
 /// Longer than the periodic sync interval, so covers are renewed before they expire.
@@ -95,6 +97,8 @@ pub struct LibrarySyncMeta {
     pub daap_container_id_map: HashMap<u32, String>,
     #[serde(default)]
     pub daap_container_schema_version: u32,
+    #[serde(default)]
+    pub daap_item_schema_version: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -514,6 +518,50 @@ impl LibraryStore {
             .is_some_and(|songs| songs.iter().any(|t| t.id().starts_with("daap.")))
     }
 
+    /// Whether the last full sync was made by a version that did not store song tags.
+    pub fn song_tags_need_heal(&self) -> bool {
+        self.read_meta().daap_item_schema_version < DAAP_ITEM_SCHEMA_VERSION
+    }
+
+    /// The stored tags of these songs, by DAAP ID, as saved by [`Self::save_song_tags`].
+    pub fn song_tags<T: DeserializeOwned>(&self, daap_ids: &[u32]) -> HashMap<u32, T> {
+        let rows = match self.with_existing_db(|db| db.load_song_tags(daap_ids)) {
+            Some(Ok(rows)) => rows,
+            Some(Err(err)) => {
+                eprintln!("[amuseic-library] could not read song tags: {err}");
+                return HashMap::new();
+            }
+            None => return HashMap::new(),
+        };
+        rows.into_iter()
+            .filter_map(|(daap_id, json)| Some((daap_id, serde_json::from_str(&json).ok()?)))
+            .collect()
+    }
+
+    /// Stores the tags of songs by DAAP ID and drops those of `removed`. With `replace_all`,
+    /// `tags` are the whole library.
+    pub fn save_song_tags<'a, T: Serialize + 'a>(
+        &self,
+        tags: impl IntoIterator<Item = (u32, &'a T)>,
+        removed: &[u32],
+        replace_all: bool,
+    ) {
+        let rows: Result<Vec<_>, _> = tags
+            .into_iter()
+            .map(|(daap_id, tags)| Ok((daap_id, serde_json::to_string(tags)?)))
+            .collect();
+        let saved = rows
+            .map_err(|err: serde_json::Error| err.to_string())
+            .and_then(|rows| {
+                self.with_db(|db| db.save_song_tags(&rows, removed, replace_all))
+                    .unwrap_or(Ok(()))
+                    .map_err(|err| err.to_string())
+            });
+        if let Err(err) = saved {
+            eprintln!("[amuseic-library] could not store song tags: {err}");
+        }
+    }
+
     /// Returns true if cached playlists contain legacy unnamed DAAP containers,
     /// dropped curated `pl.*` playlists, or folder / favorite-songs entries
     /// missing required sidebar metadata.
@@ -609,6 +657,9 @@ impl LibraryStore {
         meta.last_probe_unix = now_unix;
         if full_sync_completed || meta.last_full_sync_unix == 0 {
             meta.last_full_sync_unix = now_unix;
+        }
+        if full_sync_completed {
+            meta.daap_item_schema_version = DAAP_ITEM_SCHEMA_VERSION;
         }
         meta.daap_revision = Some(daap_revision);
         if let Some(map) = id_map {
@@ -4853,6 +4904,31 @@ mod tests {
             album_and_song_covers(&store),
             (renewed.clone(), vec![renewed.clone(), renewed])
         );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn song_tags_are_stored_until_a_sync_removes_them() {
+        let base = temp_base("song-tags");
+        let store = LibraryStore::new(Some(base.clone()));
+        assert!(store.song_tags_need_heal());
+        store.record_daap_commit(1, None, None, "en", 1, false);
+        assert!(store.song_tags_need_heal());
+        store.record_daap_commit(2, None, None, "en", 1, true);
+        assert!(!store.song_tags_need_heal());
+        store.record_daap_commit(3, None, None, "en", 1, false);
+        assert!(!store.song_tags_need_heal());
+
+        let tags = ["a", "b", "c"].map(str::to_owned);
+        store.save_song_tags([(1, &tags[0]), (2, &tags[1])], &[], true);
+        store.save_song_tags([(3, &tags[2])], &[1], false);
+        let stored = |store: &LibraryStore| store.song_tags::<String>(&[1, 2, 3]);
+        let expected = HashMap::from([(2, "b".to_owned()), (3, "c".to_owned())]);
+        assert_eq!(stored(&store), expected);
+        assert_eq!(stored(&LibraryStore::new(Some(base.clone()))), expected);
+
+        store.save_song_tags([(1, &tags[0])], &[], true);
+        assert_eq!(stored(&store), HashMap::from([(1, "a".to_owned())]));
         let _ = std::fs::remove_dir_all(&base);
     }
 

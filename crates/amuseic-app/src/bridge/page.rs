@@ -75,6 +75,8 @@ pub struct PageModelRust {
     pub(super) selected_artist_loading: bool,
     pub(super) library_more_available: bool,
     pub(super) loading_more: bool,
+    /// Path of the last `load_route`.
+    pub(super) requested_path: String,
     pub(super) active_request_id: u64,
     pub(super) active_suggestion_id: u64,
     pub(super) active_artist_detail_req_id: u64,
@@ -142,6 +144,7 @@ impl Default for PageModelRust {
             selected_artist_loading: false,
             library_more_available: false,
             loading_more: false,
+            requested_path: String::new(),
             active_request_id: 0,
             active_suggestion_id: 0,
             active_artist_detail_req_id: 0,
@@ -358,6 +361,13 @@ impl qobject::PageModel {
     pub fn load_route(mut self: Pin<&mut Self>, path: &QString) {
         let path_str = path.to_string();
         let route = Route::parse(&path_str);
+        // The page on screen stays visible while it reloads.
+        let reloads_shown_page =
+            self.requested_path == path_str && !self.loading && self.error_message.is_empty();
+        self.as_mut()
+            .rust_mut()
+            .requested_path
+            .clone_from(&path_str);
         let next_id = self.active_request_id.wrapping_add(1);
         let next_sug_id = self.active_suggestion_id.wrapping_add(1);
         self.as_mut().rust_mut().active_request_id = next_id;
@@ -481,7 +491,9 @@ impl qobject::PageModel {
             }
         }
 
-        self.as_mut().set_loading(true);
+        if !reloads_shown_page {
+            self.as_mut().set_loading(true);
+        }
         super::debug_server::update_page(|page| page.path = path_str);
         mirror_page(self.as_ref());
         let qt_thread = self.qt_thread();

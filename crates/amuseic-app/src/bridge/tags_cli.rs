@@ -250,9 +250,12 @@ fn set(patches: Vec<SongPatch>) -> Reply {
     if edits.is_empty() {
         return Ok(json!({ "saved": 0 }));
     }
+    let mut saved_ids = Vec::new();
     let result = shared_hls_backend()
         .apple_store()
-        .daap_edit_song_tags(&edits, &mut |_| {});
+        .daap_edit_song_tags(&edits, &mut |daap_id| saved_ids.push(daap_id));
+    let saved_edits = edits.iter().filter(|e| saved_ids.contains(&e.daap_id));
+    store.save_song_tags(saved_edits.map(|e| (e.daap_id, &e.edited)), &[], false);
     // A failed batch may have saved some songs, so the library syncs either way.
     super::library_sync::spawn_library_sync_after_change();
     if let Some(thread) = current_auth_bridge_thread() {
