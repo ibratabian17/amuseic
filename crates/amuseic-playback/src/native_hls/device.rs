@@ -88,10 +88,11 @@ fn build_output_stream_for_rate(
                     target_rate = effective_desired;
                 }
                 #[cfg(not(target_os = "macos"))]
-                if let cpal::SupportedBufferSize::Range { min, max } = r.buffer_size() {
-                    if *min <= preferred_frames && preferred_frames <= *max {
-                        chosen_buffer_size = cpal::BufferSize::Fixed(preferred_frames);
-                    }
+                if let cpal::SupportedBufferSize::Range { min, max } = r.buffer_size()
+                    && *min <= preferred_frames
+                    && preferred_frames <= *max
+                {
+                    chosen_buffer_size = cpal::BufferSize::Fixed(preferred_frames);
                 }
                 break;
             }
@@ -1145,8 +1146,7 @@ impl AudioDeviceThread {
                                            last_tick_advance: &mut Instant|
                  -> bool {
                     let had_stream = current_stream.take().is_some();
-                    #[cfg(target_os = "macos")]
-                    if had_stream {
+                    if cfg!(target_os = "macos") && had_stream {
                         // Give CoreAudio a brief window to tear down the prior AudioUnit
                         // before re-opening or changing devices on macOS 15 Sequoia.
                         std::thread::sleep(Duration::from_millis(40));

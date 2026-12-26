@@ -393,6 +393,7 @@ impl StreamStats {
         }
     }
 
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn record_sr_point(&self, ref_us: u64, rtp_ts: u32) {
         self.ref_us.store(ref_us, Ordering::Relaxed);
         self.rtp_ts.store(rtp_ts, Ordering::Relaxed);
@@ -686,6 +687,7 @@ impl CastMirroringSession {
         let tv_height = cfg.height;
         let tv_fps = cfg.fps;
         let bitrate_kbps = cfg.bitrate_kbps;
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         let bitrate_bps = (bitrate_kbps as i32).saturating_mul(1000);
         let frame_bytes = cfg.frame_bytes();
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -1244,10 +1246,11 @@ impl CastMirroringSession {
                                 a_tap.add_live_bytes_sent((n * 2) as u64);
                             } else {
                                 empty_ticks = empty_ticks.saturating_add(1);
-                                if empty_ticks >= 8 && (empty_ticks % 2 == 0) {
-                                    if a_in.write_all(&silence).is_err() {
-                                        break;
-                                    }
+                                if empty_ticks >= 8
+                                    && (empty_ticks % 2 == 0)
+                                    && a_in.write_all(&silence).is_err()
+                                {
+                                    break;
                                 }
                             }
                             std::thread::sleep(tick);
@@ -1457,10 +1460,10 @@ impl CastMirroringSession {
                         let mut next_tick = Instant::now();
                         let mut scratch = vec![0u8; frame_bytes];
                         while !v_stop.load(Ordering::Relaxed) {
-                            if let Ok(guard) = v_latest.lock() {
-                                if guard.0.len() == frame_bytes {
-                                    scratch.copy_from_slice(&guard.0);
-                                }
+                            if let Ok(guard) = v_latest.lock()
+                                && guard.0.len() == frame_bytes
+                            {
+                                scratch.copy_from_slice(&guard.0);
                             }
                             if v_in.write_all(&scratch).is_err() {
                                 break;
@@ -1525,8 +1528,7 @@ impl CastMirroringSession {
                                     ((frame_id - 1) & 0xFF) as u8
                                 };
 
-                                let num_chunks =
-                                    (h264.len() + MAX_VIDEO_CHUNK - 1) / MAX_VIDEO_CHUNK;
+                                let num_chunks = h264.len().div_ceil(MAX_VIDEO_CHUNK);
                                 let max_pkt_id = num_chunks.saturating_sub(1) as u16;
 
                                 let mut sent_pkts = Vec::with_capacity(num_chunks);
