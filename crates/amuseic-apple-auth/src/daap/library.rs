@@ -9,7 +9,7 @@ const DAAP_ITEMS_META: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap
 const DAAP_ITEMS_META_MINIMAL: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap.itemkind,dmap.itemdateadded,daap.songdatemodified,daap.songartist,daap.songalbum,daap.songalbumartist,daap.songtime,daap.songtracknumber,daap.songdiscnumber,com.apple.itunes.adam-id,com.apple.itunes.store.subscription-adam-id,com.apple.itunes.store.universal-library-id,com.apple.itunes.extended-media-kind,com.apple.itunes.liked-state";
 const DAAP_CONTAINERS_META_FALLBACK: &str = "dmap.itemid,dmap.itemname,dmap.itemhidden,dmap.parentcontainerid,dmap.itemdateadded,daap.baseplaylist,com.apple.itunes.cloud-id,com.apple.itunes.is-folder,com.apple.itunes.liked-state,com.apple.itunes.store.universal-library-id";
 
-const DAAP_EXPORT_EXTRA_META: &str = "daap.songuserplaycount,daap.songdateplayed,daap.songuserskipcount,daap.songlastskipdate,daap.songbitrate,daap.songsamplerate,daap.songsize,daap.songdatereleased";
+const DAAP_EXPORT_EXTRA_META: &str = "com.apple.itunes.cloud-status,daap.songformat,daap.songuserplaycount,daap.songdateplayed,daap.songuserskipcount,daap.songlastskipdate,daap.songbitrate,daap.songsamplerate,daap.songsize,daap.songdatereleased";
 
 const FOLDER_PLAYLIST_KIND: u32 = 4;
 const MAX_DAAP_ITEM_PAGES: usize = 200;
@@ -448,35 +448,33 @@ fn subscribed_ids(containers: &[DaapContainer]) -> Vec<u32> {
 pub(crate) fn fetch_library_export(
     store: &crate::AppleMusicStore,
 ) -> Result<super::DaapLibraryExport, AppleStoreError> {
-    let (daap, revision, db_id) = store.with_session(|client, session| {
-        let bag = resolve_cloud_bag_urls(client, session)?;
-        let daap = DaapSession::open(client, session, &bag.daap_base_url)?;
+    let (base_url, revision, db_id) = store.with_session(|client, session| {
+        let base_url = resolve_cloud_bag_urls(client, session)?.daap_base_url;
+        let daap = DaapSession::open(client, session, &base_url)?;
         let revision = daap.update_revision()?;
         let db_id = daap.database_id(revision)?;
-        Ok((daap, revision, db_id))
+        Ok((base_url, revision, db_id))
     })?;
+    // A login holds pointers that a sign-out frees, so none outlives the lock.
+    let request = |send: &dyn Fn(&DaapSession) -> Result<Vec<u8>, AppleStoreError>| {
+        store.with_session(|client, session| send(&DaapSession::open(client, session, &base_url)?))
+    };
 
     let meta = format!("{DAAP_ITEMS_META},{DAAP_EXPORT_EXTRA_META}");
-    let url = build_items_url(daap.base_url(), db_id, daap.session_id(), revision, 0);
     let (tracks, _) = fetch_item_pages(&meta, |payload| {
-        store.with_session(|client, session| {
-            daap.for_session(client, session)
-                .post_dmap(&url, payload, "DAAP items")
+        request(&|daap| {
+            let url = build_items_url(daap.base_url(), db_id, daap.session_id(), revision, 0);
+            daap.post_dmap(&url, payload, "DAAP items")
         })
     })?;
 
-    let body = store.with_session(|client, session| {
-        fetch_containers_raw(&daap.for_session(client, session), db_id, revision, 0)
-    })?;
+    let body = request(&|daap| fetch_containers_raw(daap, db_id, revision, 0))?;
     let (mut playlists, _) = parse_containers_response(&body);
     for playlist in &mut playlists {
         playlist.is_folder |= playlist.playlist_kind == FOLDER_PLAYLIST_KIND;
     }
     for chunk in subscribed_ids(&playlists).chunks(50) {
-        let body = store.with_session(|client, session| {
-            let daap = daap.for_session(client, session);
-            fetch_subscribed_containers_raw(&daap, db_id, revision, chunk)
-        })?;
+        let body = request(&|daap| fetch_subscribed_containers_raw(daap, db_id, revision, chunk))?;
         merge_subscribed_containers(&mut playlists, &parse_subscribed_containers_response(&body));
         fill_subscribed_songs(&mut playlists, &parse_subscribed_songs(&body));
     }

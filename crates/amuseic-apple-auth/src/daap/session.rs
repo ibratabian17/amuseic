@@ -93,20 +93,6 @@ impl DaapSession {
         })
     }
 
-    /// The same login, after the store was unlocked and its pointers may have changed.
-    pub(crate) fn for_session(
-        &self,
-        client: *mut aauth_client,
-        session: *mut aauth_store_session,
-    ) -> Self {
-        Self {
-            client,
-            session,
-            base_url: self.base_url.clone(),
-            session_id: self.session_id,
-        }
-    }
-
     pub(crate) fn session_id(&self) -> u32 {
         self.session_id
     }

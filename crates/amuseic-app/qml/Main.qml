@@ -629,7 +629,7 @@ ApplicationWindow {
                 root.newPlaylistModalOpen = true
             }
         } else if (actionId === "export_library") {
-            if (!authBridge.is_authenticated) {
+            if (!playerBridge.apple_store_signed_in) {
                 authModal.open()
             } else {
                 exportLibraryDialog.active = true
@@ -3493,7 +3493,7 @@ ApplicationWindow {
                 defaultSuffix: "xml"
                 nameFilters: ["XML (*.xml)"]
                 currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
-                selectedFile: currentFolder + "/Library " + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".xml"
+                selectedFile: StandardPaths.writableLocation(StandardPaths.DocumentsLocation) + "/Library " + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".xml"
                 onAccepted: {
                     authBridge.export_library(String(selectedFile))
                     exportLibraryDialog.active = false

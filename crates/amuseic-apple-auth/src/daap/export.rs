@@ -78,13 +78,15 @@ impl DaapLibraryExport {
             .filter(|t| t.daap_id > 0 && !t.title.is_empty())
             .map(|t| (t.daap_id, t, t.is_playlist_only))
             .collect();
-        let mut used: HashSet<u32> = tracks.iter().map(|(id, _, _)| *id).collect();
+        let used: HashSet<u32> = tracks.iter().map(|(id, _, _)| *id).collect();
         let mut by_catalog_id: HashMap<String, u32> = tracks
             .iter()
             .filter(|(_, track, _)| track.is_apple_music())
             .map(|(id, track, _)| (track.effective_catalog_id(), *id))
             .collect();
-        let mut next_id = LIBRARY_PLAYLIST_ID;
+        let playlist_ids = self.playlists.iter().map(|p| p.daap_id);
+        let highest_id = playlist_ids.chain(used.iter().copied()).max().unwrap_or(0);
+        let mut next_id = highest_id.max(LIBRARY_PLAYLIST_ID) + 1;
         let mut playlist_track_ids = HashMap::new();
         for playlist in &self.playlists {
             let mut ids = Vec::with_capacity(playlist.item_tracks.len());
@@ -101,15 +103,12 @@ impl DaapLibraryExport {
                 if track.title.is_empty() {
                     continue;
                 }
-                while used.contains(&next_id) {
-                    next_id += 1;
-                }
                 if !catalog_id.is_empty() {
                     by_catalog_id.insert(catalog_id, next_id);
                 }
-                used.insert(next_id);
                 tracks.push((next_id, track, true));
                 ids.push(next_id);
+                next_id += 1;
             }
             playlist_track_ids.insert(playlist.daap_id, ids);
         }
@@ -174,7 +173,8 @@ fn persistent_id(daap_id: u32) -> String {
 }
 
 fn write_track(xml: &mut Xml, id: u32, track: &DaapTrack, outside_library: bool) {
-    let tags = track.tags.clone().unwrap_or_default();
+    let no_tags = Default::default();
+    let tags = track.tags.as_ref().unwrap_or(&no_tags);
     let is_apple_music = track.is_apple_music();
     let is_video = track.is_music_video();
     let kind = match track.file_format.as_str() {
@@ -474,8 +474,8 @@ mod tests {
         let lists = playlists(&library);
         assert_eq!(item_ids(lists[0]), [10, 12]);
         assert_eq!(item_ids(lists[1]), [11, 10, 10]);
-        assert_eq!(item_ids(lists[2]), [1, 12]);
-        assert_eq!(item_ids(lists[3]), [1]);
+        assert_eq!(item_ids(lists[2]), [73, 12]);
+        assert_eq!(item_ids(lists[3]), [73]);
 
         let tracks = library["Tracks"].as_dictionary().unwrap();
         assert_eq!(tracks.len(), 4);
@@ -484,7 +484,7 @@ mod tests {
             track.contains_key("Playlist Only")
         };
         assert!(!outside("10") && !outside("12"));
-        assert!(outside("11") && outside("1"));
+        assert!(outside("11") && outside("73"));
     }
 
     #[test]
