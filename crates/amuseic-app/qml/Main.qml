@@ -2542,7 +2542,6 @@ ApplicationWindow {
                                 isPortrait: root.isMobileLayout
                                 pinsList: root.parsedPins
                                 onNewPlaylistRequested: root.newPlaylistModalOpen = true
-                                pageActive: entryHost.isActive || entryHost.isPeeking
                                 isAuthenticated: authBridge.is_authenticated
                                 currentPath: entryHost.routePath
                                 title: pageModel.title.length > 0 ? pageModel.title : root.routeTitleFor(entryHost.routePath)

@@ -932,7 +932,7 @@ fn transform_style_block(d: &Directive, block_src: &str) -> String {
     }
 
     if d.has_flag("gradient") {
-        let cr = d.arg("gradient-radius").unwrap_or("radius");
+        let cr = d.arg("gradient-radius").unwrap_or("parent.radius");
         let vis_extra = d
             .arg("gradient-visible")
             .map(|v| format!("({v}) && "))

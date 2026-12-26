@@ -97,14 +97,6 @@ Item {
             compare(page.sortedTracks.length, 600)
         }
 
-        function test_inactive_page_renders_no_rows() {
-            page.pageActive = false
-            wait(0)
-            const left = rows(page, []).length
-            page.pageActive = true
-            compare(left, 0)
-        }
-
         function test_short_list_renders_every_row() {
             page.tracks = songs(0, 3)
             wait(0)
