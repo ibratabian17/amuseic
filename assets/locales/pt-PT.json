@@ -3186,5 +3186,37 @@
   "Amuseic.Settings.Updates.AppBundleRequiredNote": {
     "description": "Note shown when running outside a packaged bundle or when in-place auto-update is unavailable.",
     "value": "A atualização automática não está disponível na sua instalação"
+  },
+  "Amuseic.SongUpload.Button": {
+    "description": "Button on the Songs page that picks song files to upload to the user's library.",
+    "value": "Carregar músicas…"
+  },
+  "Amuseic.SongUpload.CoverFailed": {
+    "description": "Reason shown after a file name when the song was uploaded but its cover was not.",
+    "value": "Carregada sem a capa."
+  },
+  "Amuseic.SongUpload.Drop": {
+    "description": "Shown over the Songs page while files are dragged onto it.",
+    "value": "Largue músicas MP3 ou AAC para as carregar"
+  },
+  "Amuseic.SongUpload.Failed": {
+    "description": "Reason shown after a file name when Apple Music did not take the song.",
+    "value": "Não foi possível carregar esta música."
+  },
+  "Amuseic.SongUpload.Progress": {
+    "description": "Label of the upload button while songs are uploading.",
+    "value": "A carregar @@current@@ de @@total@@…"
+  },
+  "Amuseic.SongUpload.TooLarge": {
+    "description": "Reason shown after a file name when the song is over Apple's limit.",
+    "value": "Não é possível carregar músicas com mais de 200 MB ou 2 horas."
+  },
+  "Amuseic.SongUpload.Unreadable": {
+    "description": "Reason shown after a file name when the file is damaged or can't be opened.",
+    "value": "Não foi possível ler este ficheiro."
+  },
+  "Amuseic.SongUpload.Unsupported": {
+    "description": "Reason shown after a file name when its format can't be uploaded.",
+    "value": "Só é possível carregar ficheiros MP3 e AAC (M4A)."
   }
 }

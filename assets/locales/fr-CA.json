@@ -3186,5 +3186,37 @@
   "Amuseic.Settings.Updates.AppBundleRequiredNote": {
     "description": "Note shown when running outside a packaged bundle or when in-place auto-update is unavailable.",
     "value": "La mise à jour automatique n'est pas disponible pour votre installation"
+  },
+  "Amuseic.SongUpload.Button": {
+    "description": "Button on the Songs page that picks song files to upload to the user's library.",
+    "value": "Téléverser des chansons…"
+  },
+  "Amuseic.SongUpload.CoverFailed": {
+    "description": "Reason shown after a file name when the song was uploaded but its cover was not.",
+    "value": "Téléversée sans sa pochette."
+  },
+  "Amuseic.SongUpload.Drop": {
+    "description": "Shown over the Songs page while files are dragged onto it.",
+    "value": "Déposez des chansons MP3 ou AAC pour les téléverser"
+  },
+  "Amuseic.SongUpload.Failed": {
+    "description": "Reason shown after a file name when Apple Music did not take the song.",
+    "value": "Impossible de téléverser cette chanson."
+  },
+  "Amuseic.SongUpload.Progress": {
+    "description": "Label of the upload button while songs are uploading.",
+    "value": "Téléversement de @@current@@ sur @@total@@…"
+  },
+  "Amuseic.SongUpload.TooLarge": {
+    "description": "Reason shown after a file name when the song is over Apple's limit.",
+    "value": "Les chansons de plus de 200 Mo ou de 2 heures ne peuvent pas être téléversées."
+  },
+  "Amuseic.SongUpload.Unreadable": {
+    "description": "Reason shown after a file name when the file is damaged or can't be opened.",
+    "value": "Impossible de lire ce fichier."
+  },
+  "Amuseic.SongUpload.Unsupported": {
+    "description": "Reason shown after a file name when its format can't be uploaded.",
+    "value": "Seuls les fichiers MP3 et AAC (M4A) peuvent être téléversés."
   }
 }

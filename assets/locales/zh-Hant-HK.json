@@ -3186,5 +3186,37 @@
   "Amuseic.Settings.Updates.AppBundleRequiredNote": {
     "description": "Note shown when running outside a packaged bundle or when in-place auto-update is unavailable.",
     "value": "目前安裝環境不支援自動更新"
+  },
+  "Amuseic.SongUpload.Button": {
+    "description": "Button on the Songs page that picks song files to upload to the user's library.",
+    "value": "上載歌曲…"
+  },
+  "Amuseic.SongUpload.CoverFailed": {
+    "description": "Reason shown after a file name when the song was uploaded but its cover was not.",
+    "value": "已上載，但沒有封面。"
+  },
+  "Amuseic.SongUpload.Drop": {
+    "description": "Shown over the Songs page while files are dragged onto it.",
+    "value": "拖放 MP3 或 AAC 歌曲以上載"
+  },
+  "Amuseic.SongUpload.Failed": {
+    "description": "Reason shown after a file name when Apple Music did not take the song.",
+    "value": "無法上載這首歌曲。"
+  },
+  "Amuseic.SongUpload.Progress": {
+    "description": "Label of the upload button while songs are uploading.",
+    "value": "正在上載第 @@current@@ 首，共 @@total@@ 首…"
+  },
+  "Amuseic.SongUpload.TooLarge": {
+    "description": "Reason shown after a file name when the song is over Apple's limit.",
+    "value": "無法上載超過 200 MB 或 2 小時的歌曲。"
+  },
+  "Amuseic.SongUpload.Unreadable": {
+    "description": "Reason shown after a file name when the file is damaged or can't be opened.",
+    "value": "無法讀取此檔案。"
+  },
+  "Amuseic.SongUpload.Unsupported": {
+    "description": "Reason shown after a file name when its format can't be uploaded.",
+    "value": "只能上載 MP3 和 AAC (M4A) 檔案。"
   }
 }

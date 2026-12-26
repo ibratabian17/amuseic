@@ -3186,5 +3186,37 @@
   "Amuseic.Settings.Updates.AppBundleRequiredNote": {
     "description": "Note shown when running outside a packaged bundle or when in-place auto-update is unavailable.",
     "value": "Η αυτόματη ενημέρωση δεν είναι διαθέσιμη στην εγκατάστασή σας"
+  },
+  "Amuseic.SongUpload.Button": {
+    "description": "Button on the Songs page that picks song files to upload to the user's library.",
+    "value": "Μεταφόρτωση τραγουδιών…"
+  },
+  "Amuseic.SongUpload.CoverFailed": {
+    "description": "Reason shown after a file name when the song was uploaded but its cover was not.",
+    "value": "Μεταφορτώθηκε χωρίς το εξώφυλλό του."
+  },
+  "Amuseic.SongUpload.Drop": {
+    "description": "Shown over the Songs page while files are dragged onto it.",
+    "value": "Αφήστε τραγούδια MP3 ή AAC για μεταφόρτωση"
+  },
+  "Amuseic.SongUpload.Failed": {
+    "description": "Reason shown after a file name when Apple Music did not take the song.",
+    "value": "Δεν ήταν δυνατή η μεταφόρτωση αυτού του τραγουδιού."
+  },
+  "Amuseic.SongUpload.Progress": {
+    "description": "Label of the upload button while songs are uploading.",
+    "value": "Μεταφόρτωση @@current@@ από @@total@@…"
+  },
+  "Amuseic.SongUpload.TooLarge": {
+    "description": "Reason shown after a file name when the song is over Apple's limit.",
+    "value": "Δεν είναι δυνατή η μεταφόρτωση τραγουδιών άνω των 200 MB ή των 2 ωρών."
+  },
+  "Amuseic.SongUpload.Unreadable": {
+    "description": "Reason shown after a file name when the file is damaged or can't be opened.",
+    "value": "Δεν ήταν δυνατή η ανάγνωση αυτού του αρχείου."
+  },
+  "Amuseic.SongUpload.Unsupported": {
+    "description": "Reason shown after a file name when its format can't be uploaded.",
+    "value": "Μόνο αρχεία MP3 και AAC (M4A) μπορούν να μεταφορτωθούν."
   }
 }

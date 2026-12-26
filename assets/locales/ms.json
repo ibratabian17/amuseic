@@ -3186,5 +3186,37 @@
   "Amuseic.Settings.Updates.AppBundleRequiredNote": {
     "description": "Note shown when running outside a packaged bundle or when in-place auto-update is unavailable.",
     "value": "Kemas kini automatik tidak tersedia pada pemasangan anda"
+  },
+  "Amuseic.SongUpload.Button": {
+    "description": "Button on the Songs page that picks song files to upload to the user's library.",
+    "value": "Muat Naik Lagu…"
+  },
+  "Amuseic.SongUpload.CoverFailed": {
+    "description": "Reason shown after a file name when the song was uploaded but its cover was not.",
+    "value": "Dimuat naik tanpa kulitnya."
+  },
+  "Amuseic.SongUpload.Drop": {
+    "description": "Shown over the Songs page while files are dragged onto it.",
+    "value": "Lepaskan lagu MP3 atau AAC untuk memuat naiknya"
+  },
+  "Amuseic.SongUpload.Failed": {
+    "description": "Reason shown after a file name when Apple Music did not take the song.",
+    "value": "Tidak dapat memuat naik lagu ini."
+  },
+  "Amuseic.SongUpload.Progress": {
+    "description": "Label of the upload button while songs are uploading.",
+    "value": "Memuat naik @@current@@ daripada @@total@@…"
+  },
+  "Amuseic.SongUpload.TooLarge": {
+    "description": "Reason shown after a file name when the song is over Apple's limit.",
+    "value": "Lagu melebihi 200 MB atau 2 jam tidak boleh dimuat naik."
+  },
+  "Amuseic.SongUpload.Unreadable": {
+    "description": "Reason shown after a file name when the file is damaged or can't be opened.",
+    "value": "Tidak dapat membaca fail ini."
+  },
+  "Amuseic.SongUpload.Unsupported": {
+    "description": "Reason shown after a file name when its format can't be uploaded.",
+    "value": "Hanya fail MP3 dan AAC (M4A) boleh dimuat naik."
   }
 }

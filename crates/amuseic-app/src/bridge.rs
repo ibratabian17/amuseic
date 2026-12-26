@@ -298,6 +298,9 @@ pub mod qobject {
         #[qproperty(i32, song_tags_revision)]
         #[qproperty(i32, song_tags_done)]
         #[qproperty(i32, song_tags_total)]
+        #[qproperty(i32, song_upload_current)]
+        #[qproperty(i32, song_upload_total)]
+        #[qproperty(QString, song_upload_errors)]
         #[qproperty(bool, collab_busy)]
         #[qproperty(QString, collab_error)]
         #[qproperty(QString, collab_invite_link)]
@@ -484,6 +487,9 @@ pub mod qobject {
 
         #[qinvokable]
         fn save_song_tags(self: Pin<&mut AuthBridge>, edited_json: &QString, cover: &QString);
+
+        #[qinvokable]
+        fn upload_songs(self: Pin<&mut AuthBridge>, urls_json: &QString);
 
         #[qinvokable]
         fn clear_playlist_edit_error(self: Pin<&mut AuthBridge>);
@@ -1269,6 +1275,7 @@ mod page;
 mod player;
 mod router;
 mod song_tags;
+mod song_upload;
 pub(crate) mod state;
 pub(crate) mod tags_cli;
 

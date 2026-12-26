@@ -30,11 +30,11 @@ static DAAP_ARTWORK_HYDRATION_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 /// Bumped on sign-out so a sync started by the previous account stops writing
 /// its snapshot and state after the session has moved on.
-static LIBRARY_SYNC_EPOCH: AtomicU64 = AtomicU64::new(0);
+pub(super) static LIBRARY_SYNC_EPOCH: AtomicU64 = AtomicU64::new(0);
 
 const PERIODIC_SYNC_INTERVAL_SECS: u64 = 15 * 60;
 
-fn is_current_epoch(epoch: u64) -> bool {
+pub(super) fn is_current_epoch(epoch: u64) -> bool {
     LIBRARY_SYNC_EPOCH.load(Ordering::Acquire) == epoch
 }
 

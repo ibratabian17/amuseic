@@ -430,7 +430,7 @@ fn parse_profile_image_upload_token(body: &[u8]) -> Result<String, AppleStoreErr
     )))
 }
 
-fn ensure_cloud_client_info(
+pub(crate) fn ensure_cloud_client_info(
     client: *mut aauth_client,
     session: *mut aauth_store_session,
     cloud_add_computer_url: &str,
@@ -1081,12 +1081,12 @@ fn inspect_mlit(
     None
 }
 
-fn sha256_hex(data: &[u8]) -> String {
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
     hex::encode(digest)
 }
 
-fn md5_hex(data: &[u8]) -> String {
+pub(crate) fn md5_hex(data: &[u8]) -> String {
     const S: [u32; 64] = [
         7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
         9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
@@ -1176,7 +1176,7 @@ fn crc32_ieee(data: &[u8]) -> u32 {
     !crc
 }
 
-fn gzip_encode(data: &[u8]) -> Vec<u8> {
+pub(crate) fn gzip_encode(data: &[u8]) -> Vec<u8> {
     let block_count = if data.is_empty() {
         1
     } else {

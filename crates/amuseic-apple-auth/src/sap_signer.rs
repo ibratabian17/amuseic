@@ -131,31 +131,10 @@ impl AmpSapSigner {
             .map_err(|_| AppleStoreError::Store("SAP signer mutex poisoned".into()))?;
 
         let http = build_http_client()?;
-        let need_bag = guard
-            .as_ref()
-            .is_none_or(|s| s.bag_fetched_at.elapsed() >= BAG_TTL);
-        if need_bag {
-            let bag = fetch_store_bag_dict(&http)?;
-            if let Some(existing) = guard.as_mut() {
-                existing.bag = bag;
-                existing.bag_fetched_at = Instant::now();
-            } else {
-                *guard = Some(SapSignerState {
-                    bag,
-                    bag_fetched_at: Instant::now(),
-                    session: None,
-                });
-            }
-        }
-
-        let state = guard.as_mut().unwrap();
+        let state = with_fresh_bag(&mut guard, &http)?;
         let Some(rule) = extract_signed_action_rule(&state.bag, parsed_url.path()) else {
             return Ok(Vec::new());
         };
-
-        if state.session.is_none() {
-            state.session = Some(establish_sap_session(&http, &state.bag)?);
-        }
 
         let now_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -186,17 +165,50 @@ impl AmpSapSigner {
             &state.bag,
         );
 
-        let sig_bytes = match state.session.as_ref().unwrap().sign(payload.as_bytes()) {
-            Ok(bytes) => bytes,
-            Err(_) => {
-                state.session = Some(establish_sap_session(&http, &state.bag)?);
-                state.session.as_ref().unwrap().sign(payload.as_bytes())?
-            }
-        };
-
-        added_headers.push(("X-Apple-ActionSignature".into(), B64.encode(sig_bytes)));
+        let signature = state.sign(&http, payload.as_bytes())?;
+        added_headers.push(("X-Apple-ActionSignature".into(), signature));
         Ok(added_headers)
     }
+
+    /// The `X-Apple-ActionSignature` of a request that is signed over its whole body.
+    pub(crate) fn sign_body(&self, body: &[u8]) -> Result<String, AppleStoreError> {
+        let mut guard = self
+            .state
+            .lock()
+            .map_err(|_| AppleStoreError::Store("SAP signer mutex poisoned".into()))?;
+        let http = build_http_client()?;
+        with_fresh_bag(&mut guard, &http)?.sign(&http, body)
+    }
+}
+
+impl SapSignerState {
+    /// Signs `payload`, once more with a new session if the current one no longer works.
+    fn sign(
+        &mut self,
+        http: &reqwest::blocking::Client,
+        payload: &[u8],
+    ) -> Result<String, AppleStoreError> {
+        if let Some(Ok(signature)) = self.session.as_ref().map(|s| s.sign(payload)) {
+            return Ok(B64.encode(signature));
+        }
+        let session = self.session.insert(establish_sap_session(http, &self.bag)?);
+        Ok(B64.encode(session.sign(payload)?))
+    }
+}
+
+fn with_fresh_bag<'a>(
+    state: &'a mut Option<SapSignerState>,
+    http: &reqwest::blocking::Client,
+) -> Result<&'a mut SapSignerState, AppleStoreError> {
+    let session = match state.take() {
+        Some(fresh) if fresh.bag_fetched_at.elapsed() < BAG_TTL => return Ok(state.insert(fresh)),
+        stale => stale.and_then(|stale| stale.session),
+    };
+    Ok(state.insert(SapSignerState {
+        bag: fetch_store_bag_dict(http)?,
+        bag_fetched_at: Instant::now(),
+        session,
+    }))
 }
 
 fn build_http_client() -> Result<reqwest::blocking::Client, AppleStoreError> {

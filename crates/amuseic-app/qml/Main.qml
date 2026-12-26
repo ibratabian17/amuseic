@@ -2597,6 +2597,12 @@ ApplicationWindow {
                                 onPlayRequested: (payload) => root.playPayloadGuarded(payload, false)
                                 onPlayShuffledRequested: (payload) => root.playPayloadGuarded(payload, true)
                                 onPlayTrackListRequested: (tracks, startIndex) => root.playTracksGuarded(tracks, startIndex, false, "", pageModel.title.length > 0 ? pageModel.title : root.routeTitleFor(entryHost.routePath))
+                                canUploadSongs: playerBridge.apple_store_signed_in
+                                uploadCurrent: authBridge.song_upload_current
+                                uploadTotal: authBridge.song_upload_total
+                                uploadErrors: authBridge.song_upload_errors.length > 0 ? JSON.parse(authBridge.song_upload_errors) : []
+                                onUploadSongsRequested: (urls) => root.uploadSongs(urls)
+                                onUploadErrorsDismissed: authBridge.song_upload_errors = ""
                                 onShuffleSongsRequested: root.playLibrarySongsShuffled(pageModel.title.length > 0 ? pageModel.title : root.routeTitleFor(entryHost.routePath))
                                 onContextMenuRequested: (payload, gx, gy) => contextMenu.build().openAt(payload, gx, gy)
                                 onArtistClicked: (aid, aname) => root.navigateToArtist(aid, aname)
@@ -2887,6 +2893,19 @@ ApplicationWindow {
             suggestions: root.searchPage ? root.searchPage.suggestions : []
             scrollY: root.pageFlickable ? root.pageFlickable.contentY : 0
             onSignInRequested: authModal.open()
+        }
+
+        SongUploadDropArea {
+            anchors.fill: scrollViewportContainer
+            z: Theme.zPlayerBar
+            enabled: scrollViewportContainer.visible
+                     && root.activeSeeAllShelf === null
+                     && root.pageModel.route_kind === "library"
+                     && root.libraryPage !== null
+                     && root.libraryPage.isSongsView
+                     && root.libraryPage.canUploadSongs
+                     && authBridge.song_upload_total === 0
+            onSongsDropped: (urls) => root.uploadSongs(urls)
         }
 
         LibraryBarOverlay {
@@ -4896,6 +4915,10 @@ ApplicationWindow {
         root.explicitDialogMode = mode || "play"
         root._pendingExplicitAction = retryFn || null
         root.explicitDialogOpen = true
+    }
+
+    function uploadSongs(urls) {
+        authBridge.upload_songs(JSON.stringify(Array.from(urls, String)))
     }
 
     function playLibrarySongsShuffled(contextTitle) {

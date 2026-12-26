@@ -23,6 +23,19 @@ deletion, the item comes back with a message.
 A playlist can hold songs that are not in your library. Their menu offers **Add to
 Library** instead of **Delete from Library**.
 
+## Uploading songs
+
+When you are signed in with an Apple Account, choose **Upload Songs…** on the Songs page, or
+drop files on it, to add your own MP3 and AAC (M4A) files to your iCloud Music Library. The
+title, artist, album, other tags and cover come from the file. A song without a title is
+named after its file.
+
+Songs upload one at a time, and the button shows which one is uploading. Keep AMuseic open
+until it finishes. Files that could not be uploaded are listed with the reason.
+
+Other formats, including lossless ones (ALAC, WAV, FLAC), are refused, and so are songs over
+Apple's limit of 200 MB or 2 hours.
+
 ## Editing song info
 
 When you are signed in with an Apple Account, right-click a library song and

@@ -413,6 +413,7 @@ fn main() {
         "qml/chrome/PlayerBar.qml",
         "qml/chrome/SearchBarOverlay.qml",
         "qml/chrome/LibraryBarOverlay.qml",
+        "qml/chrome/SongUploadDropArea.qml",
         "qml/chrome/PlaylistBarOverlay.qml",
         "qml/chrome/UpNextDrawer.qml",
         "qml/chrome/LyricsDrawer.qml",

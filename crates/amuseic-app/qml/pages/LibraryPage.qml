@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import "../singletons"
 import "../components"
@@ -34,6 +35,13 @@ ColumnLayout {
     signal playShuffledRequested(var payload)
     signal loadMoreSongsRequested()
     signal shuffleSongsRequested()
+    signal uploadSongsRequested(var urls)
+    signal uploadErrorsDismissed()
+    property bool canUploadSongs: false
+    property int uploadCurrent: 0
+    // Songs in the running upload, 0 when there is none.
+    property int uploadTotal: 0
+    property var uploadErrors: []
 
     property bool moreSongsAvailable: false
     property bool moreSongsLoading: false
@@ -401,18 +409,116 @@ ColumnLayout {
 
         RowLayout {
             anchors.fill: parent
+            anchors.rightMargin: root.isPortrait ? 0 : (root.hasFilterControls ? (Math.min(240, Math.max(150, root.width * 0.24)) + 64) : 0)
             spacing: 10
 
             // @style "LibraryPage > .title"
             Text {
                 Layout.fillWidth: true
-                Layout.rightMargin: root.isPortrait ? 0 : (root.hasFilterControls ? (Math.min(240, Math.max(150, root.width * 0.24)) + 54) : 0)
                 text: root.displayTitle
                 font.family: Typography.fontFamily
                 font.pixelSize: Typography.largeTitleSize
                 font.weight: Font.Bold
                 color: Theme.systemPrimary
                 elide: Text.ElideRight
+            }
+
+            // @style Button hover=uploadMouse.containsMouse pressed=uploadMouse.pressed morph
+            Rectangle {
+                visible: root.isSongsView && root.canUploadSongs
+                Layout.preferredWidth: uploadLabel.implicitWidth + 28
+                Layout.preferredHeight: 38
+                radius: height / 2
+                color: uploadMouse.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary
+
+                Accessible.role: Accessible.Button
+                Accessible.name: uploadLabel.text
+                Accessible.onPressAction: uploadDialog.active = root.uploadTotal === 0
+
+                // @style Button kind=text hover=uploadMouse.containsMouse pressed=uploadMouse.pressed
+                Text {
+                    id: uploadLabel
+                    anchors.centerIn: parent
+                    text: root.uploadTotal > 0
+                        ? Strings.t("Amuseic.SongUpload.Progress", { current: root.uploadCurrent, total: root.uploadTotal })
+                        : Strings.t("Amuseic.SongUpload.Button")
+                    font.family: Typography.fontFamily
+                    font.pixelSize: Typography.bodySize
+                    font.weight: Font.DemiBold
+                    color: root.uploadTotal > 0 ? Theme.systemSecondary : Theme.systemPrimary
+                }
+
+                MouseArea {
+                    id: uploadMouse
+                    anchors.fill: parent
+                    enabled: root.uploadTotal === 0
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: uploadDialog.active = true
+                }
+            }
+        }
+    }
+
+    Loader {
+        id: uploadDialog
+        visible: false
+        active: false
+        sourceComponent: FileDialog {
+            title: Strings.t("Amuseic.SongUpload.Button")
+            fileMode: FileDialog.OpenFiles
+            nameFilters: ["MP3, AAC (*.mp3 *.m4a)"]
+            onAccepted: {
+                root.uploadSongsRequested(selectedFiles)
+                uploadDialog.active = false
+            }
+            onRejected: uploadDialog.active = false
+        }
+        onLoaded: item.open()
+    }
+
+    RowLayout {
+        visible: root.isSongsView && root.uploadErrors.length > 0
+        Layout.fillWidth: true
+        Layout.leftMargin: root.gutter
+        Layout.rightMargin: root.gutter
+        spacing: 16
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+
+            Repeater {
+                model: root.uploadErrors
+                delegate: Text {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: modelData.file + ": " + Strings.t(modelData.key)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.family: Typography.fontFamily
+                    font.pixelSize: Typography.bodySize
+                    color: Theme.destructiveColor
+                }
+            }
+        }
+
+        Text {
+            Layout.alignment: Qt.AlignTop
+            text: Strings.t("ASE.Web.Music.OK")
+            font.family: Typography.fontFamily
+            font.pixelSize: Typography.bodySize
+            font.weight: Font.DemiBold
+            color: Theme.accentColor
+            Accessible.role: Accessible.Button
+            Accessible.name: text
+            Accessible.onPressAction: root.uploadErrorsDismissed()
+
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -8
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.uploadErrorsDismissed()
             }
         }
     }

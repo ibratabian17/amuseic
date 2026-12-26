@@ -642,6 +642,70 @@ impl AppleMusicStore {
         checkpoint_state(state.client, state.session, &self.state_path)
     }
 
+    /// Uploads a local song to the cloud library and returns its cloud ID. A song that fails
+    /// after Apple listed it is removed again. Takes as long as the upload does, and leaves
+    /// the Apple session free for other requests in the meantime.
+    pub fn upload_song(&self, song: &crate::SongUpload) -> Result<u32, AppleStoreError> {
+        let (guid, bag, (cuid, troveid)) = self.with_signed_in(|state| {
+            let guid = session_guid(state.session)?;
+            let bag = crate::cloud_bag::fetch_store_bag_plist(state.client, state.session)?;
+            let bag = crate::cloud_bag::unwrap_store_bag_dict(&bag)?;
+            let add_computer = bag
+                .get("cloud-add-computer")
+                .and_then(plist::Value::as_string)
+                .ok_or_else(|| {
+                    AppleStoreError::Store("Store bag missing cloud-add-computer".into())
+                })?;
+            let ids = crate::playlist_artwork::ensure_cloud_client_info(
+                state.client,
+                state.session,
+                add_computer,
+                &guid,
+                &mut state.cloud_client_info,
+            )?;
+            Ok((guid, bag, ids))
+        })?;
+        let session = crate::song_upload::UploadSession {
+            guid,
+            bag,
+            cuid,
+            troveid,
+            store_headers: &|url| {
+                self.with_signed_in(|state| {
+                    collect_store_headers(state.client, state.session, url, &[])
+                })
+            },
+            sign: &|body| self.sap_signer.sign_body(body),
+        };
+        let mut registered = None;
+        let result = crate::song_upload::upload(session, song, &mut |id| registered = Some(id));
+        if let (Err(err), Some(id)) = (&result, registered)
+            && let Err(cleanup) = self.daap_delete_from_library("song", "", &[id])
+        {
+            return Err(AppleStoreError::Store(format!(
+                "{err}; the song stays in the library without audio: {cleanup}"
+            )));
+        }
+        result
+    }
+
+    fn with_signed_in<T>(
+        &self,
+        run: impl FnOnce(&mut InnerState) -> Result<T, AppleStoreError>,
+    ) -> Result<T, AppleStoreError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| AppleStoreError::Store("store mutex poisoned".into()))?;
+        let state = guard.as_mut().ok_or(AppleStoreError::NotSignedIn)?;
+        if state.session.is_null() {
+            return Err(AppleStoreError::NotSignedIn);
+        }
+        let result = run(state)?;
+        checkpoint_state(state.client, state.session, &self.state_path)?;
+        Ok(result)
+    }
+
     pub fn upload_playlist_artwork(
         &self,
         playlist_global_id: &str,

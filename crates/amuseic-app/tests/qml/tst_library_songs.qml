@@ -17,6 +17,7 @@ Item {
     SignalSpy { id: findSpy; target: page; signalName: "findSongsRequested" }
     SignalSpy { id: playSpy; target: page; signalName: "playTrackListRequested" }
     SignalSpy { id: moreSpy; target: page; signalName: "loadMoreSongsRequested" }
+    SignalSpy { id: dismissSpy; target: page; signalName: "uploadErrorsDismissed" }
 
     TestCase {
         name: "LibrarySongs"
@@ -157,6 +158,36 @@ Item {
             compare(moreSpy.count, 0)
             page.scrollY = page.implicitHeight - host.height
             tryCompare(moreSpy, "count", 1)
+        }
+
+        function findText(item, text) {
+            if (item.visible && item.text === text) return item
+            for (const child of item.children) {
+                const found = findText(child, text)
+                if (found) return found
+            }
+            return null
+        }
+
+        function test_upload_needs_an_apple_account_but_no_songs() {
+            page.tracks = []
+            verify(!findText(page, "Amuseic.SongUpload.Button"))
+            page.canUploadSongs = true
+            verify(findText(page, "Amuseic.SongUpload.Button"))
+            page.uploadTotal = 2
+            verify(findText(page, "Amuseic.SongUpload.Progress"))
+            page.uploadTotal = 0
+            page.canUploadSongs = false
+        }
+
+        function test_failed_uploads_stay_listed_until_dismissed() {
+            page.uploadErrors = [{ file: "a.flac", key: "Amuseic.SongUpload.Unsupported" }]
+            tryVerify(() => findText(page, "a.flac: Amuseic.SongUpload.Unsupported"))
+            wait(50)
+            const ok = findText(page, "ASE.Web.Music.OK")
+            mouseClick(ok, ok.width / 2, ok.height / 2)
+            compare(dismissSpy.count, 1)
+            page.uploadErrors = []
         }
     }
 }
