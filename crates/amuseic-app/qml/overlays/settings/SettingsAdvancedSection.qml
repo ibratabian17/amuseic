@@ -124,7 +124,7 @@ ColumnLayout {
             title: Strings.t("Amuseic.Settings.Advanced.ResetAllPreferences")
             subtitle: Strings.t("Amuseic.Settings.Advanced.ResetAllPreferencesDesc")
             buttonText: Strings.t("Amuseic.Settings.Advanced.ResetDefaults")
-            onTriggered: Theme.resetDefaults()
+            onTriggered: modal.requestResetDefaults()
         }
     }
 }

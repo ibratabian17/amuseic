@@ -19,9 +19,38 @@ ColumnLayout {
         return (tpl || "").replace(/\{title\}/g, t).replace(/\{artist\}/g, a).replace(/\{album\}/g, alb)
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Integrations.DiscordSection") }
+    SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
+
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Integrations.DiscordSection")
+            subtitle: modal.discordRpcStatus
+            onTriggered: modal.openSubPage("discord", Strings.t("Amuseic.Settings.Integrations.DiscordSection"))
+        }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Integrations.LastfmSection")
+            subtitle: modal.lastfmStatus
+            onTriggered: modal.openSubPage("lastfm", Strings.t("Amuseic.Settings.Integrations.LastfmSection"))
+        }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Integrations.ListenbrainzSection")
+            subtitle: modal.listenbrainzStatus
+            onTriggered: modal.openSubPage("listenbrainz", Strings.t("Amuseic.Settings.Integrations.ListenbrainzSection"))
+        }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Integrations.WrapperSection")
+            subtitle: Theme.wrapperEnabled
+                ? modal.wrapperStatus
+                : Strings.t("Amuseic.Settings.Integrations.WrapperDisabled")
+            onTriggered: modal.openSubPage("wrapper", Strings.t("Amuseic.Settings.Integrations.WrapperSection"))
+        }
+    }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "discord"
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Integrations.DiscordEnable")
             subtitle: Strings.t("Amuseic.Settings.Integrations.StatusLabel", { status: modal.discordRpcStatus })
@@ -316,9 +345,8 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Integrations.LastfmSection"); topGap: 6 }
-
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "lastfm"
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Integrations.LastfmEnable")
             subtitle: Strings.t("Amuseic.Settings.Integrations.StatusLabel", { status: modal.lastfmStatus })
@@ -508,9 +536,8 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Integrations.ListenbrainzSection"); topGap: 6 }
-
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "listenbrainz"
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Integrations.ListenbrainzEnable")
             subtitle: Strings.t("Amuseic.Settings.Integrations.StatusLabel", { status: modal.listenbrainzStatus })
@@ -650,9 +677,8 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Integrations.WrapperSection"); topGap: 6 }
-
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "wrapper"
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Integrations.WrapperEnable")
             subtitle: Strings.t("Amuseic.Settings.Integrations.StatusLabel", {

@@ -9,10 +9,11 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 10
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.General.AccountAndRegion") }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.General.AccountAndRegion") }
 
     SettingsInsetGroup {
         id: accountGroup
+        visible: modal.activeSubPage === ""
         property string pendingAction: ""
 
         Connections {
@@ -236,9 +237,10 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.General.Startup"); topGap: 6 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.General.Startup"); topGap: 6 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsPopupSelectRow {
             title: Strings.t("Amuseic.Settings.General.StartTab")
             subtitle: Strings.t("Amuseic.Settings.General.StartTabDesc")
@@ -257,9 +259,10 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.General.LibraryAndHistory"); topGap: 6 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.General.LibraryAndHistory"); topGap: 6 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.General.UseListeningHistory")
             subtitle: Strings.t("Amuseic.Settings.General.UseListeningHistoryDesc")
@@ -289,10 +292,9 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.General.SidebarSections"); topGap: 6 }
-
     SettingsInsetGroup {
         id: sidebarSectionsGroup
+        visible: modal.activeSubPage === "sidebar"
         readonly property var sectionLabels: ({
             "recently_added": Strings.t("ASE.Web.Music.SideBar.RecentlyAdded"),
             "artists": Strings.t("ASE.Web.Music.SideBar.Artists"),
@@ -334,10 +336,9 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.General.ContentRestrictions"); topGap: 6 }
-
     SettingsInsetGroup {
         id: restrictionsGroup
+        visible: modal.activeSubPage === "restrictions"
         property bool unlocked: Theme.restrictionsPinHash.length === 0
         property string pinMode: ""
         property string pinError: ""
@@ -539,13 +540,13 @@ ColumnLayout {
     }
 
     SettingsSectionTitle {
-        visible: modal.isAuthenticated
+        visible: modal.activeSubPage === "" && modal.isAuthenticated
         text: Strings.t("Amuseic.Settings.Notifications.SectionTitle")
         topGap: 6
     }
 
     SettingsInsetGroup {
-        visible: modal.isAuthenticated
+        visible: modal.activeSubPage === "" && modal.isAuthenticated
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Notifications.ArtistsAndShows")
             subtitle: Strings.t("Amuseic.Settings.Notifications.ArtistsAndShowsDesc")
@@ -567,9 +568,10 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.General.WindowAndAccessibility"); topGap: 6 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.General.WindowAndAccessibility"); topGap: 6 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.General.MiniPlayerOnTop")
             checked: Theme.miniPlayerOnTop
@@ -577,9 +579,34 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.General.CastingAndTv"); topGap: 6 }
+    SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
+        Layout.topMargin: 4
+
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.General.SidebarSections")
+            onTriggered: modal.openSubPage("sidebar", Strings.t("Amuseic.Settings.General.SidebarSections"))
+        }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.General.ContentRestrictions")
+            valueText: Theme.restrictionsPinHash.length === 0 ? Strings.t("ASE.Web.IPod.Settings.Value.Off") : ""
+            onTriggered: modal.openSubPage("restrictions", Strings.t("Amuseic.Settings.General.ContentRestrictions"))
+        }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.General.CastingAndTv")
+            onTriggered: modal.openSubPage("casting", Strings.t("Amuseic.Settings.General.CastingAndTv"))
+        }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.General.KeyboardShortcuts")
+            onTriggered: modal.openSubPage("shortcuts", Strings.t("Amuseic.Settings.General.KeyboardShortcuts"))
+        }
+    }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "casting"
         SettingsSwitchRow {
             enabled: modal.castFfmpegAvailable
             opacity: modal.castFfmpegAvailable ? 1.0 : 0.52
@@ -624,9 +651,8 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.General.KeyboardShortcuts"); topGap: 6 }
-
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "shortcuts"
         ShortcutRow { label: Strings.t("Amuseic.Settings.General.ShortcutPlayPause"); keys: "Space" }
         SettingsRowSep {}
         ShortcutRow { label: Strings.t("Amuseic.Settings.General.ShortcutLyrics"); keys: "L" }

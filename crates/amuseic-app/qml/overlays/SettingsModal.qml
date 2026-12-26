@@ -14,6 +14,7 @@ Item {
     z: Theme.zModal
     visible: opacity > 0.01
     opacity: isOpen ? 1.0 : 0.0
+    focus: isOpen
 
     property bool isOpen: false
     property var appBridge: null
@@ -47,6 +48,10 @@ Item {
     property string currentTrackAlbum: ""
     property string currentTrackArtwork: ""
     property string activeSection: "general"
+    property string activeSubPage: ""
+    property string activeSubPageTitle: ""
+    property bool mobileShowingDetail: false
+    property string searchQuery: ""
     property string cacheFeedback: ""
     property var offlineStats: ({})
     property string offlineStatusMessage: ""
@@ -60,6 +65,7 @@ Item {
 
     property bool scaleRestartRequired: false
     property bool restartDialogOpen: false
+    property bool resetDialogOpen: false
     signal closeRequested()
     signal restartRequested()
     signal revertScaleRequested()
@@ -89,12 +95,115 @@ Item {
     signal clearAllOfflineDownloadsRequested()
     signal verifyOfflineLeaseRequested()
 
+    readonly property bool isCompact: sheet.width < 560
+    readonly property string normalizedQuery: searchQuery.trim().toLowerCase()
+    readonly property bool isSearching: normalizedQuery.length > 0
+
     function formatBytes(bytes) {
         const n = Number(bytes) || 0
         if (n < 1024) return n + " B"
         if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB"
         if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB"
         return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB"
+    }
+
+    function sectionTitle(sectionId) {
+        if (sectionId === "audio") return Strings.t("Amuseic.Settings.Nav.Playback")
+        if (sectionId === "eq") return Strings.t("Amuseic.Settings.Nav.Equalizer")
+        if (sectionId === "lyrics") return Strings.t("ASE.Web.Music.MediaComponents.Lyrics.Header")
+        if (sectionId === "appearance") return Strings.t("Amuseic.Settings.Nav.Appearance")
+        if (sectionId === "integrations") return Strings.t("Amuseic.Settings.Nav.Integrations")
+        if (sectionId === "advanced") return Strings.t("Amuseic.Settings.Nav.Advanced")
+        return Strings.t("Amuseic.Settings.Nav.General")
+    }
+
+    function sectionIcon(sectionId) {
+        if (sectionId === "audio") return "qrc:/icons/player/play.svg"
+        if (sectionId === "eq") return "qrc:/icons/player/volume.svg"
+        if (sectionId === "lyrics") return "qrc:/icons/player/lyrics.svg"
+        if (sectionId === "appearance") return "qrc:/icons/actions/sparkles.svg"
+        if (sectionId === "integrations") return "qrc:/icons/actions/copy-link.svg"
+        if (sectionId === "advanced") return "qrc:/icons/library/folder.svg"
+        return "qrc:/icons/nav/settings.svg"
+    }
+
+    function selectSection(sectionId, subId, subTitle) {
+        activeSection = sectionId
+        activeSubPage = subId ? subId : ""
+        activeSubPageTitle = subTitle ? subTitle : ""
+        searchQuery = ""
+        mobileShowingDetail = true
+        settingsFlickable.contentY = 0
+    }
+
+    function openSubPage(subId, title) {
+        activeSubPage = subId
+        activeSubPageTitle = title || ""
+        settingsFlickable.contentY = 0
+    }
+
+    function closeSubPage() {
+        activeSubPage = ""
+        activeSubPageTitle = ""
+        settingsFlickable.contentY = 0
+    }
+
+    function requestResetDefaults() {
+        resetDialogOpen = true
+    }
+
+    readonly property var searchEntries: [
+        { sectionId: "general", subId: "", title: Strings.t("Amuseic.Settings.General.AccountAndRegion"), keywords: "account region storefront language locale apple" },
+        { sectionId: "general", subId: "", title: Strings.t("Amuseic.Settings.General.Startup"), keywords: "startup launch page" },
+        { sectionId: "general", subId: "", title: Strings.t("Amuseic.Settings.General.LibraryAndHistory"), keywords: "library history listening" },
+        { sectionId: "general", subId: "sidebar", title: Strings.t("Amuseic.Settings.General.SidebarSections"), keywords: "sidebar navigation sections" },
+        { sectionId: "general", subId: "restrictions", title: Strings.t("Amuseic.Settings.General.ContentRestrictions"), keywords: "restrictions explicit pin parental" },
+        { sectionId: "general", subId: "", title: Strings.t("Amuseic.Settings.General.WindowAndAccessibility"), keywords: "window accessibility tray" },
+        { sectionId: "general", subId: "casting", title: Strings.t("Amuseic.Settings.General.CastingAndTv"), keywords: "cast tv airplay dlna chromecast" },
+        { sectionId: "general", subId: "shortcuts", title: Strings.t("Amuseic.Settings.General.KeyboardShortcuts"), keywords: "keyboard shortcuts hotkeys" },
+        { sectionId: "audio", subId: "", title: Strings.t("Amuseic.Settings.Audio.SectionTitle"), keywords: "audio quality lossless hi-res aac sound check" },
+        { sectionId: "audio", subId: "", title: Strings.t("Amuseic.Settings.Audio.SpatialAudioSection"), keywords: "spatial dolby atmos" },
+        { sectionId: "audio", subId: "", title: Strings.t("Amuseic.Settings.Audio.DownloadsSection"), keywords: "downloads offline quality" },
+        { sectionId: "audio", subId: "", title: Strings.t("Amuseic.Settings.Audio.TransitionsSection"), keywords: "crossfade automix transitions gapless" },
+        { sectionId: "audio", subId: "sing", title: Strings.t("Amuseic.Settings.Audio.SingMode"), keywords: "sing karaoke vocal onnx gpu cpu" },
+        { sectionId: "eq", subId: "", title: Strings.t("Amuseic.Settings.Eq.Presets"), keywords: "equalizer eq preset flat bass" },
+        { sectionId: "eq", subId: "protection", title: Strings.t("Amuseic.Settings.Eq.ProtectionSection"), keywords: "limiter protection preamp clipping" },
+        { sectionId: "eq", subId: "tone", title: Strings.t("Amuseic.Settings.Eq.ToneFilterSection"), keywords: "tone filter treble bass" },
+        { sectionId: "eq", subId: "stereo", title: Strings.t("Amuseic.Settings.Eq.StereoStageSection"), keywords: "stereo stage width balance" },
+        { sectionId: "lyrics", subId: "", title: Strings.t("Amuseic.Settings.Lyrics.TextSizeSection"), keywords: "lyrics text size font scale" },
+        { sectionId: "lyrics", subId: "", title: Strings.t("Amuseic.Settings.Lyrics.ReadingSection"), keywords: "lyrics reading romanization pronunciation" },
+        { sectionId: "lyrics", subId: "sources", title: Strings.t("Amuseic.Settings.Lyrics.SourcesSection"), keywords: "lyrics sources providers priority" },
+        { sectionId: "lyrics", subId: "translation", title: Strings.t("Amuseic.Settings.Lyrics.TranslationSection"), keywords: "lyrics translation gemini openrouter deepl ai" },
+        { sectionId: "appearance", subId: "", title: Strings.t("Amuseic.Settings.Appearance.ThemeSection"), keywords: "theme dark light auto accent scale" },
+        { sectionId: "appearance", subId: "custom_themes", title: Strings.t("Amuseic.Settings.Appearance.CustomThemesSection"), keywords: "custom themes installed css qml" },
+        { sectionId: "appearance", subId: "community_themes", title: Strings.t("Amuseic.Settings.Appearance.CommunityThemesSection"), keywords: "community themes github discover" },
+        { sectionId: "appearance", subId: "", title: Strings.t("Amuseic.Settings.Appearance.VisualEffectsSection"), keywords: "visual effects blur glass ambient tint" },
+        { sectionId: "appearance", subId: "", title: Strings.t("Amuseic.Settings.Appearance.AccessibilitySection"), keywords: "accessibility contrast reduced motion" },
+        { sectionId: "integrations", subId: "discord", title: Strings.t("Amuseic.Settings.Integrations.DiscordSection"), keywords: "discord rpc rich presence" },
+        { sectionId: "integrations", subId: "lastfm", title: Strings.t("Amuseic.Settings.Integrations.LastfmSection"), keywords: "lastfm scrobble" },
+        { sectionId: "integrations", subId: "listenbrainz", title: Strings.t("Amuseic.Settings.Integrations.ListenbrainzSection"), keywords: "listenbrainz scrobble" },
+        { sectionId: "integrations", subId: "wrapper", title: Strings.t("Amuseic.Settings.Integrations.WrapperSection"), keywords: "wrapper server url" },
+        { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.StorageAndCache"), keywords: "storage artwork cache clear" },
+        { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.SongCacheSection"), keywords: "song cache limit temporary" },
+        { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.OfflineDownloadsSection"), keywords: "offline downloads lease verify" },
+        { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.LyricsDebugSection"), keywords: "lyrics debug timing offset" },
+        { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.ResetAllPreferences"), keywords: "reset defaults preferences" }
+    ]
+
+    readonly property var filteredSearchEntries: {
+        if (!isSearching) return []
+        const q = normalizedQuery
+        const results = []
+        for (let i = 0; i < searchEntries.length; i++) {
+            const entry = searchEntries[i]
+            const secTitle = sectionTitle(entry.sectionId).toLowerCase()
+            if (entry.title.toLowerCase().indexOf(q) !== -1
+                || secTitle.indexOf(q) !== -1
+                || entry.keywords.indexOf(q) !== -1) {
+                results.push(entry)
+            }
+        }
+        return results
     }
 
     // @style-prop SettingsModal background
@@ -113,7 +222,18 @@ Item {
     readonly property color rowDivider: Theme.isDark ? "#12ffffff" : "#0e000000"
 
     function open(section) {
-        if (section && section.length > 0) activeSection = section
+        searchQuery = ""
+        activeSubPage = ""
+        activeSubPageTitle = ""
+        resetDialogOpen = false
+        if (section && section.length > 0) {
+            activeSection = section
+            mobileShowingDetail = true
+        } else {
+            mobileShowingDetail = false
+        }
+        settingsFlickable.contentY = 0
+        mobileListFlickable.contentY = 0
         isOpen = true
     }
 
@@ -123,8 +243,33 @@ Item {
             return
         }
         restartDialogOpen = false
+        resetDialogOpen = false
         isOpen = false
         closeRequested()
+    }
+
+    onActiveSectionChanged: {
+        activeSubPage = ""
+        activeSubPageTitle = ""
+        settingsFlickable.contentY = 0
+    }
+
+    Keys.onEscapePressed: (event) => {
+        if (!root.isOpen) return
+        event.accepted = true
+        if (root.resetDialogOpen) {
+            root.resetDialogOpen = false
+        } else if (root.restartDialogOpen) {
+            root.restartDialogOpen = false
+        } else if (root.isSearching) {
+            root.searchQuery = ""
+        } else if (root.activeSubPage.length > 0) {
+            root.closeSubPage()
+        } else if (root.isCompact && root.mobileShowingDetail) {
+            root.mobileShowingDetail = false
+        } else {
+            root.close()
+        }
     }
 
     Behavior on opacity {
@@ -151,8 +296,8 @@ Item {
     Item {
         id: sheet
         anchors.centerIn: parent
-        width: Math.min(680, parent.width - 40)
-        height: Math.min(520, parent.height - 64)
+        width: Math.min(780, parent.width - 32)
+        height: Math.min(600, parent.height - 48)
         scale: root.isOpen ? 1.0 : 0.97
 
         Behavior on scale {
@@ -226,8 +371,10 @@ Item {
                 anchors.fill: parent
                 spacing: 0
 
+                // Left navigation rail (Desktop / 2-pane mode)
                 Rectangle {
-                    Layout.preferredWidth: sheet.width < 520 ? 144 : 180
+                    visible: !root.isCompact
+                    Layout.preferredWidth: 212
                     Layout.fillHeight: true
                     color: root.railBg
 
@@ -237,7 +384,7 @@ Item {
                         anchors.rightMargin: 10
                         anchors.topMargin: 14
                         anchors.bottomMargin: 12
-                        spacing: 2
+                        spacing: 3
 
                         Text {
                             text: Strings.t("ASE.Web.Platform.Shared.AccountMenu.Settings")
@@ -249,19 +396,120 @@ Item {
                             Layout.bottomMargin: 6
                         }
 
+                        // @style "SettingsModal Input" focus=sidebarSearchInput.activeFocus
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 30
+                            Layout.bottomMargin: 8
+                            radius: 7
+                            color: Theme.isDark ? "#12ffffff" : "#0c000000"
+                            border.width: 1
+                            border.color: sidebarSearchInput.activeFocus
+                                ? Theme.accentColor
+                                : (Theme.isDark ? "#16ffffff" : "#12000000")
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 9
+                                anchors.rightMargin: 7
+                                spacing: 6
+
+                                SvgIcon {
+                                    Layout.preferredWidth: 12
+                                    Layout.preferredHeight: 12
+                                    iconWidth: 12
+                                    iconHeight: 12
+                                    source: "qrc:/icons/nav/search.svg"
+                                    iconColor: Theme.systemTertiary
+                                }
+
+                                // @style "SettingsModal Input" kind=text focus=sidebarSearchInput.activeFocus
+                                TextInput {
+                                    id: sidebarSearchInput
+                                    Layout.fillWidth: true
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: root.searchQuery
+                                    onTextEdited: root.searchQuery = text
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 12
+                                    color: Theme.systemPrimary
+                                    selectionColor: Theme.accentColor
+                                    selectedTextColor: "#ffffff"
+                                    clip: true
+
+                                    Text {
+                                        anchors.fill: parent
+                                        verticalAlignment: Text.AlignVCenter
+                                        visible: sidebarSearchInput.text.length === 0
+                                        text: Strings.t("ASE.Web.Music.Search.Pageheader")
+                                        font.family: Typography.fontFamily
+                                        font.pixelSize: 12
+                                        color: Theme.systemTertiary
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                Item {
+                                    visible: root.searchQuery.length > 0
+                                    Layout.preferredWidth: 16
+                                    Layout.preferredHeight: 16
+
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        width: 12
+                                        height: 12
+                                        iconWidth: 12
+                                        iconHeight: 12
+                                        source: "qrc:/icons/ui/xmark-circle.svg"
+                                        iconColor: sidebarClearM.containsMouse ? Theme.systemPrimary : Theme.systemTertiary
+                                    }
+
+                                    MouseArea {
+                                        id: sidebarClearM
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.searchQuery = ""
+                                    }
+                                }
+                            }
+                        }
+
                         NavTab { label: Strings.t("Amuseic.Settings.Nav.General"); sectionId: "general"; iconSource: "qrc:/icons/nav/settings.svg" }
                         NavTab { label: Strings.t("Amuseic.Settings.Nav.Playback"); sectionId: "audio"; iconSource: "qrc:/icons/player/play.svg" }
                         NavTab { label: Strings.t("Amuseic.Settings.Nav.Equalizer"); sectionId: "eq"; iconSource: "qrc:/icons/player/volume.svg" }
                         NavTab { label: Strings.t("ASE.Web.Music.MediaComponents.Lyrics.Header"); sectionId: "lyrics"; iconSource: "qrc:/icons/player/lyrics.svg" }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            Layout.topMargin: 5
+                            Layout.bottomMargin: 5
+                            Layout.preferredHeight: 1
+                            color: root.rowDivider
+                        }
+
                         NavTab { label: Strings.t("Amuseic.Settings.Nav.Appearance"); sectionId: "appearance"; iconSource: "qrc:/icons/actions/sparkles.svg" }
                         NavTab { label: Strings.t("Amuseic.Settings.Nav.Integrations"); sectionId: "integrations"; iconSource: "qrc:/icons/actions/copy-link.svg" }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 8
+                            Layout.topMargin: 5
+                            Layout.bottomMargin: 5
+                            Layout.preferredHeight: 1
+                            color: root.rowDivider
+                        }
+
                         NavTab { label: Strings.t("Amuseic.Settings.Nav.Advanced"); sectionId: "advanced"; iconSource: "qrc:/icons/library/folder.svg" }
 
                         Item { Layout.fillHeight: true }
 
                         Item {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 26
+                            Layout.preferredHeight: 28
 
                             Text {
                                 anchors.left: parent.left
@@ -277,7 +525,8 @@ Item {
                                 id: resetMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: Theme.resetDefaults()
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.requestResetDefaults()
                             }
                         }
                     }
@@ -291,7 +540,9 @@ Item {
                     }
                 }
 
+                // Mobile / Compact 1-pane category overview (Metrolist-style)
                 Rectangle {
+                    visible: root.isCompact && !root.mobileShowingDetail
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     color: root.sheetBg
@@ -302,23 +553,15 @@ Item {
 
                         Item {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 46
+                            Layout.preferredHeight: 48
 
                             Text {
                                 anchors.left: parent.left
-                                anchors.leftMargin: 20
+                                anchors.leftMargin: 18
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: {
-                                    if (root.activeSection === "audio") return Strings.t("Amuseic.Settings.Nav.Playback")
-                                    if (root.activeSection === "eq") return Strings.t("Amuseic.Settings.Nav.Equalizer")
-                                    if (root.activeSection === "lyrics") return Strings.t("ASE.Web.Music.MediaComponents.Lyrics.Header")
-                                    if (root.activeSection === "appearance") return Strings.t("Amuseic.Settings.Nav.Appearance")
-                                    if (root.activeSection === "integrations") return Strings.t("Amuseic.Settings.Nav.Integrations")
-                                    if (root.activeSection === "advanced") return Strings.t("Amuseic.Settings.Nav.Advanced")
-                                    return Strings.t("Amuseic.Settings.Nav.General")
-                                }
+                                text: Strings.t("ASE.Web.Platform.Shared.AccountMenu.Settings")
                                 font.family: Typography.fontFamily
-                                font.pixelSize: 15
+                                font.pixelSize: 16
                                 font.weight: Font.DemiBold
                                 color: Theme.systemPrimary
                             }
@@ -327,10 +570,10 @@ Item {
                                 anchors.right: parent.right
                                 anchors.rightMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 24
-                                height: 24
-                                radius: 12
-                                color: closeMouse.containsMouse ? Theme.systemQuaternary : "transparent"
+                                width: 26
+                                height: 26
+                                radius: 13
+                                color: mobileCloseMouse.containsMouse ? Theme.systemQuaternary : "transparent"
 
                                 SvgIcon {
                                     anchors.centerIn: parent
@@ -343,9 +586,10 @@ Item {
                                 }
 
                                 MouseArea {
-                                    id: closeMouse
+                                    id: mobileCloseMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
                                     onClicked: root.close()
                                 }
                             }
@@ -360,6 +604,310 @@ Item {
                         }
 
                         Flickable {
+                            id: mobileListFlickable
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            contentWidth: width
+                            contentHeight: mobileListCol.implicitHeight + 32
+                            clip: true
+
+                            ColumnLayout {
+                                id: mobileListCol
+                                x: 16
+                                y: 14
+                                width: parent.width - 32
+                                spacing: 10
+
+                                // @style "SettingsModal Input" focus=mobileSearchInput.activeFocus
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 36
+                                    radius: 10
+                                    color: root.groupBg
+                                    border.width: 1
+                                    border.color: mobileSearchInput.activeFocus ? Theme.accentColor : root.groupBorder
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 10
+                                        spacing: 8
+
+                                        SvgIcon {
+                                            Layout.preferredWidth: 14
+                                            Layout.preferredHeight: 14
+                                            iconWidth: 14
+                                            iconHeight: 14
+                                            source: "qrc:/icons/nav/search.svg"
+                                            iconColor: Theme.systemTertiary
+                                        }
+
+                                        // @style "SettingsModal Input" kind=text focus=mobileSearchInput.activeFocus
+                                        TextInput {
+                                            id: mobileSearchInput
+                                            Layout.fillWidth: true
+                                            verticalAlignment: Text.AlignVCenter
+                                            text: root.searchQuery
+                                            onTextEdited: root.searchQuery = text
+                                            font.family: Typography.fontFamily
+                                            font.pixelSize: 13
+                                            color: Theme.systemPrimary
+                                            selectionColor: Theme.accentColor
+                                            selectedTextColor: "#ffffff"
+                                            clip: true
+
+                                            Text {
+                                                anchors.fill: parent
+                                                verticalAlignment: Text.AlignVCenter
+                                                visible: mobileSearchInput.text.length === 0
+                                                text: Strings.t("ASE.Web.Music.Search.Pageheader")
+                                                font.family: Typography.fontFamily
+                                                font.pixelSize: 13
+                                                color: Theme.systemTertiary
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        Item {
+                                            visible: root.searchQuery.length > 0
+                                            Layout.preferredWidth: 18
+                                            Layout.preferredHeight: 18
+
+                                            SvgIcon {
+                                                anchors.centerIn: parent
+                                                width: 13
+                                                height: 13
+                                                iconWidth: 13
+                                                iconHeight: 13
+                                                source: "qrc:/icons/ui/xmark-circle.svg"
+                                                iconColor: mobileClearM.containsMouse ? Theme.systemPrimary : Theme.systemTertiary
+                                            }
+
+                                            MouseArea {
+                                                id: mobileClearM
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.searchQuery = ""
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Mobile search results
+                                SettingsInsetGroup {
+                                    visible: root.isSearching && root.filteredSearchEntries.length > 0
+                                    Repeater {
+                                        model: root.filteredSearchEntries
+                                        delegate: ColumnLayout {
+                                            required property var modelData
+                                            required property int index
+                                            Layout.fillWidth: true
+                                            spacing: 0
+
+                                            SettingsRowSep { visible: index > 0 }
+
+                                            SettingsNavRow {
+                                                iconSource: root.sectionIcon(modelData.sectionId)
+                                                title: modelData.title
+                                                subtitle: root.sectionTitle(modelData.sectionId)
+                                                onTriggered: root.selectSection(modelData.sectionId, modelData.subId, modelData.subId ? modelData.title : "")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: root.isSearching && root.filteredSearchEntries.length === 0
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 16
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: Strings.t("FUSE.Search.NoResults.PageHeader")
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 13
+                                    color: Theme.systemTertiary
+                                }
+
+                                // Mobile category list (Metrolist-style grouped inset cards)
+                                SettingsSectionTitle {
+                                    visible: !root.isSearching
+                                    text: Strings.t("Amuseic.Settings.Nav.Playback")
+                                    topGap: 4
+                                }
+
+                                SettingsInsetGroup {
+                                    visible: !root.isSearching
+                                    SettingsNavRow {
+                                        iconSource: "qrc:/icons/player/play.svg"
+                                        title: Strings.t("Amuseic.Settings.Nav.Playback")
+                                        subtitle: Strings.t("Amuseic.Settings.Audio.SectionTitle") + ", " + Strings.t("Amuseic.Settings.Audio.TransitionsSection")
+                                        onTriggered: root.selectSection("audio")
+                                    }
+                                    SettingsRowSep {}
+                                    SettingsNavRow {
+                                        iconSource: "qrc:/icons/player/volume.svg"
+                                        title: Strings.t("Amuseic.Settings.Nav.Equalizer")
+                                        subtitle: Strings.t("Amuseic.Settings.Eq.Presets") + ", " + Strings.t("Amuseic.Settings.Eq.ToneFilterSection")
+                                        onTriggered: root.selectSection("eq")
+                                    }
+                                    SettingsRowSep {}
+                                    SettingsNavRow {
+                                        iconSource: "qrc:/icons/player/lyrics.svg"
+                                        title: Strings.t("ASE.Web.Music.MediaComponents.Lyrics.Header")
+                                        subtitle: Strings.t("Amuseic.Settings.Lyrics.SourcesSection") + ", " + Strings.t("Amuseic.Settings.Lyrics.TranslationSection")
+                                        onTriggered: root.selectSection("lyrics")
+                                    }
+                                }
+
+                                SettingsSectionTitle {
+                                    visible: !root.isSearching
+                                    text: Strings.t("Amuseic.Settings.Nav.General")
+                                    topGap: 4
+                                }
+
+                                SettingsInsetGroup {
+                                    visible: !root.isSearching
+                                    SettingsNavRow {
+                                        iconSource: "qrc:/icons/nav/settings.svg"
+                                        title: Strings.t("Amuseic.Settings.Nav.General")
+                                        subtitle: Strings.t("Amuseic.Settings.General.AccountAndRegion") + ", " + Strings.t("Amuseic.Settings.General.Startup")
+                                        onTriggered: root.selectSection("general")
+                                    }
+                                    SettingsRowSep {}
+                                    SettingsNavRow {
+                                        iconSource: "qrc:/icons/actions/sparkles.svg"
+                                        title: Strings.t("Amuseic.Settings.Nav.Appearance")
+                                        subtitle: Strings.t("Amuseic.Settings.Appearance.ThemeSection") + ", " + Strings.t("Amuseic.Settings.Appearance.AccessibilitySection")
+                                        onTriggered: root.selectSection("appearance")
+                                    }
+                                    SettingsRowSep {}
+                                    SettingsNavRow {
+                                        iconSource: "qrc:/icons/actions/copy-link.svg"
+                                        title: Strings.t("Amuseic.Settings.Nav.Integrations")
+                                        subtitle: Strings.t("Amuseic.Settings.Integrations.DiscordSection") + ", " + Strings.t("Amuseic.Settings.Integrations.LastfmSection")
+                                        onTriggered: root.selectSection("integrations")
+                                    }
+                                }
+
+                                SettingsSectionTitle {
+                                    visible: !root.isSearching
+                                    text: Strings.t("Amuseic.Settings.Nav.Advanced")
+                                    topGap: 4
+                                }
+
+                                SettingsInsetGroup {
+                                    visible: !root.isSearching
+                                    SettingsNavRow {
+                                        iconSource: "qrc:/icons/library/folder.svg"
+                                        title: Strings.t("Amuseic.Settings.Nav.Advanced")
+                                        subtitle: Strings.t("Amuseic.Settings.Advanced.StorageAndCache") + ", " + Strings.t("Amuseic.Settings.Advanced.OfflineDownloadsSection")
+                                        onTriggered: root.selectSection("advanced")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Detail pane (Desktop right pane, or Mobile drilled-in pane)
+                Rectangle {
+                    visible: !root.isCompact || root.mobileShowingDetail
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    color: root.sheetBg
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: 0
+
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 48
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: (root.isCompact || root.activeSubPage.length > 0) ? 10 : 20
+                                anchors.rightMargin: 14
+                                spacing: 8
+
+                                Rectangle {
+                                    visible: root.isCompact || (root.activeSubPage.length > 0 && !root.isSearching)
+                                    Layout.preferredWidth: 28
+                                    Layout.preferredHeight: 28
+                                    radius: 14
+                                    color: backMouse.containsMouse ? Theme.systemQuaternary : "transparent"
+
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        width: 12
+                                        height: 12
+                                        iconWidth: 7
+                                        iconHeight: 12
+                                        source: "qrc:/icons/ui/chevron-left.svg"
+                                        iconColor: Theme.systemPrimary
+                                    }
+
+                                    MouseArea {
+                                        id: backMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (root.activeSubPage.length > 0) root.closeSubPage()
+                                            else root.mobileShowingDetail = false
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (!root.isCompact && root.isSearching)
+                                        ? Strings.t("ASE.Web.Music.Search.Pageheader")
+                                        : (root.activeSubPage.length > 0 ? root.activeSubPageTitle : root.sectionTitle(root.activeSection))
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 15
+                                    font.weight: Font.DemiBold
+                                    color: Theme.systemPrimary
+                                    elide: Text.ElideRight
+                                }
+
+                                Rectangle {
+                                    Layout.preferredWidth: 26
+                                    Layout.preferredHeight: 26
+                                    radius: 13
+                                    color: closeMouse.containsMouse ? Theme.systemQuaternary : "transparent"
+
+                                    SvgIcon {
+                                        anchors.centerIn: parent
+                                        width: 10
+                                        height: 10
+                                        iconWidth: 10
+                                        iconHeight: 10
+                                        source: "qrc:/icons/ui/close.svg"
+                                        iconColor: Theme.systemSecondary
+                                    }
+
+                                    MouseArea {
+                                        id: closeMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.close()
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: root.rowDivider
+                            }
+                        }
+
+                        Flickable {
+                            id: settingsFlickable
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             contentWidth: width
@@ -390,18 +938,59 @@ Item {
 
                             ColumnLayout {
                                 id: bodyCol
-                                x: 20
+                                x: root.isCompact ? 16 : 22
                                 y: 16
-                                width: parent.width - 40
+                                width: parent.width - (root.isCompact ? 32 : 44)
                                 spacing: 12
 
-                                SettingsGeneralSection { modal: root }
-                                SettingsAudioSection { modal: root }
-                                SettingsEqSection { modal: root }
-                                SettingsLyricsSection { modal: root }
-                                SettingsAppearanceSection { modal: root }
-                                SettingsIntegrationsSection { modal: root }
-                                SettingsAdvancedSection { modal: root }
+                                // Desktop search results view
+                                SettingsInsetGroup {
+                                    visible: !root.isCompact && root.isSearching && root.filteredSearchEntries.length > 0
+                                    Repeater {
+                                        model: root.filteredSearchEntries
+                                        delegate: ColumnLayout {
+                                            required property var modelData
+                                            required property int index
+                                            Layout.fillWidth: true
+                                            spacing: 0
+
+                                            SettingsRowSep { visible: index > 0 }
+
+                                            SettingsNavRow {
+                                                iconSource: root.sectionIcon(modelData.sectionId)
+                                                title: modelData.title
+                                                subtitle: root.sectionTitle(modelData.sectionId)
+                                                onTriggered: root.selectSection(modelData.sectionId, modelData.subId, modelData.subId ? modelData.title : "")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    visible: !root.isCompact && root.isSearching && root.filteredSearchEntries.length === 0
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 24
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: Strings.t("FUSE.Search.NoResults.PageHeader")
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: 13
+                                    color: Theme.systemTertiary
+                                }
+
+                                // Normal section content
+                                ColumnLayout {
+                                    visible: root.isCompact || !root.isSearching
+                                    Layout.fillWidth: true
+                                    spacing: 12
+
+                                    SettingsGeneralSection { modal: root }
+                                    SettingsAudioSection { modal: root }
+                                    SettingsEqSection { modal: root }
+                                    SettingsLyricsSection { modal: root }
+                                    SettingsAppearanceSection { modal: root }
+                                    SettingsIntegrationsSection { modal: root }
+                                    SettingsAdvancedSection { modal: root }
+                                }
                             }
                         }
                     }
@@ -419,16 +1008,15 @@ Item {
         }
     }
 
-
     // @style "SettingsModal > .sidebar > .item" selected=selected hover=tabM.containsMouse radius-cap
     component NavTab: Rectangle {
         property string label: ""
         property string sectionId: ""
         property string iconSource: ""
-        readonly property bool selected: root.activeSection === sectionId
+        readonly property bool selected: !root.isSearching && root.activeSection === sectionId
         Layout.fillWidth: true
-        Layout.preferredHeight: 30
-        radius: 6
+        Layout.preferredHeight: 32
+        radius: 7
         color: selected
             ? (Theme.isDark ? "#24ffffff" : "#14000000")
             : (tabM.containsMouse ? (Theme.isDark ? "#10ffffff" : "#08000000") : "transparent")
@@ -437,7 +1025,7 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: 10
             anchors.rightMargin: 8
-            spacing: 8
+            spacing: 9
 
             // @style "SettingsModal > .sidebar > .item" kind=icon selected=selected
             SvgIcon {
@@ -466,15 +1054,17 @@ Item {
             id: tabM
             anchors.fill: parent
             hoverEnabled: true
-            onClicked: root.activeSection = sectionId
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.selectSection(sectionId)
         }
     }
 
+    // Theme-aware UI scale restart confirmation dialog
     Rectangle {
         visible: root.restartDialogOpen
         anchors.fill: parent
         z: 100
-        color: "#aa000000"
+        color: Theme.isDark ? "#aa000000" : "#55000000"
 
         MouseArea {
             anchors.fill: parent
@@ -486,9 +1076,9 @@ Item {
             height: dialogCol.implicitHeight + 36
             anchors.centerIn: parent
             radius: 14
-            color: "#1e1e22"
+            color: Theme.isDark ? "#242428" : "#ffffff"
             border.width: 1
-            border.color: "#3a3a42"
+            border.color: Theme.glassMaterialInnerStroke
 
             ColumnLayout {
                 id: dialogCol
@@ -503,7 +1093,7 @@ Item {
                     font.family: Typography.fontFamily
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
-                    color: "#ffffff"
+                    color: Theme.systemPrimary
                 }
 
                 Text {
@@ -512,7 +1102,7 @@ Item {
                     text: Strings.t("Amuseic.Settings.Appearance.UiScaleRestartBody").replace("{scale}", Math.round(Theme.uiScale * 100))
                     font.family: Typography.fontFamily
                     font.pixelSize: 12
-                    color: "#c8c8d0"
+                    color: Theme.systemSecondary
                 }
 
                 RowLayout {
@@ -525,19 +1115,20 @@ Item {
                         height: 30
                         width: revertText.implicitWidth + 20
                         radius: 8
-                        color: revertMouse.containsMouse ? "#383840" : "#2c2c34"
+                        color: revertMouse.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary
                         Text {
                             id: revertText
                             anchors.centerIn: parent
                             text: Strings.t("Amuseic.Settings.Appearance.UiScaleRevert")
                             font.family: Typography.fontFamily
                             font.pixelSize: 12
-                            color: "#ffffff"
+                            color: Theme.systemPrimary
                         }
                         MouseArea {
                             id: revertMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 root.revertScaleRequested()
                                 root.restartDialogOpen = false
@@ -551,7 +1142,8 @@ Item {
                         height: 30
                         width: restartText.implicitWidth + 20
                         radius: 8
-                        color: restartMouse.containsMouse ? "#fa586a" : "#fa2d48"
+                        color: Theme.accentColor
+                        opacity: restartMouse.containsMouse ? 0.88 : 1.0
                         Text {
                             id: restartText
                             anchors.centerIn: parent
@@ -565,9 +1157,120 @@ Item {
                             id: restartMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 Theme.saveSettings()
                                 root.restartRequested()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Theme-aware Reset to Defaults confirmation dialog
+    Rectangle {
+        visible: root.resetDialogOpen
+        anchors.fill: parent
+        z: 100
+        color: Theme.isDark ? "#aa000000" : "#55000000"
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.resetDialogOpen = false
+        }
+
+        Rectangle {
+            width: Math.min(380, parent.width - 32)
+            height: resetDialogCol.implicitHeight + 36
+            anchors.centerIn: parent
+            radius: 14
+            color: Theme.isDark ? "#242428" : "#ffffff"
+            border.width: 1
+            border.color: Theme.glassMaterialInnerStroke
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {}
+            }
+
+            ColumnLayout {
+                id: resetDialogCol
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 12
+
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: Strings.t("Amuseic.Settings.Advanced.ResetAllPreferences")
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    color: Theme.systemPrimary
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: Strings.t("Amuseic.Settings.Advanced.ResetAllPreferencesDesc")
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 12
+                    color: Theme.systemSecondary
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Item { Layout.fillWidth: true }
+
+                    Rectangle {
+                        height: 30
+                        width: cancelResetText.implicitWidth + 20
+                        radius: 8
+                        color: cancelResetMouse.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary
+                        Text {
+                            id: cancelResetText
+                            anchors.centerIn: parent
+                            text: Strings.t("ASE.Web.Music.Cancel")
+                            font.family: Typography.fontFamily
+                            font.pixelSize: 12
+                            color: Theme.systemPrimary
+                        }
+                        MouseArea {
+                            id: cancelResetMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.resetDialogOpen = false
+                        }
+                    }
+
+                    Rectangle {
+                        height: 30
+                        width: confirmResetText.implicitWidth + 20
+                        radius: 8
+                        color: Theme.destructiveColor
+                        opacity: confirmResetMouse.containsMouse ? 0.88 : 1.0
+                        Text {
+                            id: confirmResetText
+                            anchors.centerIn: parent
+                            text: Strings.t("Amuseic.Settings.Advanced.ResetDefaults")
+                            font.family: Typography.fontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            color: "#ffffff"
+                        }
+                        MouseArea {
+                            id: confirmResetMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.resetDialogOpen = false
+                                Theme.resetDefaults()
                             }
                         }
                     }

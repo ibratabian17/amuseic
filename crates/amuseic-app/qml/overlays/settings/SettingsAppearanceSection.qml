@@ -38,6 +38,15 @@ ColumnLayout {
         function onActiveThemeIdChanged() { sectionRoot.syncActiveSchema() }
     }
 
+    Connections {
+        target: modal
+        function onActiveSubPageChanged() {
+            if (modal.activeSection !== "appearance") return
+            if (modal.activeSubPage === "community_themes") sectionRoot.themeTab = "discover"
+            else if (modal.activeSubPage === "custom_themes") sectionRoot.themeTab = "installed"
+        }
+    }
+
     readonly property var browserResults: {
         const raw = (modal.appBridge && modal.appBridge.theme_browser_results_json) ? modal.appBridge.theme_browser_results_json : "[]"
         try {
@@ -81,9 +90,10 @@ ColumnLayout {
         return item.default
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Appearance.ThemeSection") }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Appearance.ThemeSection") }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         RowLayout {
             readonly property bool featureDisabled: Theme.isAppearanceFeatureDisabled("theme-mode")
             enabled: !featureDisabled
@@ -178,41 +188,30 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 6
-        spacing: 8
+    SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
+        Layout.topMargin: 4
 
-        Text {
-            text: Strings.t("Amuseic.Settings.Appearance.CustomThemesSection")
-            font.family: Typography.fontFamily
-            font.pixelSize: 12
-            font.weight: Font.DemiBold
-            color: Theme.systemSecondary
-            Layout.leftMargin: 4
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Appearance.CustomThemesSection")
+            valueText: Theme.activeThemeId
+            onTriggered: {
+                sectionRoot.themeTab = "installed"
+                modal.openSubPage("custom_themes", Strings.t("Amuseic.Settings.Appearance.CustomThemesSection"))
+            }
         }
-
-        Item { Layout.fillWidth: true }
-
-        Rectangle {
-            Layout.preferredWidth: 176
-            Layout.preferredHeight: 26
-            radius: 7
-            color: Theme.isDark ? "#1affffff" : "#12000000"
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: 2
-                spacing: 2
-
-                TabSegmentBtn { label: Strings.t("Amuseic.Settings.Appearance.TabInstalled"); tabKey: "installed" }
-                TabSegmentBtn { label: Strings.t("Amuseic.Settings.Appearance.TabDiscover"); tabKey: "discover" }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Appearance.CommunityThemesSection")
+            onTriggered: {
+                sectionRoot.themeTab = "discover"
+                modal.openSubPage("community_themes", Strings.t("Amuseic.Settings.Appearance.CommunityThemesSection"))
             }
         }
     }
 
     SettingsInsetGroup {
-        visible: sectionRoot.themeTab === "installed"
+        visible: modal.activeSubPage === "custom_themes"
 
         RowLayout {
             Layout.fillWidth: true
@@ -423,13 +422,13 @@ ColumnLayout {
     }
 
     SettingsSectionTitle {
-        visible: sectionRoot.themeTab === "installed" && sectionRoot.cachedSchema.length > 0
+        visible: modal.activeSubPage === "custom_themes" && sectionRoot.cachedSchema.length > 0
         text: Strings.t("Amuseic.Settings.Appearance.ThemeOptionsSection")
         topGap: 4
     }
 
     SettingsInsetGroup {
-        visible: sectionRoot.themeTab === "installed" && sectionRoot.cachedSchema.length > 0
+        visible: modal.activeSubPage === "custom_themes" && sectionRoot.cachedSchema.length > 0
 
         Repeater {
             model: sectionRoot.cachedSchema
@@ -558,7 +557,7 @@ ColumnLayout {
     }
 
     SettingsInsetGroup {
-        visible: sectionRoot.themeTab === "discover"
+        visible: modal.activeSubPage === "community_themes"
 
         ColumnLayout {
             Layout.fillWidth: true
@@ -849,13 +848,13 @@ ColumnLayout {
     }
 
     SettingsSectionTitle {
-        visible: sectionRoot.themeTab === "discover"
+        visible: modal.activeSubPage === "community_themes"
         text: Strings.t("Amuseic.Settings.Appearance.CommunityThemesSection")
         topGap: 4
     }
 
     SettingsInsetGroup {
-        visible: sectionRoot.themeTab === "discover"
+        visible: modal.activeSubPage === "community_themes"
 
         ColumnLayout {
             Layout.fillWidth: true
@@ -945,6 +944,7 @@ ColumnLayout {
     }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "custom_themes"
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Appearance.AllowCustomQmlSlots")
             subtitle: Strings.t("Amuseic.Settings.Appearance.AllowCustomQmlSlotsDesc")
@@ -963,9 +963,10 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Appearance.VisualEffectsSection"); topGap: 6 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Appearance.VisualEffectsSection"); topGap: 6 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsSwitchRow {
             readonly property bool featureDisabled: Theme.isAppearanceFeatureDisabled("ambient-tint")
             enabled: !featureDisabled
@@ -985,9 +986,10 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Appearance.AccessibilitySection"); topGap: 6 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Appearance.AccessibilitySection"); topGap: 6 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsSwitchRow {
             readonly property bool featureDisabled: Theme.isAppearanceFeatureDisabled("increase-contrast")
             enabled: !featureDisabled

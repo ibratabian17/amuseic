@@ -330,6 +330,7 @@ fn main() {
         "qml/overlays/settings/SettingsRowSep.qml",
         "qml/overlays/settings/SettingsSectionTitle.qml",
         "qml/overlays/settings/SettingsExpandRow.qml",
+        "qml/overlays/settings/SettingsNavRow.qml",
         "qml/overlays/settings/SettingsSortableListRow.qml",
         "qml/overlays/settings/SettingsPopupSelectRow.qml",
         "qml/overlays/settings/SettingsSwitchRow.qml",

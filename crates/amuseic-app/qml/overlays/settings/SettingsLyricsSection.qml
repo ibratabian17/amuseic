@@ -10,9 +10,10 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 10
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Lyrics.TextSizeSection") }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Lyrics.TextSizeSection") }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsInlineSliderRow {
             title: Strings.t("Amuseic.Settings.Lyrics.SidebarFontSize")
             valueText: Theme.lyricsFontSize + " px"
@@ -34,9 +35,10 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Lyrics.ReadingSection"); topGap: 6 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Lyrics.ReadingSection"); topGap: 6 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 14
@@ -221,9 +223,30 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Lyrics.SourcesSection"); topGap: 6 }
+    SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
+        Layout.topMargin: 4
+
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Lyrics.SourcesSection")
+            valueText: Theme.lyricsExternalEnabled ? "" : Strings.t("ASE.Web.IPod.Settings.Value.Off")
+            onTriggered: modal.openSubPage("sources", Strings.t("Amuseic.Settings.Lyrics.SourcesSection"))
+        }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Lyrics.TranslationSection")
+            valueText: {
+                if (Theme.lyricsTranslationProvider === "gemini") return "Gemini AI"
+                if (Theme.lyricsTranslationProvider === "openrouter") return "OpenRouter"
+                if (Theme.lyricsTranslationProvider === "deepl" || Theme.lyricsTranslationProvider === "deepl-keyless") return "DeepL"
+                return "Google"
+            }
+            onTriggered: modal.openSubPage("translation", Strings.t("Amuseic.Settings.Lyrics.TranslationSection"))
+        }
+    }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "sources"
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Lyrics.ExternalLyrics")
             subtitle: Strings.t("Amuseic.Settings.Lyrics.ExternalLyricsDesc")
@@ -346,9 +369,8 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Lyrics.TranslationSection"); topGap: 6 }
-
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "translation"
         SettingsPopupSelectRow {
             title: Strings.t("Amuseic.Settings.Lyrics.TranslationProvider")
             subtitle: Strings.t("Amuseic.Settings.Lyrics.TranslationProviderDesc")
@@ -435,17 +457,19 @@ ColumnLayout {
     }
 
     SettingsSectionTitle {
-        visible: Theme.lyricsTranslationProvider === "gemini"
-            || Theme.lyricsRomanizationProvider === "gemini"
-            || Theme.lyricsTransliterationTargetScript !== "latin"
+        visible: modal.activeSubPage === "translation"
+            && (Theme.lyricsTranslationProvider === "gemini"
+                || Theme.lyricsRomanizationProvider === "gemini"
+                || Theme.lyricsTransliterationTargetScript !== "latin")
         text: Strings.t("Amuseic.Settings.Lyrics.GeminiSection")
         topGap: 6
     }
 
     SettingsInsetGroup {
-        visible: Theme.lyricsTranslationProvider === "gemini"
-            || Theme.lyricsRomanizationProvider === "gemini"
-            || Theme.lyricsTransliterationTargetScript !== "latin"
+        visible: modal.activeSubPage === "translation"
+            && (Theme.lyricsTranslationProvider === "gemini"
+                || Theme.lyricsRomanizationProvider === "gemini"
+                || Theme.lyricsTransliterationTargetScript !== "latin")
 
         ColumnLayout {
             Layout.fillWidth: true
@@ -546,17 +570,19 @@ ColumnLayout {
     }
 
     SettingsSectionTitle {
-        visible: Theme.lyricsTranslationProvider === "openrouter"
-            || Theme.lyricsRomanizationProvider === "openrouter"
-            || Theme.lyricsTransliterationTargetScript !== "latin"
+        visible: modal.activeSubPage === "translation"
+            && (Theme.lyricsTranslationProvider === "openrouter"
+                || Theme.lyricsRomanizationProvider === "openrouter"
+                || Theme.lyricsTransliterationTargetScript !== "latin")
         text: Strings.t("Amuseic.Settings.Lyrics.OpenRouterSection")
         topGap: 6
     }
 
     SettingsInsetGroup {
-        visible: Theme.lyricsTranslationProvider === "openrouter"
-            || Theme.lyricsRomanizationProvider === "openrouter"
-            || Theme.lyricsTransliterationTargetScript !== "latin"
+        visible: modal.activeSubPage === "translation"
+            && (Theme.lyricsTranslationProvider === "openrouter"
+                || Theme.lyricsRomanizationProvider === "openrouter"
+                || Theme.lyricsTransliterationTargetScript !== "latin")
 
         ColumnLayout {
             Layout.fillWidth: true
@@ -646,13 +672,13 @@ ColumnLayout {
     }
 
     SettingsSectionTitle {
-        visible: Theme.lyricsTranslationProvider === "deepl"
+        visible: modal.activeSubPage === "translation" && Theme.lyricsTranslationProvider === "deepl"
         text: Strings.t("Amuseic.Settings.Lyrics.DeepLSection")
         topGap: 6
     }
 
     SettingsInsetGroup {
-        visible: Theme.lyricsTranslationProvider === "deepl"
+        visible: modal.activeSubPage === "translation" && Theme.lyricsTranslationProvider === "deepl"
 
         ColumnLayout {
             Layout.fillWidth: true
@@ -712,10 +738,11 @@ ColumnLayout {
     }
 
     SettingsInsetGroup {
-        visible: Theme.lyricsTranslationProvider === "gemini"
-            || Theme.lyricsTranslationProvider === "openrouter"
-            || Theme.lyricsRomanizationProvider === "gemini"
-            || Theme.lyricsRomanizationProvider === "openrouter"
+        visible: modal.activeSubPage === "translation"
+            && (Theme.lyricsTranslationProvider === "gemini"
+                || Theme.lyricsTranslationProvider === "openrouter"
+                || Theme.lyricsRomanizationProvider === "gemini"
+                || Theme.lyricsRomanizationProvider === "openrouter")
 
         SettingsExpandRow {
             title: Strings.t("Amuseic.Settings.Lyrics.AdvancedPrompts")

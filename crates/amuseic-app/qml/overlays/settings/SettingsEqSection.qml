@@ -36,6 +36,7 @@ ColumnLayout {
     readonly property var bandLabels: ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"]
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Eq.Enable")
             subtitle: Strings.t("Amuseic.Settings.Eq.EnableDesc")
@@ -44,9 +45,10 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Eq.Presets"); topGap: 4 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Eq.Presets"); topGap: 4 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         Flow {
             Layout.fillWidth: true
             Layout.margins: 12
@@ -90,6 +92,7 @@ ColumnLayout {
     }
 
     RowLayout {
+        visible: modal.activeSubPage === ""
         Layout.fillWidth: true
         Layout.leftMargin: 4
         Layout.rightMargin: 4
@@ -132,6 +135,7 @@ ColumnLayout {
     }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         Canvas {
             id: eqCurveCanvas
             Layout.fillWidth: true
@@ -354,9 +358,29 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Eq.ProtectionSection"); topGap: 4 }
+    SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
+        Layout.topMargin: 4
+
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Eq.ProtectionSection")
+            valueText: (Theme.eqPreampDb > 0 ? "+" : "") + Theme.eqPreampDb.toFixed(1) + " dB"
+            onTriggered: modal.openSubPage("protection", Strings.t("Amuseic.Settings.Eq.ProtectionSection"))
+        }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Eq.ToneFilterSection")
+            onTriggered: modal.openSubPage("tone", Strings.t("Amuseic.Settings.Eq.ToneFilterSection"))
+        }
+        SettingsRowSep {}
+        SettingsNavRow {
+            title: Strings.t("Amuseic.Settings.Eq.StereoStageSection")
+            onTriggered: modal.openSubPage("stereo", Strings.t("Amuseic.Settings.Eq.StereoStageSection"))
+        }
+    }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "protection"
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Eq.AutoPreamp")
             subtitle: Strings.t("Amuseic.Settings.Eq.AutoPreampDesc")
@@ -399,9 +423,8 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Eq.ToneFilterSection"); topGap: 4 }
-
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "tone"
         SettingsInlineSliderRow {
             title: Strings.t("Amuseic.Settings.Eq.BandQ")
             value: Theme.eqBandQ
@@ -475,9 +498,8 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Eq.StereoStageSection"); topGap: 4 }
-
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "stereo"
         SettingsInlineSliderRow {
             title: Strings.t("Amuseic.Settings.Eq.Spatializer")
             value: Theme.eqSpatializer

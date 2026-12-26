@@ -12,9 +12,10 @@ ColumnLayout {
     readonly property bool wrapperActive: modal.wrapperStatus === "Configured" || modal.wrapperStatus === "Using environment configuration"
     readonly property bool losslessAvailable: modal.appleStoreSignedIn || wrapperActive
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Audio.SectionTitle") }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Audio.SectionTitle") }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsSwitchRow {
             enabled: losslessAvailable
             opacity: losslessAvailable ? 1.0 : 0.45
@@ -51,9 +52,10 @@ ColumnLayout {
 
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Audio.SpatialAudioSection"); topGap: 6 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Audio.SpatialAudioSection"); topGap: 6 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Audio.DolbyAtmos")
             subtitle: Strings.t("Amuseic.Settings.Audio.DolbyAtmosDesc")
@@ -74,6 +76,7 @@ ColumnLayout {
     }
 
     Text {
+        visible: modal.activeSubPage === ""
         text: modal.audioQuality === "aac"
             ? Strings.t("Amuseic.Settings.Audio.FootnoteAac")
             : (modal.audioQuality === "atmos"
@@ -88,9 +91,10 @@ ColumnLayout {
         Layout.rightMargin: 4
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Audio.DownloadsSection"); topGap: 6 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Audio.DownloadsSection"); topGap: 6 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsPopupSelectRow {
             title: Strings.t("Amuseic.Settings.Audio.DownloadQuality")
             subtitle: Strings.t("Amuseic.Settings.Audio.DownloadQualityDesc")
@@ -114,9 +118,10 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Audio.TransitionsSection"); topGap: 6 }
+    SettingsSectionTitle { visible: modal.activeSubPage === ""; text: Strings.t("Amuseic.Settings.Audio.TransitionsSection"); topGap: 6 }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Audio.SoundCheck")
             subtitle: Strings.t("Amuseic.Settings.Audio.SoundCheckDesc")
@@ -224,9 +229,20 @@ ColumnLayout {
         }
     }
 
-    SettingsSectionTitle { text: Strings.t("Amuseic.Settings.Audio.SingMode"); topGap: 6 }
+    SettingsInsetGroup {
+        visible: modal.activeSubPage === ""
+        Layout.topMargin: 4
+
+        SettingsNavRow {
+            iconSource: "qrc:/icons/player/sing.svg"
+            title: Strings.t("Amuseic.Settings.Audio.SingMode")
+            subtitle: modal.singStatus
+            onTriggered: modal.openSubPage("sing", Strings.t("Amuseic.Settings.Audio.SingMode"))
+        }
+    }
 
     SettingsInsetGroup {
+        visible: modal.activeSubPage === "sing"
         SettingsSwitchRow {
             title: Strings.t("Amuseic.Settings.Audio.EnableSingMode")
             subtitle: modal.singDownloading
