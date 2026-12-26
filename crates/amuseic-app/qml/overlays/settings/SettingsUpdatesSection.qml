@@ -40,174 +40,215 @@ ColumnLayout {
         return ["https:", "", "github.com", "ibratabian17", "amuseic", "releases"].join("/")
     }
 
+    SettingsSectionTitle {
+        text: Strings.t("Amuseic.Settings.Updates.Title")
+    }
+
     SettingsInsetGroup {
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
-            spacing: 0
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 10
+            Layout.bottomMargin: 10
+            spacing: 12
 
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 14
-                Layout.rightMargin: 14
-                Layout.topMargin: 10
-                Layout.bottomMargin: 10
-                spacing: 12
+                spacing: 2
 
-                ColumnLayout {
+                Text {
                     Layout.fillWidth: true
-                    spacing: 2
-
-                    Text {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        font.family: Typography.fontFamily
-                        font.pixelSize: 13
-                        color: Theme.systemPrimary
-                        text: {
-                            if (root.isInstalling) {
-                                if (root.installStage === "extracting")
-                                    return Strings.t("Amuseic.Settings.Updates.ExtractingStage")
-                                if (root.installStage === "installing")
-                                    return Strings.t("Amuseic.Settings.Updates.InstallingStage")
-                                const pct = root.installProgress >= 0
-                                    ? Math.round(root.installProgress * 100) + "%"
-                                    : "..."
-                                return Strings.t("Amuseic.Settings.Updates.DownloadingStage", { percent: pct })
-                            }
-                            if (root.isChecking)
-                                return Strings.t("Amuseic.Settings.Updates.Checking")
-                            if (root.errorText.length > 0)
-                                return Strings.t("Amuseic.Settings.Updates.CheckFailed")
-                            if (root.hasUpdate)
-                                return Strings.t("Amuseic.Settings.Updates.UpdateAvailableTitle", { version: root.latestVer })
-                            if (root.isChecked)
-                                return Strings.t("Amuseic.Settings.Updates.UpToDateTitle")
-                            return Strings.t("Amuseic.Settings.Updates.CurrentVersionTitle", { version: root.currentVer })
+                    elide: Text.ElideRight
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 13
+                    color: Theme.systemPrimary
+                    text: {
+                        if (root.isInstalling) {
+                            if (root.installStage === "extracting")
+                                return Strings.t("Amuseic.Settings.Updates.ExtractingStage")
+                            if (root.installStage === "installing")
+                                return Strings.t("Amuseic.Settings.Updates.InstallingStage")
+                            const pct = root.installProgress >= 0
+                                ? Math.round(root.installProgress * 100) + "%"
+                                : "..."
+                            return Strings.t("Amuseic.Settings.Updates.DownloadingStage", { percent: pct })
                         }
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        font.family: Typography.fontFamily
-                        font.pixelSize: 11
-                        color: root.errorText.length > 0 ? Theme.destructiveColor : Theme.systemTertiary
-                        text: {
-                            if (root.errorText.length > 0)
-                                return root.errorText
-                            const chLabel = root.builtChannel === "nightly"
-                                ? Strings.t("Amuseic.Settings.Updates.ChannelNightly")
-                                : Strings.t("Amuseic.Settings.Updates.ChannelStable")
-                            let line = Strings.t("Amuseic.Settings.Updates.InstalledVersionInfo", {
-                                version: root.currentVer,
-                                channel: chLabel
-                            })
-                            if (root.publishedAt.length > 0 && root.isChecked) {
-                                line += " · " + root.publishedAt
-                            }
-                            return line
-                        }
+                        if (root.isChecking)
+                            return Strings.t("Amuseic.Settings.Updates.Checking")
+                        if (root.errorText.length > 0)
+                            return Strings.t("Amuseic.Settings.Updates.CheckFailed")
+                        if (root.hasUpdate)
+                            return Strings.t("Amuseic.Settings.Updates.UpdateAvailableTitle", { version: root.latestVer })
+                        if (root.isChecked)
+                            return Strings.t("Amuseic.Settings.Updates.UpToDateTitle")
+                        return Strings.t("Amuseic.Settings.Updates.CurrentVersionTitle", { version: root.currentVer })
                     }
                 }
 
-                Spinner {
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 16
-                    running: root.isBusy
-                    visible: root.isBusy
-                    color: Theme.accentColor
-                }
-
-                // @style "SettingsModal Button" hover=primaryBtnMouse.containsMouse pressed=primaryBtnMouse.pressed radius-cap height=min:26,max:36 morph morph-ms=160
-                Rectangle {
-                    visible: !root.isBusy
-                    Layout.preferredWidth: primaryBtnLbl.implicitWidth + 20
-                    Layout.preferredHeight: 26
-                    radius: 6
-                    color: root.hasUpdate
-                        ? (primaryBtnMouse.containsMouse ? Qt.darker(Theme.accentColor, 1.08) : Theme.accentColor)
-                        : (primaryBtnMouse.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary)
-                    border.width: root.hasUpdate ? 0 : 1
-                    border.color: Theme.isDark ? "#16ffffff" : "#12000000"
-
-                    Text {
-                        id: primaryBtnLbl
-                        anchors.centerIn: parent
-                        text: {
-                            if (!root.hasUpdate)
-                                return Strings.t("Amuseic.Settings.Updates.CheckNowBtn")
-                            return root.canInPlaceInstall
-                                ? Strings.t("Amuseic.Settings.Updates.InstallAndRestartBtn")
-                                : Strings.t("Amuseic.Settings.Updates.DownloadBtn")
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 11
+                    color: root.errorText.length > 0 ? Theme.destructiveColor : Theme.systemTertiary
+                    text: {
+                        if (root.errorText.length > 0)
+                            return root.errorText
+                        const chLabel = root.builtChannel === "nightly"
+                            ? Strings.t("Amuseic.Settings.Updates.ChannelNightly")
+                            : Strings.t("Amuseic.Settings.Updates.ChannelStable")
+                        let line = Strings.t("Amuseic.Settings.Updates.InstalledVersionInfo", {
+                            version: root.currentVer,
+                            channel: chLabel
+                        })
+                        if (root.publishedAt.length > 0 && root.isChecked) {
+                            line += " · " + root.publishedAt
                         }
-                        font.family: Typography.fontFamily
-                        font.pixelSize: 12
-                        font.weight: root.hasUpdate ? Font.DemiBold : Font.Medium
-                        color: root.hasUpdate ? "#ffffff" : Theme.systemPrimary
-                    }
-
-                    MouseArea {
-                        id: primaryBtnMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (!root.hasUpdate) {
-                                if (root.bridge) root.bridge.check_for_updates(Theme.updateChannel)
-                            } else if (root.canInPlaceInstall && root.bridge) {
-                                root.bridge.install_available_update()
-                            } else {
-                                const targetUrl = root.downloadUrl.length > 0
-                                    ? root.downloadUrl
-                                    : root.releaseUrl
-                                root.openExternal(targetUrl)
-                            }
-                        }
+                        return line
                     }
                 }
             }
 
+            Spinner {
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 16
+                running: root.isBusy
+                visible: root.isBusy
+                color: Theme.accentColor
+            }
+
+            // @style "SettingsModal Button" hover=checkBtnMouse.containsMouse pressed=checkBtnMouse.pressed radius-cap height=min:26,max:36 morph morph-ms=160
             Rectangle {
-                id: progressTrack
-                visible: root.isInstalling
-                Layout.fillWidth: true
-                Layout.leftMargin: 14
-                Layout.rightMargin: 14
-                Layout.bottomMargin: 10
-                Layout.preferredHeight: 3
-                radius: 1.5
-                color: Theme.isDark ? "#1affffff" : "#14000000"
-                clip: true
+                visible: !root.isBusy && !root.hasUpdate
+                Layout.preferredWidth: checkBtnLbl.implicitWidth + 20
+                Layout.preferredHeight: 26
+                radius: 6
+                color: checkBtnMouse.containsMouse ? Theme.systemQuaternary : Theme.systemQuinary
+                border.width: 1
+                border.color: Theme.isDark ? "#16ffffff" : "#12000000"
 
-                Rectangle {
-                    height: progressTrack.height
-                    radius: 1.5
-                    color: Theme.accentColor
-                    width: root.installProgress >= 0
-                        ? Math.max(8, progressTrack.width * Math.min(1.0, root.installProgress))
-                        : progressTrack.width * 0.35
-                    x: root.installProgress >= 0 ? 0 : indeterminateX
+                // @style "SettingsModal Button" kind=text hover=checkBtnMouse.containsMouse hover-fallback-base
+                Text {
+                    id: checkBtnLbl
+                    anchors.centerIn: parent
+                    text: Strings.t("Amuseic.Settings.Updates.CheckNowBtn")
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                    color: Theme.systemPrimary
+                }
 
-                    property real indeterminateX: 0
-
-                    SequentialAnimation on indeterminateX {
-                        running: root.isInstalling && root.installProgress < 0
-                        loops: Animation.Infinite
-                        NumberAnimation {
-                            from: -progressTrack.width * 0.35
-                            to: progressTrack.width
-                            duration: 1200
-                            easing.type: Easing.InOutQuad
-                        }
+                MouseArea {
+                    id: checkBtnMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (root.bridge) root.bridge.check_for_updates(Theme.updateChannel)
                     }
+                }
+            }
 
-                    Behavior on width {
-                        enabled: root.installProgress >= 0
-                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+            // @style Button.primary hover=installBtnMouse.containsMouse pressed=installBtnMouse.pressed radius-cap height=min:26,max:36 morph morph-ms=160
+            Rectangle {
+                visible: !root.isBusy && root.hasUpdate
+                Layout.preferredWidth: installBtnLbl.implicitWidth + 20
+                Layout.preferredHeight: 26
+                radius: 6
+                color: installBtnMouse.containsMouse ? Qt.darker(Theme.accentColor, 1.08) : Theme.accentColor
+                border.width: 0
+                border.color: "transparent"
+
+                // @style Button.primary kind=text hover=installBtnMouse.containsMouse hover-fallback-base
+                Text {
+                    id: installBtnLbl
+                    anchors.centerIn: parent
+                    text: root.canInPlaceInstall
+                        ? Strings.t("Amuseic.Settings.Updates.InstallAndRestartBtn")
+                        : Strings.t("Amuseic.Settings.Updates.DownloadBtn")
+                    font.family: Typography.fontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    color: "#ffffff"
+                }
+
+                MouseArea {
+                    id: installBtnMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (root.canInPlaceInstall && root.bridge) {
+                            root.bridge.install_available_update()
+                        } else {
+                            const targetUrl = root.downloadUrl.length > 0
+                                ? root.downloadUrl
+                                : root.releaseUrl
+                            root.openExternal(targetUrl)
+                        }
                     }
                 }
             }
         }
+
+        Rectangle {
+            id: progressTrack
+            visible: root.isInstalling
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.bottomMargin: 10
+            Layout.preferredHeight: 4
+            radius: 2
+            color: Theme.isDark ? "#22ffffff" : "#18000000"
+            clip: true
+
+            Rectangle {
+                height: progressTrack.height
+                radius: 2
+                color: Theme.accentColor
+                width: root.installProgress >= 0
+                    ? Math.max(8, progressTrack.width * Math.min(1.0, root.installProgress))
+                    : progressTrack.width * 0.35
+                x: root.installProgress >= 0 ? 0 : indeterminateX
+
+                property real indeterminateX: 0
+
+                SequentialAnimation on indeterminateX {
+                    running: root.isInstalling && root.installProgress < 0
+                    loops: Animation.Infinite
+                    NumberAnimation {
+                        from: -progressTrack.width * 0.35
+                        to: progressTrack.width
+                        duration: 1200
+                        easing.type: Easing.InOutQuad
+                    }
+                }
+
+                Behavior on width {
+                    enabled: root.installProgress >= 0
+                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+    }
+
+    Text {
+        visible: !root.canSelfUpdate
+        Layout.fillWidth: true
+        Layout.leftMargin: 4
+        Layout.rightMargin: 4
+        wrapMode: Text.WordWrap
+        font.family: Typography.fontFamily
+        font.pixelSize: 11
+        color: Theme.systemTertiary
+        text: Strings.t("Amuseic.Settings.Updates.AppBundleRequiredNote")
+    }
+
+    SettingsSectionTitle {
+        text: Strings.t("ASE.Web.Platform.Shared.AccountMenu.Settings")
+        topGap: 6
     }
 
     SettingsInsetGroup {
@@ -268,24 +309,12 @@ ColumnLayout {
             Text {
                 Layout.fillWidth: true
                 text: root.releaseNotes
-                wrapMode: Text.Wrap
+                wrapMode: Text.WordWrap
                 font.family: Typography.fontFamily
                 font.pixelSize: 12
                 lineHeight: 1.35
                 color: Theme.systemSecondary
             }
         }
-    }
-
-    Text {
-        visible: !root.canSelfUpdate
-        Layout.fillWidth: true
-        Layout.leftMargin: 6
-        Layout.rightMargin: 6
-        wrapMode: Text.Wrap
-        font.family: Typography.fontFamily
-        font.pixelSize: 11
-        color: Theme.systemTertiary
-        text: Strings.t("Amuseic.Settings.Updates.AppBundleRequiredNote")
     }
 }
