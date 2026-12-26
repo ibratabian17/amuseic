@@ -1,6 +1,0 @@
-module com.amuseic.app
-optional plugin com_amuseic_app
-classname com_amuseic_app_plugin
-typeinfo plugin.qmltypes
-depends com.amuseic.lyrics
-prefer :/qt/qml/com/amuseic/app/

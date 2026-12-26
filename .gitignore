@@ -1,5 +1,6 @@
 # Rust build outputs
 /target/
+/crates/amuseic-app/target/
 **/*.rs.bk
 *.pdb
 *.dSYM/
