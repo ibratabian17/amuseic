@@ -15,7 +15,6 @@ ColumnLayout {
     property string subtitle: ""
     property var shelves: []
     property var tracks: []
-    property bool pageActive: true
     property int gutter: 40
     property real scrollY: 0
     property real viewportHeight: 0

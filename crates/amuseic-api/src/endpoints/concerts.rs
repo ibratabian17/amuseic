@@ -549,7 +549,7 @@ async fn fetch_concert_genres_json(client: &AmpClient, sf: &str, lang: &str) -> 
             }
         }
     }
-    entries.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    entries.sort_by_key(|entry| entry.1.to_lowercase());
     let json_items: Vec<Value> = entries
         .into_iter()
         .map(|(id, name)| serde_json::json!({ "id": id, "name": name }))
