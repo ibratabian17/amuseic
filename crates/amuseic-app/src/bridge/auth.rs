@@ -918,7 +918,7 @@ impl qobject::AuthBridge {
                 return;
             }
             // A track's album_id may be the catalog id, so drop cached pages that could list it.
-            if kind_s.contains("song") {
+            if !kind_s.contains("playlist") {
                 lib_store.invalidate_details_of_kind(LibraryDetailKind::Album);
                 lib_store.invalidate_details_of_kind(LibraryDetailKind::Artist);
             }

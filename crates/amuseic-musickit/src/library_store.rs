@@ -2087,13 +2087,9 @@ impl LibraryStore {
 
     fn without_hidden_items(&self, mut items: Vec<LockupItem>) -> Vec<LockupItem> {
         let hidden = self.hidden.read().unwrap_or_else(|e| e.into_inner());
-        fn retain_shown(items: &mut Vec<LockupItem>, hidden: &HashSet<String>) {
-            items.retain(|item| !hidden.contains(&item.id) && !hidden.contains(&item.catalog_id));
-            for item in items {
-                retain_shown(&mut item.children, hidden);
-            }
-        }
-        retain_shown(&mut items, &hidden);
+        remove_lockups(&mut items, &|item| {
+            hidden.contains(&item.id) || hidden.contains(&item.catalog_id)
+        });
         items
     }
 
@@ -4009,12 +4005,10 @@ impl LibraryStore {
                 albums_to_write = Some(albums);
             }
         }
-        if let Some(mut playlists) = self.read_playlists() {
-            let before = playlists.len();
-            playlists.retain(|p| p.id != id && p.catalog_id != id);
-            if playlists.len() != before {
-                playlists_to_write = Some(playlists);
-            }
+        if let Some(mut playlists) = self.read_playlists()
+            && remove_lockups(&mut playlists, &|p| p.id == id || p.catalog_id == id)
+        {
+            playlists_to_write = Some(playlists);
         }
         if let Some(mut mfy) = self.read_made_for_you() {
             let before = mfy.len();
@@ -4461,6 +4455,17 @@ fn artist_lockups(songs: &SongList, existing: &[LockupItem]) -> Vec<LockupItem> 
     }
     artists.sort_by_key(|a| a.title.to_lowercase());
     artists
+}
+
+/// Removes matching items, also inside playlist folders. Returns whether there were any.
+fn remove_lockups(items: &mut Vec<LockupItem>, matches: &dyn Fn(&LockupItem) -> bool) -> bool {
+    let before = items.len();
+    items.retain(|item| !matches(item));
+    let mut removed = items.len() != before;
+    for item in items {
+        removed |= remove_lockups(&mut item.children, matches);
+    }
+    removed
 }
 
 fn song_album_key<'a>(song: Song<'a>) -> Cow<'a, str> {
@@ -5481,6 +5486,11 @@ mod tests {
         let folder = store.local_playlist_folder("p.folder").unwrap();
         assert!(folder.shelves.is_empty());
         assert!(store.tv_and_movies_page().unwrap().shelves.is_empty());
+
+        store.remove_item_locally("p.1");
+        store.show_item("p.1");
+        let folder = store.local_playlist_folder("p.folder").unwrap();
+        assert!(folder.shelves.is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
 
