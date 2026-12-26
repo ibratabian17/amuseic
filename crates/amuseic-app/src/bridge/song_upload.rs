@@ -1,4 +1,4 @@
-use super::library_sync::{LIBRARY_SYNC_EPOCH, is_current_epoch, spawn_library_sync_after_change};
+use super::library_sync::spawn_library_sync_after_change;
 use super::qobject;
 use super::state::{log_error, log_info, shared_hls_backend, shared_runtime};
 use amuseic_playback::{SongFileError, read_song_file};
@@ -7,7 +7,6 @@ use cxx_qt_lib::QString;
 use serde_json::json;
 use std::path::Path;
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
 
 const UNSUPPORTED: &str = "Amuseic.SongUpload.Unsupported";
 const TOO_LARGE: &str = "Amuseic.SongUpload.TooLarge";
@@ -44,25 +43,25 @@ impl qobject::AuthBridge {
         self.as_mut().set_song_upload_current(1);
         self.as_mut().set_song_upload_total(total);
         let qt_thread = self.qt_thread();
-        let epoch = LIBRARY_SYNC_EPOCH.load(Ordering::Acquire);
+        let account = signed_in_account();
         shared_runtime().spawn_blocking(move || {
             let mut errors = Vec::new();
             let mut uploaded = false;
             for (current, url) in (1..).zip(&urls) {
                 // The rest must not end up in the library of the next account.
-                if !is_current_epoch(epoch) {
+                if signed_in_account() != account {
                     break;
                 }
                 let _ = qt_thread.queue(move |qobj| qobj.set_song_upload_current(current));
                 let path = super::auth::resolve_local_file_path(url);
-                let result = upload(&path);
+                let result = upload(&path, account.as_deref());
                 uploaded |= matches!(result, Ok(()) | Err(COVER_FAILED));
                 if let Err(key) = result {
                     let file = path.file_name().unwrap_or(path.as_os_str());
                     errors.push(json!({ "file": file.to_string_lossy(), "key": key }));
                 }
             }
-            let same_account = is_current_epoch(epoch);
+            let same_account = signed_in_account() == account;
             if uploaded && same_account {
                 spawn_library_sync_after_change();
             }
@@ -77,8 +76,13 @@ impl qobject::AuthBridge {
     }
 }
 
+fn signed_in_account() -> Option<String> {
+    let (id, _) = shared_hls_backend().apple_store().account_summary()?;
+    Some(id)
+}
+
 /// Uploads one file, or returns the string key of what to tell the user.
-fn upload(path: &Path) -> Result<(), &'static str> {
+fn upload(path: &Path, account_id: Option<&str>) -> Result<(), &'static str> {
     let fail = |key, err: &dyn std::fmt::Display| {
         log_error("library", &format!("Upload of {}: {err}", path.display()));
         key
@@ -93,10 +97,12 @@ fn upload(path: &Path) -> Result<(), &'static str> {
     })?;
     let store = shared_hls_backend().apple_store();
     let cloud_id = store
-        .upload_song(&song.upload)
+        .upload_song(&song.upload, account_id)
         .map_err(|err| fail(FAILED, &err))?;
     log_info("library", &format!("Uploaded a song as {cloud_id}"));
-    if let Some(cover) = &song.cover {
+    if let Some(cover) = &song.cover
+        && signed_in_account().as_deref() == account_id
+    {
         store
             .upload_song_artwork(&[cloud_id], cover)
             .map_err(|err| fail(COVER_FAILED, &err))?;

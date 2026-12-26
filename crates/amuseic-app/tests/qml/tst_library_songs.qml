@@ -181,12 +181,14 @@ Item {
         }
 
         function test_failed_uploads_stay_listed_until_dismissed() {
+            page.canUploadSongs = true
             page.uploadErrors = [{ file: "a.flac", key: "Amuseic.SongUpload.Unsupported" }]
             tryVerify(() => findText(page, "a.flac: Amuseic.SongUpload.Unsupported"))
             wait(50)
             const ok = findText(page, "ASE.Web.Music.OK")
             mouseClick(ok, ok.width / 2, ok.height / 2)
             compare(dismissSpy.count, 1)
+            page.canUploadSongs = false
             page.uploadErrors = []
         }
     }

@@ -161,9 +161,14 @@ fn do_work(
             request.insert("sequence-id".into(), sequence.clone());
             session.post("downloadRequests", &orders_url, request, true)?
         } else {
-            request.insert("payload".into(), Value::Array(std::mem::take(&mut answers)));
+            request.insert("payload".into(), Value::Array(answers.clone()));
             session.post("uploadResponses", &answers_url, request, true)?
         };
+        if retries_later(&reply) && last_work.elapsed() <= IDLE_LIMIT {
+            pause(&reply);
+            continue;
+        }
+        answers.clear();
         if let Some(next) = reply.get("sequence-id") {
             sequence = next.clone();
         }
@@ -413,6 +418,12 @@ impl UploadSession<'_> {
     }
 }
 
+/// Whether Apple put the request off, so that it has to be sent again.
+fn retries_later(reply: &Dictionary) -> bool {
+    reply.get("status").and_then(Value::as_signed_integer) == Some(STATUS_RETRY_LATER)
+        && reply.contains_key("retry-in-ms")
+}
+
 /// Apple gzips some replies whatever the request accepts.
 fn parse_reply(step: &str, reply: &[u8]) -> Result<Dictionary, AppleStoreError> {
     let mut unpacked = Vec::new();
@@ -430,7 +441,7 @@ fn parse_reply(step: &str, reply: &[u8]) -> Result<Dictionary, AppleStoreError> 
         .ok_or_else(|| store_error(format!("{step}: reply is not a dictionary")))?;
     match reply.get("status").and_then(Value::as_signed_integer) {
         None | Some(0) => Ok(reply),
-        Some(STATUS_RETRY_LATER) if reply.contains_key("retry-in-ms") => Ok(reply),
+        Some(_) if retries_later(&reply) => Ok(reply),
         Some(status) => Err(store_error(format!("{step} returned status {status}"))),
     }
 }

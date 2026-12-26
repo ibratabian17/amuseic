@@ -4,9 +4,11 @@ use amuseic_apple_auth::{SongUpload, SongUploadFormat};
 use std::io::Cursor;
 use std::path::Path;
 use symphonia::core::codecs::CodecParameters;
+use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_MP3};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::well_known::{FORMAT_ID_ISOMP4, FORMAT_ID_MP3};
 use symphonia::core::formats::{FormatOptions, FormatReader, Track, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{
@@ -69,13 +71,19 @@ fn parse(file_name: &str, audio: Vec<u8>) -> Result<SongFile, SongFileError> {
         .as_ref()
         .and_then(|params| params.audio())
         .ok_or(SongFileError::Unsupported)?;
-    let format = match params.codec {
-        CODEC_ID_MP3 => SongUploadFormat::Mp3,
-        CODEC_ID_AAC if audio.get(4..8) == Some(b"ftyp") => SongUploadFormat::M4a,
+    let format = match (reader.format_info().format, params.codec) {
+        (FORMAT_ID_MP3, CODEC_ID_MP3) => SongUploadFormat::Mp3,
+        (FORMAT_ID_ISOMP4, CODEC_ID_AAC) => SongUploadFormat::M4a,
         _ => return Err(SongFileError::Unsupported),
     };
+    // An MP4 file cannot name a rate over 65535 Hz, so 96 kHz AAC reports a wrong one there.
+    let decoder_rate = symphonia::default::get_codecs()
+        .make_audio_decoder(params, &AudioDecoderOptions::default())
+        .ok()
+        .and_then(|decoder| decoder.codec_params().sample_rate);
     let sample_rate = params
         .sample_rate
+        .max(decoder_rate)
         .filter(|rate| *rate > 0)
         .ok_or_else(|| SongFileError::Unreadable("no sample rate".into()))?;
 

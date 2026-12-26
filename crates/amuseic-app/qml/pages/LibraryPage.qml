@@ -478,7 +478,7 @@ ColumnLayout {
     }
 
     RowLayout {
-        visible: root.isSongsView && root.uploadErrors.length > 0
+        visible: root.isSongsView && root.canUploadSongs && root.uploadErrors.length > 0
         Layout.fillWidth: true
         Layout.leftMargin: root.gutter
         Layout.rightMargin: root.gutter

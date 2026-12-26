@@ -644,9 +644,22 @@ impl AppleMusicStore {
 
     /// Uploads a local song to the cloud library and returns its cloud ID. A song that fails
     /// after Apple listed it is removed again. Takes as long as the upload does, and leaves
-    /// the Apple session free for other requests in the meantime.
-    pub fn upload_song(&self, song: &crate::SongUpload) -> Result<u32, AppleStoreError> {
-        let (account, guid, bag, (cuid, troveid)) = self.with_signed_in(|state| {
+    /// the Apple session free for other requests in the meantime. `account_id` is the account
+    /// the song is for; the upload fails once another one is signed in.
+    pub fn upload_song(
+        &self,
+        song: &crate::SongUpload,
+        account_id: Option<&str>,
+    ) -> Result<u32, AppleStoreError> {
+        let same_account = |state: &InnerState| {
+            if state.account_id.as_deref() == account_id {
+                Ok(())
+            } else {
+                Err(AppleStoreError::NotSignedIn)
+            }
+        };
+        let (guid, bag, (cuid, troveid)) = self.with_signed_in(|state| {
+            same_account(state)?;
             let guid = session_guid(state.session)?;
             let bag = crate::cloud_bag::fetch_store_bag_plist(state.client, state.session)?;
             let bag = crate::cloud_bag::unwrap_store_bag_dict(&bag)?;
@@ -664,16 +677,8 @@ impl AppleMusicStore {
                 &mut state.cloud_client_info,
             )?;
             checkpoint_state(state.client, state.session, &self.state_path)?;
-            Ok((state.account_id.clone(), guid, bag, ids))
+            Ok((guid, bag, ids))
         })?;
-        // The user can switch accounts during the upload.
-        let same_account = |state: &InnerState| {
-            if state.account_id == account {
-                Ok(())
-            } else {
-                Err(AppleStoreError::NotSignedIn)
-            }
-        };
         let session = crate::song_upload::UploadSession {
             guid,
             bag,
