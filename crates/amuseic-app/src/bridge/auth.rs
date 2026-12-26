@@ -917,9 +917,10 @@ impl qobject::AuthBridge {
             if !removed {
                 return;
             }
-            // A track's album_id may be the catalog id, so drop cached album pages that could list it.
+            // A track's album_id may be the catalog id, so drop cached pages that could list it.
             if kind_s.contains("song") {
                 lib_store.invalidate_details_of_kind(LibraryDetailKind::Album);
+                lib_store.invalidate_details_of_kind(LibraryDetailKind::Artist);
             }
             if failed == 0 {
                 queue_library_toast(&qt_thread, "Amuseic.Library.Removed");

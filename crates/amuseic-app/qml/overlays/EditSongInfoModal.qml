@@ -72,6 +72,7 @@ Item {
         openTool = ""
         toolMessage = ""
         undoStack = []
+        tracklistInput.text = ""
         compilation = false
         compilationEdited = false
         rows.clear()

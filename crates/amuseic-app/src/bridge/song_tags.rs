@@ -16,7 +16,7 @@ use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 const LOAD_FAILED: &str = "Amuseic.EditInfo.LoadFailed";
@@ -31,6 +31,10 @@ const COVER_RETRY_DELAY: Duration = Duration::from_secs(2);
 /// The library that suggestions come from, kept while the form is open because reading it
 /// takes too long for every key press.
 static SUGGESTED_SONGS: Mutex<Option<Arc<SongList>>> = Mutex::new(None);
+
+/// Held while a save waits for Apple. A form opened meanwhile waits for it, because the
+/// library shows the edited tags before Apple accepts them.
+static SAVING: LazyLock<Arc<tokio::sync::Mutex<()>>> = LazyLock::new(Arc::default);
 
 fn suggested_songs() -> Option<Arc<SongList>> {
     let mut songs = SUGGESTED_SONGS.lock().unwrap_or_else(|e| e.into_inner());
@@ -186,6 +190,10 @@ impl qobject::AuthBridge {
                     qobj.set_song_tags_error(QString::from(LOAD_FAILED));
                 }));
             };
+            drop(SAVING.blocking_lock());
+            if !is_current() {
+                return;
+            }
             let tracks = match library_songs(&ids) {
                 Ok(tracks) => tracks,
                 Err(err) => return fail(err),
@@ -279,10 +287,11 @@ impl qobject::AuthBridge {
         let edited = serde_json::from_str::<Vec<DaapSongTags>>(&edited_json.to_string())
             .ok()
             .filter(|edited| !edited.is_empty() && edited.len() == self.song_tags_loaded.len());
-        let Some(edited) = edited else {
+        let saving = Arc::clone(&SAVING).try_lock_owned();
+        let (Some(edited), Ok(saving)) = (edited, saving) else {
             log_error(
                 "library",
-                "Could not save tags: no song loaded or invalid form",
+                "Could not save tags: no song loaded, invalid form or another save running",
             );
             self.as_mut()
                 .set_song_tags_error(QString::from(SAVE_FAILED));
@@ -328,8 +337,6 @@ impl qobject::AuthBridge {
                 })
                 .collect();
             show(&before, &songs, &expected, cover.as_ref());
-            // A form opened during the save must not show the old tags.
-            store_tags(&expected);
             shared_runtime().block_on(publish(&qt_thread));
 
             let original = songs.clone();
@@ -344,6 +351,7 @@ impl qobject::AuthBridge {
                 show(&before, &original, &songs, cover.as_ref());
             }
             store_tags(&songs);
+            drop(saving);
             if saved > 0 || !with_new_cover.is_empty() {
                 log_info(
                     "library",

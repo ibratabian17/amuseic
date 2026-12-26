@@ -173,19 +173,19 @@ pub(crate) fn fetch_song_tags(
 }
 
 /// Saves the edits that change something, all in one request. Calls `on_saved` with the
-/// DAAP ID of each saved song, also when Apple rejects others.
+/// DAAP ID of each saved song and returns the titles of those Apple rejected.
 pub(crate) fn edit_song_tags(
     client: *mut aauth_client,
     session: *mut aauth_store_session,
     edits: &[DaapSongTagsEdit],
     on_saved: &mut dyn FnMut(u32),
-) -> Result<(), AppleStoreError> {
+) -> Result<Vec<String>, AppleStoreError> {
     let (changed, items): (Vec<_>, Vec<_>) = edits
         .iter()
         .filter_map(|edit| Some((edit, build_song_edit(edit)?)))
         .unzip();
     if items.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let (daap, db_id, revision) = open_session_and_db(client, session)?;
     let url = format!(
@@ -201,16 +201,10 @@ pub(crate) fn edit_song_tags(
         if is_saved(&reply, edit.daap_id) {
             on_saved(edit.daap_id);
         } else {
-            rejected.push(edit.original.title.as_str());
+            rejected.push(edit.original.title.clone());
         }
     }
-    if rejected.is_empty() {
-        return Ok(());
-    }
-    Err(AppleStoreError::Store(format!(
-        "Apple did not save: {}",
-        rejected.join(", ")
-    )))
+    Ok(rejected)
 }
 
 #[cfg(test)]

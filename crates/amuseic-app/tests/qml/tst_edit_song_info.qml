@@ -70,6 +70,16 @@ Item {
             compare(saved.map(song => song.track_number), [1, 5])
         }
 
+        function test_aPastedTracklistDoesNotStayForTheNextAlbum() {
+            form.tagsJson = fromLibrary
+            inputShowing("Eraser")
+            const tracklist = descendants(form, item => item.Accessible.name === "Amuseic.EditInfo.Tool.Tracklist" && item.cursorPosition !== undefined)[0]
+            tracklist.text = "1. Old album"
+            form.tagsJson = ""
+            form.tagsJson = fromLibrary
+            compare(tracklist.text, "")
+        }
+
         function test_aTracklistOfAnotherLengthIsReported() {
             form.titleTool = (tool, songs) => JSON.stringify({ songs: JSON.parse(songs), unmatched: [], listed: 3 })
             form.tagsJson = fromLibrary

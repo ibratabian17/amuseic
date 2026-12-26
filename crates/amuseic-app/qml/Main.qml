@@ -1154,7 +1154,8 @@ ApplicationWindow {
             if (!pageModel.loading && (
                 pageModel.route_kind === "library"
                 || (pageModel.route_kind === "playlist" && pageModel.resource_id.startsWith("p."))
-                || (tagsEdited && /^\/library\/(albums|artists)\//.test(Router.currentPath))
+                || /^\/library\/artists?\//.test(Router.currentPath)
+                || (tagsEdited && /^\/library\/albums?\//.test(Router.currentPath))
             )) {
                 pageModel.load_route(Router.currentPath)
             }

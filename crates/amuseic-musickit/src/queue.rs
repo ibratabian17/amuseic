@@ -117,6 +117,7 @@ impl QueueManager {
                     item.album_name = track.album_name.clone();
                     item.album_id = track.album_id.clone();
                     item.artwork_url = track.artwork_url.clone();
+                    item.artwork_colors = track.artwork_colors.clone();
                     item.track_number = track.track_number;
                     item.disc_number = track.disc_number;
                 }
@@ -632,6 +633,24 @@ mod tests {
 
     fn ids(q: &QueueManager) -> Vec<&str> {
         q.items.iter().map(|i| i.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_new_cover_replaces_the_colors_of_the_old_one() {
+        let mut queued = make_item("i.1");
+        queued.artwork_colors = vec!["112233".into()];
+        let mut q = QueueManager {
+            items: Arc::new(vec![Arc::new(queued)]),
+            ..Default::default()
+        };
+        q.update_song_tags(&[TrackItem {
+            id: "i.1".into(),
+            artwork_url: "new.webp".into(),
+            artwork_colors: vec!["445566".into()],
+            ..Default::default()
+        }]);
+        assert_eq!(q.items[0].artwork_url, "new.webp");
+        assert_eq!(q.items[0].artwork_colors, ["445566"]);
     }
 
     #[test]

@@ -1161,6 +1161,9 @@ async fn try_run_daap_sync(
 
             if !is_full {
                 fill_covers_of_new_songs(client, lang, &mut incoming_songs).await;
+                if !is_current_epoch(epoch) {
+                    return Ok(());
+                }
             }
             let (songs, mut id_map) =
                 store.apply_daap_songs_sync(incoming_songs, &removed_ids, is_full);

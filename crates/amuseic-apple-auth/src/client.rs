@@ -901,7 +901,7 @@ impl AppleMusicStore {
     }
 
     /// Reads the tags of each library song, in the order of `daap_ids`. Calls `on_song`
-    /// before each one and stops with an error when it returns false.
+    /// after each one and stops with an error when it returns false.
     pub fn daap_song_tags(
         &self,
         daap_ids: &[u32],
@@ -936,6 +936,7 @@ impl AppleMusicStore {
         on_saved: &mut dyn FnMut(u32),
     ) -> Result<usize, AppleStoreError> {
         let mut saved = 0;
+        let mut rejected = Vec::new();
         for edits in edits.chunks(SONG_EDITS_PER_REQUEST) {
             let mut guard = self
                 .inner
@@ -945,7 +946,7 @@ impl AppleMusicStore {
             if state.session.is_null() {
                 return Err(AppleStoreError::NotSignedIn);
             }
-            crate::daap::tags::edit_song_tags(
+            rejected.extend(crate::daap::tags::edit_song_tags(
                 state.client,
                 state.session,
                 edits,
@@ -953,10 +954,16 @@ impl AppleMusicStore {
                     saved += 1;
                     on_saved(daap_id);
                 },
-            )?;
+            )?);
             checkpoint_state(state.client, state.session, &self.state_path)?;
         }
-        Ok(saved)
+        if rejected.is_empty() {
+            return Ok(saved);
+        }
+        Err(AppleStoreError::Store(format!(
+            "Apple did not save: {}",
+            rejected.join(", ")
+        )))
     }
 
     pub fn daap_set_playlist_liked_state(
