@@ -580,7 +580,7 @@ impl SingModeEngine {
                     ort::ep::OpenVINO::default().build(),
                 ];
                 let try_linux_hw = || -> ort::Result<Session> {
-                    Session::builder(&env)?
+                    Session::builder(env)?
                         .with_optimization_level(
                             ort::session::builder::GraphOptimizationLevel::Level3,
                         )?
