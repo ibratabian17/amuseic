@@ -15,6 +15,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const AUDIO_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// How long Apple may go without handing out new work.
 const IDLE_LIMIT: Duration = Duration::from_secs(10 * 60);
+/// Work replies sent for one song before giving up.
+const MAX_ANSWERS: u32 = 50;
 const STATUS_CHECKS: u32 = 10;
 const STATUS_RETRY_LATER: i64 = 4010;
 
@@ -149,6 +151,7 @@ fn do_work(
     let mut sequence = int(0);
     let mut answers: Vec<Value> = Vec::new();
     let mut last_work = Instant::now();
+    let mut answered = 0;
     loop {
         let mut request = session.envelope();
         request.insert("session-id".into(), session_id.clone());
@@ -189,6 +192,10 @@ fn do_work(
             return Ok(());
         }
         if !answers.is_empty() {
+            answered += 1;
+            if answered > MAX_ANSWERS {
+                return Err(store_error("Apple keeps asking for the same song"));
+            }
             last_work = Instant::now();
         } else if last_work.elapsed() > IDLE_LIMIT {
             return Err(store_error("Apple stopped processing the uploaded song"));
@@ -491,29 +498,36 @@ fn content_hash(song: &SongUpload) -> Result<String, AppleStoreError> {
     let data = match song.format {
         SongUploadFormat::Mp3 => &song.audio,
         SongUploadFormat::M4a => mp4_audio_data(&song.audio)
-            .ok_or_else(|| store_error("The M4A file has no audio data"))?,
+            .ok_or_else(|| store_error("The M4A file does not hold its audio in one part"))?,
     };
     Ok(sha256_hex(data).to_uppercase())
 }
 
+/// `None` when the file has no audio data, or has it in several parts, for which Apple's hash
+/// is not known.
 fn mp4_audio_data(file: &[u8]) -> Option<&[u8]> {
     let mut rest = file;
-    loop {
-        let size = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?);
-        let (header, size) = match size {
-            0 => (8, rest.len()),
-            1 => {
-                let size = u64::from_be_bytes(rest.get(8..16)?.try_into().ok()?);
-                (16, usize::try_from(size).ok()?)
-            }
-            size => (8, usize::try_from(size).ok()?),
-        };
-        let content = rest.get(header..size)?;
-        if rest.get(4..8)? == b"mdat" {
-            return Some(content);
+    let mut found = None;
+    while let Some((kind, content, next)) = next_atom(rest) {
+        if kind == b"mdat" && found.replace(content).is_some() {
+            return None;
         }
-        rest = &rest[size..];
+        rest = next;
     }
+    found
+}
+
+/// The type and content of the first atom in `data`, and what follows it.
+fn next_atom(data: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+    let (header, size) = match u32::from_be_bytes(data.get(..4)?.try_into().ok()?) {
+        0 => (8, data.len()),
+        1 => {
+            let size = u64::from_be_bytes(data.get(8..16)?.try_into().ok()?);
+            (16, usize::try_from(size).ok()?)
+        }
+        size => (8, usize::try_from(size).ok()?),
+    };
+    Some((data.get(4..8)?, data.get(header..size)?, &data[size..]))
 }
 
 fn registered_id(fields: &Dictionary) -> Result<u32, AppleStoreError> {
@@ -681,6 +695,13 @@ mod tests {
 
         let no_audio = atom(b"ftyp", b"M4A ");
         assert!(content_hash(&song(SongUploadFormat::M4a, &no_audio)).is_err());
+        let twice = [atom(b"mdat", b"so"), atom(b"mdat", b"und")].concat();
+        assert!(content_hash(&song(SongUploadFormat::M4a, &twice)).is_err());
+        let padded = [atom(b"mdat", b"sound"), vec![0; 3]].concat();
+        assert_eq!(
+            content_hash(&song(SongUploadFormat::M4a, &padded)).unwrap(),
+            expected
+        );
     }
 
     #[test]

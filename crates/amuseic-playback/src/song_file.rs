@@ -3,10 +3,11 @@
 use amuseic_apple_auth::{SongUpload, SongUploadFormat};
 use std::io::Cursor;
 use std::path::Path;
+use symphonia::core::codecs::CodecParameters;
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_MP3};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, Track, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{
     MetadataOptions, MetadataRevision, StandardTag, StandardVisualKey, Visual,
@@ -54,6 +55,10 @@ fn parse(file_name: &str, audio: Vec<u8>) -> Result<SongFile, SongFileError> {
             MetadataOptions::default(),
         )
         .map_err(|_| SongFileError::Unsupported)?;
+    let is_video = |track: &Track| matches!(track.codec_params, Some(CodecParameters::Video(_)));
+    if reader.tracks().iter().any(is_video) {
+        return Err(SongFileError::Unsupported);
+    }
     let track = reader
         .default_track(TrackType::Audio)
         .ok_or(SongFileError::Unsupported)?;

@@ -62,11 +62,12 @@ impl qobject::AuthBridge {
                     errors.push(json!({ "file": file.to_string_lossy(), "key": key }));
                 }
             }
-            if uploaded {
+            let same_account = is_current_epoch(epoch);
+            if uploaded && same_account {
                 spawn_library_sync_after_change();
             }
             let _ = qt_thread.queue(move |mut qobj| {
-                if !errors.is_empty() {
+                if !errors.is_empty() && same_account {
                     let errors = serde_json::Value::from(errors).to_string();
                     qobj.as_mut().set_song_upload_errors(QString::from(&errors));
                 }

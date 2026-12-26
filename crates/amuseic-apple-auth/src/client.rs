@@ -646,7 +646,7 @@ impl AppleMusicStore {
     /// after Apple listed it is removed again. Takes as long as the upload does, and leaves
     /// the Apple session free for other requests in the meantime.
     pub fn upload_song(&self, song: &crate::SongUpload) -> Result<u32, AppleStoreError> {
-        let (guid, bag, (cuid, troveid)) = self.with_signed_in(|state| {
+        let (account, guid, bag, (cuid, troveid)) = self.with_signed_in(|state| {
             let guid = session_guid(state.session)?;
             let bag = crate::cloud_bag::fetch_store_bag_plist(state.client, state.session)?;
             let bag = crate::cloud_bag::unwrap_store_bag_dict(&bag)?;
@@ -663,8 +663,17 @@ impl AppleMusicStore {
                 &guid,
                 &mut state.cloud_client_info,
             )?;
-            Ok((guid, bag, ids))
+            checkpoint_state(state.client, state.session, &self.state_path)?;
+            Ok((state.account_id.clone(), guid, bag, ids))
         })?;
+        // The user can switch accounts during the upload.
+        let same_account = |state: &InnerState| {
+            if state.account_id == account {
+                Ok(())
+            } else {
+                Err(AppleStoreError::NotSignedIn)
+            }
+        };
         let session = crate::song_upload::UploadSession {
             guid,
             bag,
@@ -672,6 +681,7 @@ impl AppleMusicStore {
             troveid,
             store_headers: &|url| {
                 self.with_signed_in(|state| {
+                    same_account(state)?;
                     collect_store_headers(state.client, state.session, url, &[])
                 })
             },
@@ -680,7 +690,9 @@ impl AppleMusicStore {
         let mut registered = None;
         let result = crate::song_upload::upload(session, song, &mut |id| registered = Some(id));
         if let (Err(err), Some(id)) = (&result, registered)
-            && let Err(cleanup) = self.daap_delete_from_library("song", "", &[id])
+            && let Err(cleanup) = self
+                .with_signed_in(|state| same_account(state))
+                .and_then(|()| self.daap_delete_from_library("song", "", &[id]))
         {
             return Err(AppleStoreError::Store(format!(
                 "{err}; the song stays in the library without audio: {cleanup}"
@@ -701,9 +713,7 @@ impl AppleMusicStore {
         if state.session.is_null() {
             return Err(AppleStoreError::NotSignedIn);
         }
-        let result = run(state)?;
-        checkpoint_state(state.client, state.session, &self.state_path)?;
-        Ok(result)
+        run(state)
     }
 
     pub fn upload_playlist_artwork(

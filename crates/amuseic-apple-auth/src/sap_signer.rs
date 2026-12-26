@@ -200,15 +200,21 @@ fn with_fresh_bag<'a>(
     state: &'a mut Option<SapSignerState>,
     http: &reqwest::blocking::Client,
 ) -> Result<&'a mut SapSignerState, AppleStoreError> {
-    let session = match state.take() {
-        Some(fresh) if fresh.bag_fetched_at.elapsed() < BAG_TTL => return Ok(state.insert(fresh)),
-        stale => stale.and_then(|stale| stale.session),
+    let current = match state.take() {
+        Some(fresh) if fresh.bag_fetched_at.elapsed() < BAG_TTL => fresh,
+        stale => match fetch_store_bag_dict(http) {
+            Ok(bag) => SapSignerState {
+                bag,
+                bag_fetched_at: Instant::now(),
+                session: stale.and_then(|stale| stale.session),
+            },
+            Err(err) => {
+                *state = stale;
+                return Err(err);
+            }
+        },
     };
-    Ok(state.insert(SapSignerState {
-        bag: fetch_store_bag_dict(http)?,
-        bag_fetched_at: Instant::now(),
-        session,
-    }))
+    Ok(state.insert(current))
 }
 
 fn build_http_client() -> Result<reqwest::blocking::Client, AppleStoreError> {

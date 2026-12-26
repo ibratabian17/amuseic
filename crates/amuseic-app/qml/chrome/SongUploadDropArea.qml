@@ -6,9 +6,13 @@ DropArea {
     id: root
     signal songsDropped(var urls)
 
-    onEntered: (drag) => { drag.accepted = drag.hasUrls }
+    function holdsFiles(urls) {
+        return urls.length > 0 && urls.every(url => String(url).startsWith("file:"))
+    }
+
+    onEntered: (drag) => { drag.accepted = holdsFiles(drag.urls) }
     onDropped: (drop) => {
-        if (!drop.hasUrls) return
+        if (!holdsFiles(drop.urls)) return
         drop.accept(Qt.CopyAction)
         root.songsDropped(drop.urls)
     }

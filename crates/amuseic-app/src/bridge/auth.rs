@@ -570,6 +570,7 @@ impl qobject::AuthBridge {
                 qobj.as_mut()
                     .set_social_search_results_json(QString::from("[]"));
                 qobj.as_mut().set_social_search_busy(false);
+                qobj.as_mut().set_song_upload_errors(QString::default());
                 log_info("auth", "Signed out");
             });
         });
