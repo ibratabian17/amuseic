@@ -139,6 +139,12 @@ Item {
             compare(page.sortedTracks.length, 0)
             page.foundSongs = { query: "late", songs: [{ id: "i.late", title: "Late Song" }] }
             compare(page.sortedTracks[0].id, "i.late")
+            const loaded = page.tracks
+            page.tracks = []
+            compare(page.sortedTracks[0].id, "i.late")
+            page.tracks = loaded
+            page.foundSongs = { query: "other", songs: [{ id: "i.other", title: "Other" }] }
+            compare(page.sortedTracks.length, 0)
             page.libraryRevision++
             compare(findSpy.count, 2)
             page.searchQuery = ""

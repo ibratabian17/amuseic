@@ -146,6 +146,10 @@ pub struct LibraryStore {
     hidden: RwLock<HashSet<String>>,
 }
 
+fn is_hidden_song(hidden: &HashSet<String>, ids: [&str; 3]) -> bool {
+    ids.into_iter().any(|id| hidden.contains(id))
+}
+
 impl LibraryStore {
     pub fn new(base_app_support_dir: Option<PathBuf>) -> Self {
         Self {
@@ -2096,9 +2100,7 @@ impl LibraryStore {
     fn without_hidden_songs(&self, mut tracks: Vec<TrackItem>) -> Vec<TrackItem> {
         let hidden = self.hidden.read().unwrap_or_else(|e| e.into_inner());
         tracks.retain(|track| {
-            ![&track.id, &track.catalog_id, &track.album_id]
-                .into_iter()
-                .any(|id| hidden.contains(id))
+            !is_hidden_song(&hidden, [&track.id, &track.catalog_id, &track.album_id])
         });
         tracks
     }
@@ -3452,9 +3454,7 @@ impl LibraryStore {
         let found = songs
             .iter()
             .filter(|song| {
-                ![song.id(), song.catalog_id(), song.album_id()]
-                    .into_iter()
-                    .any(|id| hidden.contains(id))
+                !is_hidden_song(&hidden, [song.id(), song.catalog_id(), song.album_id()])
             })
             .filter(|song| {
                 [song.title(), song.artist_name(), song.album_name()]
@@ -5887,6 +5887,33 @@ mod tests {
     }
 
     #[test]
+    fn search_matches_every_field_and_hidden_songs_do_not_use_up_the_limit() {
+        let base = temp_base("songs-containing");
+        let store = LibraryStore::new(Some(base.clone()));
+        let song = |id: &str| TrackItem {
+            in_library: true,
+            artist_name: "Some Artist".into(),
+            album_name: "An Album".into(),
+            genre_names: vec!["Jazz".into()],
+            ..daap_track(id, "Tune")
+        };
+        let (_, id_map) =
+            store.apply_daap_songs_sync(vec![(1, song("i.1")), (2, song("i.2"))], &[], true);
+        store.record_daap_commit(1, Some(id_map), None, "en-GB", 1, true);
+
+        for text in ["tune", "some art", "an alb", "jazz"] {
+            assert_eq!(store.songs_containing(text, 9).unwrap().len(), 2, "{text}");
+        }
+        let first = store.songs_containing("tune", 1).unwrap();
+        assert_eq!(first.len(), 1);
+        store.hide_item(&first[0].id);
+        let next = store.songs_containing("tune", 1).unwrap();
+        assert_eq!(next.len(), 1);
+        assert_ne!(next[0].id, first[0].id);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
     fn playlist_only_songs_show_in_their_playlist_as_not_in_the_library() {
         let base = temp_base("playlist-only");
         let store = LibraryStore::new(Some(base.clone()));
@@ -5925,9 +5952,6 @@ mod tests {
         assert_eq!(reopened.songs_window(0, 9).unwrap().1, 1);
         assert_eq!(reopened.songs_containing("owne", 9).unwrap().len(), 1);
         assert!(reopened.songs_containing("playlist", 9).unwrap().is_empty());
-        reopened.hide_item("i.1");
-        assert!(reopened.songs_containing("owne", 9).unwrap().is_empty());
-        reopened.show_item("i.1");
 
         reopened.apply_daap_playlist_only_sync(HashMap::new(), [2], false);
         assert_eq!(rows(&reopened)[1], (String::new(), true));

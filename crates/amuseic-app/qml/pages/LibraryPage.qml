@@ -330,8 +330,8 @@ ColumnLayout {
     }
 
     readonly property var sortedTracks: {
-        if (isArtistsSplitView || !Array.isArray(tracks) || tracks.length === 0) return []
         let list = showsFoundSongs ? foundSongs.songs : tracks
+        if (isArtistsSplitView || !Array.isArray(list) || list.length === 0) return []
         if (favoritesOnly) {
             list = list.filter(t => !!t.is_favorited)
         }

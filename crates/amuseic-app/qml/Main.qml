@@ -1823,7 +1823,7 @@ ApplicationWindow {
                     PageModel {
                         id: pageModel
                         onTracks_jsonChanged: entryHost.parsedTracks = root.safeJsonArray(pageModel.tracks_json)
-                        onLibrary_songs_found: (query, songs) => entryHost.foundSongs = { query: query, songs: root.safeJsonArray(songs) }
+                        onLibrary_songs_found: (query, songs) => entryHost.foundSongs = { query: query, songs: root.withItemRatings(root.safeJsonArray(songs)) }
                         onLibrary_songs_appended: (songs) => entryHost.parsedTracks = entryHost.parsedTracks.concat(root.safeJsonArray(songs))
                         onResolved_route: (route) => {
                             if (route && route.length > 0) {
@@ -2580,6 +2580,7 @@ ApplicationWindow {
                                 foundSongs: entryHost.foundSongs
                                 libraryRevision: authBridge.library_revision + authBridge.song_tags_revision
                                 onFindSongsRequested: (query) => pageModel.find_library_songs(query)
+                                onSongQueryChanged: entryHost.foundSongs = null
                                 onSelectLibraryArtistRequested: (aid) => pageModel.load_library_artist_detail(aid)
                                 onLoadMoreSongsRequested: pageModel.load_more_library_songs()
                                 onItemActivated: (path) => Router.navigate(path, pageFlickable.contentY)
@@ -4838,19 +4839,22 @@ ApplicationWindow {
         root.itemRatings = Object.assign({}, root.itemRatings, { [id]: rating })
     }
 
+    // The stored library learns about a new rating only at the next sync.
+    function withItemRatings(songs) {
+        return songs.map(s => {
+            const rating = root.itemRatings[s.id] ?? root.itemRatings[s.catalog_id]
+            return rating === undefined ? s : Object.assign({}, s, { is_favorited: rating === 1 })
+        })
+    }
+
     function setItemRating(id, rating) {
         const favorited = rating === 1
         if (id === pageModel.resource_id) pageModel.set_header_favorited(favorited)
         if (id === playerBridge.track_id) playerBridge.set_track_favorited(favorited)
         pageModel.set_track_item_favorited(id, favorited)
-        const found = root.activeEntry ? root.activeEntry.foundSongs : null
-        if (found) {
-            root.activeEntry.foundSongs = {
-                query: found.query,
-                songs: found.songs.map(s => s.id === id || s.catalog_id === id ? Object.assign({}, s, { is_favorited: favorited }) : s)
-            }
-        }
         rememberItemRating(id, rating)
+        const found = root.activeEntry ? root.activeEntry.foundSongs : null
+        if (found) root.activeEntry.foundSongs = { query: found.query, songs: withItemRatings(found.songs) }
     }
 
     function promptExplicitRestriction(mode, retryFn) {
