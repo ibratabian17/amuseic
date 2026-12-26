@@ -2567,7 +2567,7 @@ mod tests {
 
     #[test]
     fn uploaded_cover_survives_catalog_metadata() {
-        let upload = "https://blob/a?X-Amz-Date=20261223T100000Z&X-Amz-Expires=86400";
+        let upload = "https://store-033.blobstore.apple.com/a?X-Amz-Date=20261223T100000Z&X-Amz-Expires=86400";
         let mut catalog = album_page("Eraserhead", "catalog.webp");
         catalog.video_url = "motion.m3u8".into();
         catalog.hero_artwork_url = "hero.webp".into();
