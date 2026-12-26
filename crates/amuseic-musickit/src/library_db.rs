@@ -2792,4 +2792,30 @@ mod tests {
         assert!(!loaded.get(0).unwrap().to_track().is_unavailable);
         assert!(loaded.get(1).unwrap().to_track().is_unavailable);
     }
+
+    #[test]
+    fn changing_a_song_writes_no_more_in_a_large_library() {
+        let writes_for_library_of = |count: u32| {
+            let db = LibraryDb::open(None).expect("open in-memory ML3 db");
+            let song = |n: u32| TrackItem {
+                id: format!("i.{n}"),
+                title: format!("Song {n}"),
+                ..Default::default()
+            };
+            let mut builder = SongListBuilder::default();
+            (1..=count).for_each(|n| builder.push(&song(n)));
+            let id_map = (1..=count).map(|n| (n, format!("i.{n}"))).collect();
+            db.save_songs(&builder.finish(), &id_map)
+                .expect("save songs");
+
+            let total = || db.conn.lock().unwrap().total_changes();
+            let before = total();
+            db.change_songs(&HashSet::from(["i.1".into()]), &[(2, song(2))])
+                .expect("change songs");
+            let writes = total() - before;
+            assert_eq!(db.load_songs().expect("load songs").len() as u32, count - 1);
+            writes
+        };
+        assert_eq!(writes_for_library_of(3), writes_for_library_of(300));
+    }
 }

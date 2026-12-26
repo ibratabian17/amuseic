@@ -912,7 +912,7 @@ impl qobject::AuthBridge {
             }
             if failed > 0 {
                 queue_library_toast(&qt_thread, "Amuseic.Library.RemoveFailed");
-                super::song_tags::publish(&qt_thread);
+                super::song_tags::publish(&qt_thread).await;
             }
             if !removed {
                 return;
