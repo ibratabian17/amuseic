@@ -5,7 +5,7 @@ use crate::cloud_bag::resolve_cloud_bag_urls;
 use crate::ffi::{aauth_client, aauth_store_session};
 use std::collections::HashMap;
 
-const DAAP_ITEMS_META: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap.itemkind,dmap.itemdateadded,daap.songdatemodified,daap.songartist,daap.songalbum,daap.songalbumartist,daap.songgenre,daap.songcomposer,daap.songcompilation,daap.songtime,daap.songtracknumber,daap.songdiscnumber,daap.songuserrating,daap.songcontentrating,com.apple.itunes.cloud-id,com.apple.itunes.adam-id,com.apple.itunes.store.subscription-adam-id,com.apple.itunes.store.asset-adam-id,com.apple.itunes.store.reporting-adam-id,com.apple.itunes.store.universal-library-id,com.apple.itunes.extended-media-kind,com.apple.itunes.liked-state,com.apple.itunes.store.cloud-album-id,com.apple.itunes.store.cloud-artist-id,com.apple.itunes.store.is-playlist-only";
+const DAAP_ITEMS_META: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap.itemkind,dmap.itemdateadded,daap.songdatemodified,daap.songartist,daap.songalbum,daap.songalbumartist,daap.songgenre,daap.songcomposer,daap.songcompilation,daap.songtime,daap.songtracknumber,daap.songtrackcount,daap.songdiscnumber,daap.songdisccount,daap.songyear,daap.songcomment,daap.songuserrating,daap.songcontentrating,com.apple.itunes.cloud-id,com.apple.itunes.adam-id,com.apple.itunes.store.subscription-adam-id,com.apple.itunes.store.asset-adam-id,com.apple.itunes.store.reporting-adam-id,com.apple.itunes.store.universal-library-id,com.apple.itunes.extended-media-kind,com.apple.itunes.liked-state,com.apple.itunes.store.cloud-album-id,com.apple.itunes.store.cloud-artist-id,com.apple.itunes.store.is-playlist-only";
 const DAAP_ITEMS_META_MINIMAL: &str = "dmap.itemid,dmap.itemavailable,dmap.itemname,dmap.itemkind,dmap.itemdateadded,daap.songdatemodified,daap.songartist,daap.songalbum,daap.songalbumartist,daap.songtime,daap.songtracknumber,daap.songdiscnumber,com.apple.itunes.adam-id,com.apple.itunes.store.subscription-adam-id,com.apple.itunes.store.universal-library-id,com.apple.itunes.extended-media-kind,com.apple.itunes.liked-state";
 const DAAP_CONTAINERS_META_FALLBACK: &str = "dmap.itemid,dmap.itemname,dmap.itemhidden,dmap.parentcontainerid,dmap.itemdateadded,daap.baseplaylist,com.apple.itunes.cloud-id,com.apple.itunes.is-folder,com.apple.itunes.liked-state,com.apple.itunes.store.universal-library-id";
 
@@ -46,7 +46,8 @@ pub struct DaapTrack {
     pub contributor_handle: String,
     pub contributor_artwork_url: String,
     pub reactions: Vec<String>,
-    pub artwork_colors: Vec<String>,
+    /// What the Edit Info form shows. `None` when the request left some of the tags out.
+    pub tags: Option<super::DaapSongTags>,
 }
 
 impl DaapTrack {
@@ -407,19 +408,19 @@ pub(crate) fn sync_library(
 fn fetch_around_refused<T>(
     ids: &[u32],
     fetch: &mut impl FnMut(&[u32]) -> Result<HashMap<String, T>, AppleStoreError>,
-) -> HashMap<String, T> {
+) -> Result<HashMap<String, T>, AppleStoreError> {
     match fetch(ids) {
-        Ok(found) => found,
-        Err(AppleStoreError::Store(reason)) if ids.len() > 1 && reason.contains("HTTP 500") => {
+        Err(AppleStoreError::Store(reason)) if reason.contains("HTTP 500") => {
+            if ids.len() < 2 {
+                eprintln!("[amuseic-daap] Apple refused the cover of {ids:?}: {reason}");
+                return Ok(HashMap::new());
+            }
             let (left, right) = ids.split_at(ids.len() / 2);
-            let mut found = fetch_around_refused(left, fetch);
-            found.extend(fetch_around_refused(right, fetch));
-            found
+            let mut found = fetch_around_refused(left, fetch)?;
+            found.extend(fetch_around_refused(right, fetch)?);
+            Ok(found)
         }
-        Err(err) => {
-            eprintln!("[amuseic-daap] item cloud-artwork-info failed for {ids:?}: {err}");
-            HashMap::new()
-        }
+        result => result,
     }
 }
 
@@ -456,7 +457,7 @@ pub(crate) fn fetch_items_artwork(
     for chunk in ids.chunks(50) {
         let art_map = fetch_around_refused(chunk, &mut |ids| {
             fetch_cloud_artwork_info(&daap, db_id, 2, ids, &[])
-        });
+        })?;
         for (key, entries) in art_map {
             let (url, bg) = extract_artwork_url_and_bg(&entries);
             if !url.is_empty() || !bg.is_empty() {
@@ -672,7 +673,12 @@ pub(crate) fn fetch_items_all(
             eprintln!(
                 "[amuseic-daap] primary items meta failed ({first_err}); retrying with minimal meta"
             );
-            fetch_items_with_meta(daap, db_id, revision, delta, DAAP_ITEMS_META_MINIMAL)
+            let (mut items, deleted) =
+                fetch_items_with_meta(daap, db_id, revision, delta, DAAP_ITEMS_META_MINIMAL)?;
+            for item in &mut items {
+                item.tags = None;
+            }
+            Ok((items, deleted))
         }
     }
 }
@@ -1077,7 +1083,10 @@ fn parse_items_response_page(data: &[u8]) -> (Vec<DaapTrack>, Vec<u32>, Option<S
 }
 
 fn parse_track_mlit(buf: &[u8]) -> Option<DaapTrack> {
-    let mut track = DaapTrack::default();
+    let mut track = DaapTrack {
+        tags: super::DaapSongTags::from_item(buf).ok(),
+        ..Default::default()
+    };
     for (tag, val) in dmap::iter_atoms(buf) {
         match &tag {
             b"miid" => {
@@ -2208,6 +2217,18 @@ mod tests {
     }
 
     #[test]
+    fn a_synced_song_carries_the_tags_of_the_edit_form() {
+        let mut song = Vec::new();
+        dmap::push_atom(&mut song, b"miid", &7u32.to_be_bytes());
+        dmap::push_atom(&mut song, b"minm", b"Azizam");
+        dmap::push_atom(&mut song, b"asyr", &2025u16.to_be_bytes());
+        dmap::push_atom(&mut song, b"astc", &13u16.to_be_bytes());
+        let tags = parse_track_mlit(&song).unwrap().tags.unwrap();
+        assert_eq!((tags.year, tags.track_count), (2025, 13));
+        assert_eq!(tags.comment, "");
+    }
+
+    #[test]
     fn a_refused_song_does_not_cost_the_others_their_covers() {
         let mut fetch = |ids: &[u32]| {
             if ids.iter().any(|id| [3, 7].contains(id)) {
@@ -2216,7 +2237,10 @@ mod tests {
             Ok(ids.iter().map(|id| (id.to_string(), ())).collect())
         };
         let ids: Vec<u32> = (1..=8).collect();
-        let mut found: Vec<_> = fetch_around_refused(&ids, &mut fetch).into_keys().collect();
+        let mut found: Vec<_> = fetch_around_refused(&ids, &mut fetch)
+            .unwrap()
+            .into_keys()
+            .collect();
         found.sort();
         assert_eq!(found, ["1", "2", "4", "5", "6", "8"]);
     }
@@ -2228,7 +2252,7 @@ mod tests {
             requests += 1;
             Err(AppleStoreError::Transport("offline".into()))
         });
-        assert!(found.is_empty());
+        assert!(found.is_err());
         assert_eq!(requests, 1);
     }
 

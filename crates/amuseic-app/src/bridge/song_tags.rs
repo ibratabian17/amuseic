@@ -4,7 +4,7 @@ use super::state::{
     shared_library_store, shared_runtime,
 };
 use amuseic_api::endpoints;
-use amuseic_apple_auth::{AppleStoreError, DaapSongTags, DaapSongTagsEdit, DaapTrack};
+use amuseic_apple_auth::{AppleStoreError, DaapSongTags, DaapSongTagsEdit};
 use amuseic_core::artwork::{ArtworkFormat, format_artwork_url_js, is_custom_artwork};
 use amuseic_core::models::TrackItem;
 use amuseic_core::song_list::SongList;
@@ -40,41 +40,13 @@ fn suggested_songs() -> Option<Arc<SongList>> {
     songs.clone()
 }
 
-/// Tags as Apple last returned or saved them, by DAAP ID, so a form opens again without
-/// asking Apple.
-static KNOWN_TAGS: Mutex<Option<HashMap<u32, KnownTags>>> = Mutex::new(None);
-
-struct KnownTags {
-    tags: DaapSongTags,
-    /// Saved from this app, so the next sync reports a change that is already here.
-    saved_here: bool,
-}
-
-fn with_known_tags<T>(read: impl FnOnce(&mut HashMap<u32, KnownTags>) -> T) -> T {
-    let mut known = KNOWN_TAGS.lock().unwrap_or_else(|e| e.into_inner());
-    read(known.get_or_insert_default())
-}
-
-/// Call with the songs a sync reports as changed.
-pub(super) fn forget_changed_tags(changed: &[DaapTrack]) {
-    with_known_tags(|known| {
-        for song in changed {
-            if let Some(tags) = known.get_mut(&song.daap_id)
-                && !std::mem::take(&mut tags.saved_here)
-            {
-                known.remove(&song.daap_id);
-            }
-        }
-    });
-}
-
 /// A song open in the Edit Info form.
 #[derive(Clone)]
 pub(super) struct LoadedSongTags {
     id: String,
     daap_id: u32,
     tags: DaapSongTags,
-    /// False while `tags` come from the library, which lacks some; see [`LIBRARY_LACKS`].
+    /// False while `tags` come from the song list, which lacks some; see [`SONG_LIST_LACKS`].
     complete: bool,
     /// Apple Music's own cover, when the song has another one.
     catalog_cover: Option<String>,
@@ -82,8 +54,8 @@ pub(super) struct LoadedSongTags {
     uploaded_cover: Option<String>,
 }
 
-/// Tags the library does not keep. They stay out of the form until Apple returns them.
-const LIBRARY_LACKS: [&str; 5] = [
+/// Tags the song list does not have. They stay out of the form until Apple returns them.
+const SONG_LIST_LACKS: [&str; 5] = [
     "album_artist",
     "comment",
     "year",
@@ -103,13 +75,13 @@ enum NewCover {
 }
 
 impl LoadedSongTags {
-    fn from_library(track: TrackItem, daap_id: u32) -> Self {
-        let known = with_known_tags(|known| known.get(&daap_id).map(|known| known.tags.clone()));
+    /// `synced` are the tags the library sync stored for this song.
+    fn from_library(track: TrackItem, daap_id: u32, synced: Option<DaapSongTags>) -> Self {
         let number = |value: u32| u16::try_from(value).unwrap_or_default();
         Self {
             daap_id,
-            complete: known.is_some(),
-            tags: known.unwrap_or_else(|| DaapSongTags {
+            complete: synced.is_some(),
+            tags: synced.unwrap_or_else(|| DaapSongTags {
                 title: track.title,
                 artist: track.artist_name,
                 album: track.album_name,
@@ -140,7 +112,7 @@ fn form_json(songs: &[LoadedSongTags]) -> QString {
         .map(|song| {
             let mut tags = json!(song.tags);
             if let Some(tags) = tags.as_object_mut().filter(|_| !song.complete) {
-                tags.retain(|tag, _| !LIBRARY_LACKS.contains(&tag.as_str()));
+                tags.retain(|tag, _| !SONG_LIST_LACKS.contains(&tag.as_str()));
             }
             tags
         })
@@ -220,9 +192,13 @@ impl qobject::AuthBridge {
             };
             let cover = QString::from(&tracks[0].0.artwork_url);
             let changed_covers = changed_catalog_covers(&tracks);
+            let daap_ids: Vec<u32> = tracks.iter().map(|(_, daap_id)| *daap_id).collect();
+            let mut synced = shared_library_store().song_tags(&daap_ids);
             let songs: Vec<_> = tracks
                 .into_iter()
-                .map(|(track, daap_id)| LoadedSongTags::from_library(track, daap_id))
+                .map(|(track, daap_id)| {
+                    LoadedSongTags::from_library(track, daap_id, synced.remove(&daap_id))
+                })
                 .collect();
             let missing: Vec<u32> = songs
                 .iter()
@@ -253,11 +229,7 @@ impl qobject::AuthBridge {
             let result = shared_hls_backend().apple_store().daap_song_tags(
                 &missing,
                 &mut |daap_id, tags| {
-                    let known = KnownTags {
-                        tags: tags.clone(),
-                        saved_here: false,
-                    };
-                    with_known_tags(|all| all.insert(daap_id, known));
+                    shared_library_store().save_song_tags([(daap_id, tags)], &[], false);
                     done += 1;
                     let done = done;
                     update(Box::new(move |qobj| qobj.set_song_tags_done(done)));
@@ -360,35 +332,18 @@ impl qobject::AuthBridge {
 
             let original = songs.clone();
             // A form opened during the save must not show the old tags.
-            with_known_tags(|known| {
-                for song in &songs {
-                    known.remove(&song.daap_id);
-                }
-            });
+            store_tags(&expected);
             let (saved, mut result) = save_tags(&mut songs, &edited);
             let mut with_new_cover = Vec::new();
             if let (Ok(()), Some(cover)) = (&result, &cover) {
                 (with_new_cover, result) = save_cover(&mut songs, cover);
             }
-            if result.is_err() {
+            let failed = result.is_err();
+            if failed {
                 shared_library_store().put_songs(&before);
                 show(&before, &original, &songs, cover.as_ref());
             }
-            with_known_tags(|known| {
-                for (song, old) in songs.iter().zip(&original) {
-                    // A load that the save stopped may have added the old tags.
-                    known.remove(&song.daap_id);
-                    if !song.complete {
-                        continue;
-                    }
-                    let tags = KnownTags {
-                        tags: song.tags.clone(),
-                        saved_here: song.tags != old.tags
-                            || song.uploaded_cover != old.uploaded_cover,
-                    };
-                    known.insert(song.daap_id, tags);
-                }
-            });
+            store_tags(&songs);
             if saved > 0 || !with_new_cover.is_empty() {
                 log_info(
                     "library",
@@ -422,10 +377,11 @@ impl qobject::AuthBridge {
                         .library_toast(QString::from(failure.form_message(0))),
                 }
             });
-            publish(&qt_thread);
+            if failed {
+                publish(&qt_thread);
+            }
             if !with_new_cover.is_empty() {
                 show_new_covers(&before, &with_new_cover);
-                publish(&qt_thread);
             }
         });
     }
@@ -453,6 +409,18 @@ fn publish(qt_thread: &CxxQtThread<qobject::AuthBridge>) {
         let next = qobj.song_tags_revision.wrapping_add(1);
         qobj.as_mut().set_song_tags_revision(next);
     });
+}
+
+/// Keeps what the form shows until the next sync. Songs that were not completely loaded are
+/// left out, also when a load that the save stopped had stored their old tags.
+fn store_tags(songs: &[LoadedSongTags]) {
+    let (complete, incomplete): (Vec<_>, Vec<_>) = songs.iter().partition(|song| song.complete);
+    let incomplete: Vec<u32> = incomplete.iter().map(|song| song.daap_id).collect();
+    shared_library_store().save_song_tags(
+        complete.iter().map(|song| (song.daap_id, &song.tags)),
+        &incomplete,
+        false,
+    );
 }
 
 /// Shows `songs`, edited from `original`, in the library and the player. `before` holds the
@@ -749,16 +717,7 @@ mod tests {
             track_number: 3,
             ..Default::default()
         };
-        LoadedSongTags::from_library(track, daap_id)
-    }
-
-    fn know(daap_id: u32, saved_here: bool) {
-        let tags = DaapSongTags {
-            title: "Azizam".into(),
-            year: 2025,
-            ..Default::default()
-        };
-        with_known_tags(|known| known.insert(daap_id, KnownTags { tags, saved_here }));
+        LoadedSongTags::from_library(track, daap_id, None)
     }
 
     #[test]
@@ -768,7 +727,7 @@ mod tests {
         let form: serde_json::Value = serde_json::from_str(&form).unwrap();
         assert_eq!(form[0]["title"], "Azizam");
         assert_eq!(form[0]["track_number"], 3);
-        for tag in LIBRARY_LACKS {
+        for tag in SONG_LIST_LACKS {
             assert!(form[0].get(tag).is_none(), "{tag}");
         }
 
@@ -778,25 +737,18 @@ mod tests {
     }
 
     #[test]
-    fn known_tags_last_until_a_sync_reports_a_change_from_elsewhere() {
-        let changed = |daap_id| {
-            [DaapTrack {
-                daap_id,
-                ..Default::default()
-            }]
+    fn synced_tags_fill_the_form_at_once() {
+        let synced = DaapSongTags {
+            title: "Azizam".into(),
+            year: 2025,
+            ..Default::default()
         };
-        know(2, false);
-        let song = library_song(2);
+        let song = LoadedSongTags::from_library(TrackItem::default(), 2, Some(synced));
         assert!(song.complete);
-        assert_eq!(song.tags.year, 2025);
-        forget_changed_tags(&changed(2));
-        assert!(!library_song(2).complete);
-
-        know(3, true);
-        forget_changed_tags(&changed(3));
-        assert!(library_song(3).complete);
-        forget_changed_tags(&changed(3));
-        assert!(!library_song(3).complete);
+        let form: serde_json::Value =
+            serde_json::from_str(&form_json(&[song]).to_string()).unwrap();
+        assert_eq!(form[0]["year"], 2025);
+        assert_eq!(form[0]["comment"], "");
     }
 
     #[test]

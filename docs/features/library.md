@@ -29,10 +29,10 @@ Music Library in the background. If Apple rejects the save, the songs go back to
 they were and the form opens again with what you typed. Other apps, including Music,
 can take several minutes to show the edit.
 
-The form opens with what your library already knows. Year, album artist, comment and the
-track and disc counts show **…** until Apple returns them, about half a second per song.
-You can edit and save before that. AMuseic remembers these tags until it quits or the song
-changes elsewhere.
+The form opens with every tag filled in, because the library sync stores them. The first sync
+after updating AMuseic reads the whole library once to collect them. Until it finishes, year,
+album artist, comment and the track and disc counts show **…** while they load from Apple. You
+can edit and save before that.
 
 A cover you set can be replaced but not removed. For a song from Apple Music,
 **Restore Original Cover** uploads Apple Music's own cover in its place.

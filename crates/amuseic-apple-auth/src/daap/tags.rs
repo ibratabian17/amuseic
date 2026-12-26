@@ -62,7 +62,7 @@ impl DaapSongTags {
     }
 
     /// Apple leaves out tags that were never set, so an absent tag reads as empty.
-    fn from_item(item: &[u8]) -> Result<Self, AppleStoreError> {
+    pub(super) fn from_item(item: &[u8]) -> Result<Self, AppleStoreError> {
         let field = |tag: [u8; 4]| {
             dmap::iter_atoms(item)
                 .find(|(found, _)| *found == tag)

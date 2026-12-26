@@ -558,6 +558,11 @@ CREATE TABLE IF NOT EXISTS amuseic_collection_cache (
     payload_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS amuseic_song_tags (
+    daap_id INTEGER PRIMARY KEY,
+    tags_json TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS ItemAlbumPid ON item (album_pid ASC);
 CREATE INDEX IF NOT EXISTS ItemArtistPid ON item (item_artist_pid ASC);
 CREATE INDEX IF NOT EXISTS ItemMediaType ON item (media_type ASC, title_order ASC);
@@ -637,6 +642,7 @@ impl LibraryDb {
         for table in [
             "library_property",
             "item",
+            "amuseic_song_tags",
             "item_extra",
             "item_store",
             "item_stats",
@@ -736,6 +742,48 @@ impl LibraryDb {
         let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let tx = conn.transaction()?;
         set_property_tx(&tx, "playlist_only_songs_json", &json)?;
+        tx.commit()
+    }
+
+    /// JSON of the tags of each of these songs that has any stored.
+    pub fn load_song_tags(&self, daap_ids: &[u32]) -> rusqlite::Result<Vec<(u32, String)>> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt =
+            conn.prepare("SELECT tags_json FROM amuseic_song_tags WHERE daap_id = ?1")?;
+        let mut out = Vec::with_capacity(daap_ids.len());
+        for &daap_id in daap_ids {
+            let json = stmt.query_row(params![daap_id], |row| row.get(0));
+            if let Some(json) = json.optional()? {
+                out.push((daap_id, json));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Deletes the tags of `removed`, or of every song when `replace_all`, then stores `tags`.
+    pub fn save_song_tags(
+        &self,
+        tags: &[(u32, String)],
+        removed: &[u32],
+        replace_all: bool,
+    ) -> rusqlite::Result<()> {
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn.transaction()?;
+        if replace_all {
+            tx.execute("DELETE FROM amuseic_song_tags", [])?;
+        }
+        {
+            let mut delete = tx.prepare("DELETE FROM amuseic_song_tags WHERE daap_id = ?1")?;
+            for daap_id in removed {
+                delete.execute(params![daap_id])?;
+            }
+            let mut insert = tx.prepare(
+                "INSERT OR REPLACE INTO amuseic_song_tags (daap_id, tags_json) VALUES (?1, ?2)",
+            )?;
+            for (daap_id, json) in tags {
+                insert.execute(params![daap_id, json])?;
+            }
+        }
         tx.commit()
     }
 

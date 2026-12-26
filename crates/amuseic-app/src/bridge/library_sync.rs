@@ -20,8 +20,9 @@ use amuseic_musickit::library_store::{
     RECENTLY_ADDED_PROBE_LIMIT, now_unix_secs,
 };
 use cxx_qt_lib::QString;
-use std::sync::Arc;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 static LIBRARY_SYNC_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static LIBRARY_SYNC_PERIODIC_STARTED: AtomicBool = AtomicBool::new(false);
@@ -869,6 +870,16 @@ fn spawn_daap_artwork_hydration(
     });
 }
 
+const REFUSED_COVER_RETRY_SECS: u64 = 24 * 60 * 60;
+
+/// Songs that Apple returned no cover for, by DAAP ID, with the time they were asked for.
+/// Asking again at every sync would hold up playback and Edit Info.
+static REFUSED_COVERS: Mutex<BTreeMap<u32, u64>> = Mutex::new(BTreeMap::new());
+
+fn with_refused_covers(change: impl FnOnce(&mut BTreeMap<u32, u64>)) {
+    change(&mut REFUSED_COVERS.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
 /// Renews the signed covers that `hydrate_uploaded_artwork` left, such as a custom cover on
 /// one song of a catalog album.
 async fn renew_song_covers(
@@ -876,19 +887,29 @@ async fn renew_song_covers(
     apple_store: Arc<amuseic_apple_auth::AppleMusicStore>,
     store: &LibraryStore,
 ) {
-    let daap_ids = store.songs_with_expiring_artwork(now_unix_secs());
+    let now = now_unix_secs();
+    let mut daap_ids = store.songs_with_expiring_artwork(now);
+    with_refused_covers(|refused| {
+        refused.retain(|_, asked| now < *asked + REFUSED_COVER_RETRY_SECS);
+        daap_ids.retain(|id| !refused.contains_key(id));
+    });
     if daap_ids.is_empty() {
         return;
     }
+    let asked = daap_ids.clone();
     let fetched =
         tokio::task::spawn_blocking(move || apple_store.daap_fetch_items_artwork(&daap_ids, &[]))
             .await;
     match fetched {
         Ok(Ok(covers)) if is_current_epoch(epoch) => {
-            let covers = covers
+            let covers: std::collections::HashMap<u32, _> = covers
                 .into_iter()
                 .filter_map(|(id, cover)| Some((id.parse().ok()?, cover)))
                 .collect();
+            with_refused_covers(|refused| {
+                let missing = asked.into_iter().filter(|id| !covers.contains_key(id));
+                refused.extend(missing.map(|id| (id, now)));
+            });
             if store.replace_song_artworks(&covers) {
                 publish_refresh(None);
             }
@@ -958,7 +979,7 @@ async fn try_run_daap_sync(
     }
 
     let now = now_unix_secs();
-    let songs_need_heal = store.songs_have_synthetic_daap_ids();
+    let songs_need_heal = store.songs_have_synthetic_daap_ids() || store.song_tags_need_heal();
     let playlists_need_heal = store.playlists_need_heal();
     let id_map_empty = store.daap_item_id_map_is_empty();
     if !force_full
@@ -1041,7 +1062,22 @@ async fn try_run_daap_sync(
             let mut incoming_songs = Vec::new();
             let mut incoming_mvs = Vec::new();
             let mut playlist_only = std::collections::HashMap::new();
-            super::song_tags::forget_changed_tags(&daap_res.upserted_items);
+            let mut without_tags = daap_res.deleted_item_ids.clone();
+            let items = daap_res.upserted_items.iter();
+            without_tags.extend(items.filter(|t| t.tags.is_none()).map(|t| t.daap_id));
+            store.save_song_tags(
+                daap_res
+                    .upserted_items
+                    .iter()
+                    .filter_map(|t| Some((t.daap_id, t.tags.as_ref()?))),
+                &without_tags,
+                is_full,
+            );
+            with_refused_covers(|refused| {
+                for t in &daap_res.upserted_items {
+                    refused.remove(&t.daap_id);
+                }
+            });
             for t in &daap_res.upserted_items {
                 let item = daap_track_to_track_item(t);
                 if t.daap_id == 0 && item.id.is_empty() {
