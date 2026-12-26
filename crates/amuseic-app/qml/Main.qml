@@ -1761,6 +1761,7 @@ ApplicationWindow {
                     property bool _pendingSearchFocus: false
                     readonly property var parsedShelves: root.safeJsonArray(pageModel.shelves_json)
                     property var parsedTracks: []
+                    property var foundSongs: null
                     readonly property var parsedSuggestions: root.safeJsonArray(pageModel.suggestions_json)
                     readonly property string effectiveBgHex: (Theme.effectiveAmbientPageTint && pageModel.bg_color.length > 0) ? Theme.adaptedPageBg(pageModel.bg_color).toString() : ""
                     readonly property bool effectiveDarkAmbient: Theme.effectiveAmbientPageTint ? Theme.adaptedIsDark(pageModel.bg_color, pageModel.is_dark_ambient) : Theme.isDark
@@ -1822,6 +1823,7 @@ ApplicationWindow {
                     PageModel {
                         id: pageModel
                         onTracks_jsonChanged: entryHost.parsedTracks = root.safeJsonArray(pageModel.tracks_json)
+                        onLibrary_songs_found: (query, songs) => entryHost.foundSongs = { query: query, songs: root.safeJsonArray(songs) }
                         onLibrary_songs_appended: (songs) => entryHost.parsedTracks = entryHost.parsedTracks.concat(root.safeJsonArray(songs))
                         onResolved_route: (route) => {
                             if (route && route.length > 0) {
@@ -2575,6 +2577,9 @@ ApplicationWindow {
                                 selectedArtistLoading: pageModel.selected_artist_loading
                                 moreSongsAvailable: pageModel.library_more_available
                                 moreSongsLoading: pageModel.loading_more
+                                foundSongs: entryHost.foundSongs
+                                libraryRevision: authBridge.library_revision + authBridge.song_tags_revision
+                                onFindSongsRequested: (query) => pageModel.find_library_songs(query)
                                 onSelectLibraryArtistRequested: (aid) => pageModel.load_library_artist_detail(aid)
                                 onLoadMoreSongsRequested: pageModel.load_more_library_songs()
                                 onItemActivated: (path) => Router.navigate(path, pageFlickable.contentY)

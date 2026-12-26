@@ -743,6 +743,14 @@ pub mod qobject {
         #[qinvokable]
         fn load_more_library_songs(self: Pin<&mut PageModel>);
 
+        /// Searches the whole library, not only the loaded pages, and answers with
+        /// `library_songs_found`. Gives no answer when the library is not stored.
+        #[qinvokable]
+        fn find_library_songs(self: Pin<&mut PageModel>, query: &QString);
+
+        #[qsignal]
+        fn library_songs_found(self: Pin<&mut PageModel>, query: QString, songs: QString);
+
         #[qinvokable]
         fn refresh_playlist_suggestions(self: Pin<&mut PageModel>, playlist_id: &QString);
 

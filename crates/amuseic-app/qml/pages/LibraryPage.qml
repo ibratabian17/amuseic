@@ -37,6 +37,17 @@ ColumnLayout {
 
     property bool moreSongsAvailable: false
     property bool moreSongsLoading: false
+    signal findSongsRequested(string query)
+    // Songs of the whole library that match `query`, for the Songs page.
+    property var foundSongs: null
+    property int libraryRevision: 0
+    readonly property string songQuery: isSongsView ? debouncedSearchQuery.trim().toLowerCase() : ""
+    readonly property bool showsFoundSongs: songQuery.length > 0 && foundSongs !== null && foundSongs.query === songQuery
+    onSongQueryChanged: findSongs()
+    onLibraryRevisionChanged: findSongs()
+    function findSongs() {
+        if (songQuery.length > 0) findSongsRequested(songQuery)
+    }
 
     property string selectedArtistJson: ""
     property bool selectedArtistLoading: false
@@ -320,12 +331,12 @@ ColumnLayout {
 
     readonly property var sortedTracks: {
         if (isArtistsSplitView || !Array.isArray(tracks) || tracks.length === 0) return []
-        let list = tracks
+        let list = showsFoundSongs ? foundSongs.songs : tracks
         if (favoritesOnly) {
             list = list.filter(t => !!t.is_favorited)
         }
         const q = debouncedSearchQuery.trim().toLowerCase()
-        if (q.length > 0) {
+        if (q.length > 0 && !showsFoundSongs) {
             list = list.filter(t => {
                 const title = String(t.title || "").toLowerCase()
                 const artist = String(t.artist_name || "").toLowerCase()
@@ -1406,7 +1417,7 @@ ColumnLayout {
         && (root.scrollY + root.viewportHeight) >= (libraryTracksLoader.y + libraryTracksLoader.height - 1200)
 
     function maybeLoadMoreSongs() {
-        if (root.currentPath !== "/library/songs") return
+        if (root.currentPath !== "/library/songs" || root.showsFoundSongs) return
         if (!root.nearTracksEnd || !root.moreSongsAvailable || root.moreSongsLoading) return
         root.loadMoreSongsRequested()
     }

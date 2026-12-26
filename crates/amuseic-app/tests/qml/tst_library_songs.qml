@@ -14,6 +14,7 @@ Item {
         viewportHeight: host.height
     }
 
+    SignalSpy { id: findSpy; target: page; signalName: "findSongsRequested" }
     SignalSpy { id: playSpy; target: page; signalName: "playTrackListRequested" }
     SignalSpy { id: moreSpy; target: page; signalName: "loadMoreSongsRequested" }
 
@@ -129,6 +130,19 @@ Item {
             compare(playSpy.signalArguments[0][0].length, 500)
             compare(playSpy.signalArguments[0][0][0].id, "i.499")
             compare(playSpy.signalArguments[0][1], 2)
+        }
+
+        function test_search_finds_songs_that_are_not_loaded() {
+            page.searchQuery = " Late "
+            tryCompare(findSpy, "count", 1)
+            compare(findSpy.signalArguments[0][0], "late")
+            compare(page.sortedTracks.length, 0)
+            page.foundSongs = { query: "late", songs: [{ id: "i.late", title: "Late Song" }] }
+            compare(page.sortedTracks[0].id, "i.late")
+            page.libraryRevision++
+            compare(findSpy.count, 2)
+            page.searchQuery = ""
+            compare(page.sortedTracks.length, 500)
         }
 
         function test_nearing_the_end_asks_for_more() {

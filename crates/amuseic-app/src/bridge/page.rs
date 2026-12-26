@@ -15,6 +15,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 const LIBRARY_SONGS_WINDOW: usize = 100;
+/// Songs shown for one search of the Songs page.
+const FOUND_SONGS_LIMIT: usize = 1000;
 
 pub struct PageModelRust {
     pub(super) loading: bool,
@@ -1554,6 +1556,25 @@ impl qobject::PageModel {
     }
 
     /// Appends the next Songs window; the Songs list calls this when scrolled near its end.
+    pub fn find_library_songs(self: Pin<&mut Self>, query: &QString) {
+        let query = query.to_string();
+        let qt_thread = self.qt_thread();
+        shared_runtime().spawn_blocking(move || {
+            let Some(songs) = shared_library_store().songs_containing(&query, FOUND_SONGS_LIMIT)
+            else {
+                return;
+            };
+            match serde_json::to_string(&songs) {
+                Ok(songs) => {
+                    let _ = qt_thread.queue(move |qobj| {
+                        qobj.library_songs_found(QString::from(&query), QString::from(&songs));
+                    });
+                }
+                Err(err) => log_error("page", &format!("finding songs failed: {err}")),
+            }
+        });
+    }
+
     pub fn load_more_library_songs(mut self: Pin<&mut Self>) {
         if *self.loading_more()
             || !*self.library_more_available()
