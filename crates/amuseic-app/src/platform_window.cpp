@@ -6,10 +6,12 @@
 #include <QtCore/QLibrary>
 #include <QtCore/QLocale>
 #include <QtCore/QMetaObject>
+#include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtCore/QVariant>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
+#include <QtGui/QPlatformSurfaceEvent>
 #include <QtGui/QStyleHints>
 #include <QtGui/QWheelEvent>
 #include <QtGui/QWindow>
@@ -47,8 +49,10 @@ extern "C" void amuseic_set_menu_action_callback(AmuseicMenuActionCallback cb) {
 
 static QIcon amuseic_app_icon() {
 #ifdef _WIN32
+    // QIcon(path).isNull() stays false even when qico.dll is missing or fails
+    // to decode; verify availableSizes() and fall back to the built-in PNG.
     QIcon ico(QStringLiteral(":/icons/app-icon.ico"));
-    if (!ico.isNull()) {
+    if (!ico.isNull() && !ico.availableSizes().isEmpty()) {
         return ico;
     }
 #endif
@@ -62,6 +66,15 @@ static void amuseic_apply_app_metadata() {
     }
     applied = true;
 
+#ifdef _WIN32
+    using SetAppIdFn = HRESULT(WINAPI *)(PCWSTR);
+    QLibrary shell32(QStringLiteral("shell32"));
+    if (auto setAppId = reinterpret_cast<SetAppIdFn>(
+            shell32.resolve("SetCurrentProcessExplicitAppUserModelID"))) {
+        setAppId(L"com.amuseic.app");
+    }
+#endif
+
     QCoreApplication::setApplicationName(QStringLiteral("AMuseic"));
     QCoreApplication::setOrganizationName(QStringLiteral("AMuseic"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("com.amuseic.app"));
@@ -70,7 +83,7 @@ static void amuseic_apply_app_metadata() {
     QGuiApplication::setDesktopFileName(QStringLiteral("com.amuseic.app"));
 
     const QIcon icon = amuseic_app_icon();
-    if (!icon.isNull()) {
+    if (!icon.isNull() && !icon.availableSizes().isEmpty()) {
         QGuiApplication::setWindowIcon(icon);
     }
 }
@@ -156,6 +169,119 @@ static void amuseic_apply_windows_miniplayer_blur(HWND hwnd, bool darkMode) {
     }
 }
 
+static void amuseic_apply_windows_window_icon(QWindow *win) {
+    if (!win) {
+        return;
+    }
+    static const QIcon appIcon = amuseic_app_icon();
+    if (!appIcon.isNull() && !appIcon.availableSizes().isEmpty()
+        && (win->icon().isNull() || win->icon().availableSizes().isEmpty())) {
+        win->setIcon(appIcon);
+    }
+    const WId wid = win->winId();
+    if (!wid) {
+        return;
+    }
+    HWND hwnd = reinterpret_cast<HWND>(wid);
+    HINSTANCE hInst = GetModuleHandleW(nullptr);
+    static HICON bigIcon = [hInst]() -> HICON {
+        if (!hInst) {
+            return nullptr;
+        }
+        // Prefer a high-res shared icon from the embedded PE resource so
+        // Windows 10/11 HiDPI taskbars never ignore or downscale a tiny handle.
+        const int sysCx = GetSystemMetrics(SM_CXICON);
+        const int sysCy = GetSystemMetrics(SM_CYICON);
+        const int cx = sysCx > 256 ? sysCx : 256;
+        const int cy = sysCy > 256 ? sysCy : 256;
+        HICON h = static_cast<HICON>(LoadImageW(
+            hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED));
+        if (!h) {
+            h = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+        }
+        return h;
+    }();
+    static HICON smallIcon = [hInst]() -> HICON {
+        if (!hInst) {
+            return nullptr;
+        }
+        const int sysCx = GetSystemMetrics(SM_CXSMICON);
+        const int sysCy = GetSystemMetrics(SM_CYSMICON);
+        const int cx = sysCx > 32 ? sysCx : 32;
+        const int cy = sysCy > 32 ? sysCy : 32;
+        HICON h = static_cast<HICON>(LoadImageW(
+            hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_SHARED));
+        if (!h) {
+            h = bigIcon;
+        }
+        return h;
+    }();
+    // Populate both the WNDCLASS icons (fallback for Explorer when WM_GETICON
+    // races HSHELL_WINDOWCREATED) and the per-HWND icons.
+    if (bigIcon) {
+        SetClassLongPtrW(hwnd, GCLP_HICON, reinterpret_cast<LONG_PTR>(bigIcon));
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
+    }
+    if (smallIcon) {
+        SetClassLongPtrW(hwnd, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(smallIcon));
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+    }
+}
+
+class AmuseicWindowsIconFilter : public QObject {
+public:
+    explicit AmuseicWindowsIconFilter(QWindow *win)
+        : QObject(win), m_window(win) {}
+
+protected:
+    bool eventFilter(QObject *obj, QEvent *ev) override {
+        if (obj != m_window || !m_window || m_applying) {
+            return false;
+        }
+        bool shouldReapply = false;
+        bool deferTick = false;
+        switch (ev->type()) {
+        case QEvent::Show:
+            shouldReapply = true;
+            deferTick = true;
+            break;
+        case QEvent::PlatformSurface: {
+            auto *se = static_cast<QPlatformSurfaceEvent *>(ev);
+            if (se->surfaceEventType() == QPlatformSurfaceEvent::SurfaceCreated) {
+                shouldReapply = true;
+                deferTick = true;
+            }
+            break;
+        }
+        case QEvent::WindowStateChange:
+        case QEvent::WindowIconChange:
+        case QEvent::ApplicationWindowIconChange:
+            shouldReapply = true;
+            break;
+        default:
+            break;
+        }
+        if (shouldReapply) {
+            m_applying = true;
+            amuseic_apply_windows_window_icon(m_window);
+            m_applying = false;
+            if (deferTick) {
+                QPointer<QWindow> winPtr(m_window);
+                QTimer::singleShot(0, m_window, [winPtr]() {
+                    if (winPtr) {
+                        amuseic_apply_windows_window_icon(winPtr.data());
+                    }
+                });
+            }
+        }
+        return false;
+    }
+
+private:
+    QPointer<QWindow> m_window;
+    bool m_applying = false;
+};
+
 static void amuseic_apply_windows_dwm() {
     using DwmSetWindowAttributeFn = HRESULT(WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
     static DwmSetWindowAttributeFn setAttr = []() -> DwmSetWindowAttributeFn {
@@ -188,33 +314,13 @@ static void amuseic_apply_windows_dwm() {
         kWtncaNoDrawCaption | kWtncaNoDrawIcon
     };
 
-    HINSTANCE hInst = GetModuleHandleW(nullptr);
-    static HICON bigIcon = hInst
-        ? static_cast<HICON>(LoadImageW(
-              hInst,
-              MAKEINTRESOURCEW(1),
-              IMAGE_ICON,
-              GetSystemMetrics(SM_CXICON),
-              GetSystemMetrics(SM_CYICON),
-              LR_DEFAULTCOLOR))
-        : nullptr;
-    static HICON smallIcon = hInst
-        ? static_cast<HICON>(LoadImageW(
-              hInst,
-              MAKEINTRESOURCEW(1),
-              IMAGE_ICON,
-              GetSystemMetrics(SM_CXSMICON),
-              GetSystemMetrics(SM_CYSMICON),
-              LR_DEFAULTCOLOR))
-        : nullptr;
-    const QIcon appIcon = amuseic_app_icon();
-
     for (QWindow *win : QGuiApplication::topLevelWindows()) {
         if (!win) {
             continue;
         }
-        if (!appIcon.isNull() && win->icon().isNull()) {
-            win->setIcon(appIcon);
+        if (!win->property("_amuseicWinIconFilterInstalled").toBool()) {
+            win->setProperty("_amuseicWinIconFilterInstalled", true);
+            win->installEventFilter(new AmuseicWindowsIconFilter(win));
         }
         const WId wid = win->winId();
         if (!wid) {
@@ -233,12 +339,7 @@ static void amuseic_apply_windows_dwm() {
         } else if (setThemeAttr && !(win->flags() & Qt::FramelessWindowHint)) {
             setThemeAttr(hwnd, kWtaNonClient, &wtaOpts, sizeof(wtaOpts));
         }
-        if (bigIcon) {
-            SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
-        }
-        if (smallIcon) {
-            SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
-        }
+        amuseic_apply_windows_window_icon(win);
     }
 }
 #elif defined(__linux__)

@@ -53,7 +53,8 @@ ApplicationWindow {
     readonly property int topChromeClearance: (!isMobileLayout && !topPlayerBarDocked && hasTopRightWindowControls) ? topWindowControlsHeight : 0
     flags: isWindowsExpandedChrome
         ? (Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
-           | Qt.CustomizeWindowHint | Qt.WindowMinimizeButtonHint
+           | Qt.CustomizeWindowHint | Qt.WindowSystemMenuHint
+           | Qt.WindowMinimizeButtonHint
            | Qt.WindowMaximizeButtonHint | Qt.WindowCloseButtonHint)
         : (isMacChrome
             ? (Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint)

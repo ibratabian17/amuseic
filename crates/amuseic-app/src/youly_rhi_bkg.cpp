@@ -20,6 +20,7 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QIcon>
+#include <QLibrary>
 #include <QSet>
 #include <QImageReader>
 #include <QNetworkDiskCache>
@@ -3566,6 +3567,21 @@ extern "C" void amuseic_ensure_quick_controls_style() {
 }
 
 extern "C" void amuseic_apply_early_application_icon() {
+#ifdef _WIN32
+    // Set an explicit AppUserModelID before any HWND is created so Windows
+    // taskbar grouping and icon lookup stay consistent for portable .zip builds.
+    using SetAppIdFn = long(__stdcall *)(const wchar_t *);
+    static const bool s_appIdSet = []() {
+        QLibrary shell32(QStringLiteral("shell32"));
+        if (auto fn = reinterpret_cast<SetAppIdFn>(
+                shell32.resolve("SetCurrentProcessExplicitAppUserModelID"))) {
+            fn(L"com.amuseic.app");
+            return true;
+        }
+        return false;
+    }();
+    (void)s_appIdSet;
+#endif
 #ifdef __APPLE__
     // When launched from an .app bundle, let macOS use the native bundle icon
     // (AppIcon.icns / Assets.car CFBundleIconName) instead of overriding it via
@@ -3575,21 +3591,23 @@ extern "C" void amuseic_apply_early_application_icon() {
         return;
     }
     QIcon appIcon(QStringLiteral(":/icons/app-icon.png"));
-    if (appIcon.isNull()) {
+    if (appIcon.isNull() || appIcon.availableSizes().isEmpty()) {
         appIcon = QIcon(QStringLiteral(":/icons/app-icon.ico"));
     }
 #elif defined(_WIN32)
+    // QIcon(path).isNull() stays false even if qico.dll fails to load, so
+    // verify availableSizes() before trusting the .ico and fall back to built-in PNG.
     QIcon appIcon(QStringLiteral(":/icons/app-icon.ico"));
-    if (appIcon.isNull()) {
+    if (appIcon.isNull() || appIcon.availableSizes().isEmpty()) {
         appIcon = QIcon(QStringLiteral(":/icons/app-icon.png"));
     }
 #else
     QIcon appIcon(QStringLiteral(":/icons/app-icon.png"));
-    if (appIcon.isNull()) {
+    if (appIcon.isNull() || appIcon.availableSizes().isEmpty()) {
         appIcon = QIcon(QStringLiteral(":/icons/app-icon.ico"));
     }
 #endif
-    if (!appIcon.isNull()) {
+    if (!appIcon.isNull() && !appIcon.availableSizes().isEmpty()) {
         QGuiApplication::setWindowIcon(appIcon);
     }
 }
