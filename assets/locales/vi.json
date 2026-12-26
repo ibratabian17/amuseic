@@ -843,6 +843,10 @@
     "description": "Time group heading in Recently Added for items added yesterday.",
     "value": "Hôm qua"
   },
+  "Amuseic.Library.RemoveFailed": {
+    "description": "Toast after an item could not be removed from the user's library.",
+    "value": "Không thể xóa khỏi Thư viện"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "Đã xóa khỏi Thư viện"

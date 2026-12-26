@@ -843,6 +843,10 @@
     "description": "Time group heading in Recently Added for items added yesterday.",
     "value": "Ieri"
   },
+  "Amuseic.Library.RemoveFailed": {
+    "description": "Toast after an item could not be removed from the user's library.",
+    "value": "Nu s-a putut elimina din bibliotecă"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "Eliminat din bibliotecă"

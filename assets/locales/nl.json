@@ -843,6 +843,10 @@
     "description": "Time group heading in Recently Added for items added yesterday.",
     "value": "Gisteren"
   },
+  "Amuseic.Library.RemoveFailed": {
+    "description": "Toast after an item could not be removed from the user's library.",
+    "value": "Verwijderen uit bibliotheek is niet gelukt"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "Uit bibliotheek verwijderd"

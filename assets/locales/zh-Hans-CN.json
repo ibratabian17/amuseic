@@ -843,6 +843,10 @@
     "description": "Time group heading in Recently Added for items added yesterday.",
     "value": "昨天"
   },
+  "Amuseic.Library.RemoveFailed": {
+    "description": "Toast after an item could not be removed from the user's library.",
+    "value": "无法从资料库中移除"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "已从资料库中移除"

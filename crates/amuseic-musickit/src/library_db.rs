@@ -882,16 +882,7 @@ impl LibraryDb {
         let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let tx = conn.transaction()?;
         for track in tracks {
-            let found = tx
-                .query_row(
-                    "SELECT i.item_pid, i.title_order, s.sync_id
-                     FROM item_store s JOIN item i ON i.item_pid = s.item_pid
-                     WHERE s.cloud_library_universal_id = ?1 AND +i.media_type = 8",
-                    params![track.id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .optional()?;
-            let Some((item_pid, title_order, daap_id)) = found else {
+            let Some((item_pid, title_order, daap_id)) = saved_song_tx(&tx, &track.id)? else {
                 continue;
             };
             delete_entity_artwork_tx(&tx, item_pid, ENTITY_TYPE_ITEM)?;
@@ -907,6 +898,39 @@ impl LibraryDb {
                 ],
             )?;
         }
+        tx.commit()
+    }
+
+    /// Deletes the songs with the IDs `removed`, then saves `changed` with their DAAP IDs. A
+    /// song that was saved before keeps its place, and a new one goes last.
+    pub fn change_songs(
+        &self,
+        removed: &HashSet<String>,
+        changed: &[(u32, TrackItem)],
+    ) -> rusqlite::Result<()> {
+        let mut conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = conn.transaction()?;
+        for id in removed {
+            if let Some((item_pid, ..)) = saved_song_tx(&tx, id)? {
+                delete_item_tx(&tx, item_pid)?;
+            }
+        }
+        let mut last: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(title_order), -1) FROM item WHERE media_type = 8",
+            [],
+            |row| row.get(0),
+        )?;
+        for (daap_id, track) in changed {
+            let order = if let Some((item_pid, order, _)) = saved_song_tx(&tx, &track.id)? {
+                delete_item_tx(&tx, item_pid)?;
+                order
+            } else {
+                last += 1;
+                last
+            };
+            upsert_item_tx(&tx, track, *daap_id, 8, order)?;
+        }
+        set_property_tx(&tx, "has_collection:songs", "1")?;
         tx.commit()
     }
 
@@ -1961,6 +1985,35 @@ fn delete_artwork_by_entity_type_tx(
     Ok(())
 }
 
+/// The row, place and DAAP ID of the song with this library ID.
+fn saved_song_tx(tx: &Transaction<'_>, id: &str) -> rusqlite::Result<Option<(i64, i64, u32)>> {
+    tx.query_row(
+        "SELECT i.item_pid, i.title_order, s.sync_id
+         FROM item_store s JOIN item i ON i.item_pid = s.item_pid
+         WHERE s.cloud_library_universal_id = ?1 AND +i.media_type = 8",
+        params![id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .optional()
+}
+
+fn delete_item_tx(tx: &Transaction<'_>, item_pid: i64) -> rusqlite::Result<()> {
+    for table in [
+        "item_extra",
+        "item_store",
+        "item_stats",
+        "item_playback",
+        "item_video",
+        "item",
+    ] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE item_pid = ?1"),
+            params![item_pid],
+        )?;
+    }
+    delete_entity_artwork_tx(tx, item_pid, ENTITY_TYPE_ITEM)
+}
+
 fn delete_entity_artwork_tx(
     tx: &Transaction<'_>,
     entity_pid: i64,
@@ -2352,6 +2405,8 @@ fn upsert_item_tx(
 pub enum SongFilter<'a> {
     All,
     Ids(&'a HashSet<String>),
+    /// Songs with this library, catalog or album ID.
+    Reference(&'a str),
     AlbumId(&'a str),
     ArtistId(&'a str),
     AlbumName(&'a str),
@@ -2366,6 +2421,10 @@ impl SongFilter<'_> {
             Self::Ids(ids) => (
                 "+i.media_type = ?5 AND s.cloud_library_universal_id IN (SELECT value FROM json_each(?6))",
                 serde_json::json!(ids).to_string(),
+            ),
+            Self::Reference(id) => (
+                "+i.media_type = ?5 AND ?6 IN (s.cloud_library_universal_id, s.catalog_id_text, s.cloud_album_id)",
+                id.to_owned(),
             ),
             Self::AlbumId(id) => (
                 "+i.media_type = ?5 AND i.album_pid = CAST(?6 AS INTEGER)",
