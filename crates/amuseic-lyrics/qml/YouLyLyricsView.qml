@@ -262,13 +262,13 @@ Item {
         if (!lyricsSource) return "";
         const srcEsc = escapeHtml(lyricsSource);
         const srcPart = lyricsSourceUrl
-            ? ("<a href=\"" + escapeHtml(lyricsSourceUrl) + "\" style=\"color:inherit;text-decoration:none;\">" + srcEsc + "</a>")
+            ? ("<a href=\"" + escapeHtml(lyricsSourceUrl) + "\" style=\"text-decoration:none;\">" + srcEsc + "</a>")
             : srcEsc;
         let out = escapeHtml(providedByLabel) + " " + srcPart;
         if (lyricsCurator) {
             const curEsc = escapeHtml(lyricsCurator);
             const curPart = lyricsCuratorUrl
-                ? ("<a href=\"" + escapeHtml(lyricsCuratorUrl) + "\" style=\"color:inherit;text-decoration:none;\">" + curEsc + "</a>")
+                ? ("<a href=\"" + escapeHtml(lyricsCuratorUrl) + "\" style=\"text-decoration:none;\">" + curEsc + "</a>")
                 : curEsc;
             out += " (" + escapeHtml(syncedByLabel) + curPart + ")";
         }
@@ -927,7 +927,7 @@ Item {
                     id: plainSourceText
                     visible: root.lyricsSource.length > 0
                     width: parent.width
-                    textFormat: Text.StyledText
+                    textFormat: Text.RichText
                     text: root.buildSourceCreditHtml()
                     color: root.lyricColor
                     linkColor: root.lyricColor
@@ -2127,8 +2127,8 @@ Item {
                         id: lineMouse
                         anchors.fill: hoverPill
                         enabled: !lineRoot.isMetadataLine && !root.isPlainTextMode && lineRoot.inViewport
+                        visible: enabled
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
 
                         onClicked: {
                             const targetMs = Math.max(0, modelData.startTimeMs + root.userOffsetMs - 50);
@@ -2213,7 +2213,7 @@ Item {
                                 id: metadataSourceText
                                 visible: root.lyricsSource.length > 0
                                 width: parent.width
-                                textFormat: Text.StyledText
+                                textFormat: Text.RichText
                                 text: root.buildSourceCreditHtml()
                                 color: root.lyricColor
                                 linkColor: root.lyricColor
