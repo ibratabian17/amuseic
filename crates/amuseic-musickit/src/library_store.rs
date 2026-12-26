@@ -3302,6 +3302,18 @@ impl LibraryStore {
         }
     }
 
+    /// Saving fills the items in already, so this only reads the songs, which takes a second
+    /// in a large library, when an item would show without an artist or cover.
+    fn fill_blank_album_items(&self, items: &mut [LockupItem]) {
+        let is_blank = |item: &LockupItem| {
+            item.kind == "library-albums"
+                && (item.subtitle.is_empty() || item.artwork_url.is_empty())
+        };
+        if items.iter().any(is_blank) {
+            self.fill_album_items_from_songs(items);
+        }
+    }
+
     pub fn save_artists(&self, items: Vec<LockupItem>) {
         let _ = self.with_db(|db| {
             let _ = db.save_artists(&items);
@@ -3383,7 +3395,7 @@ impl LibraryStore {
 
     pub fn recently_added_page(&self) -> Option<PageData> {
         let mut items = self.read_recently_added()?;
-        self.fill_album_items_from_songs(&mut items);
+        self.fill_blank_album_items(&mut items);
         let shelves = if items.is_empty() {
             Vec::new()
         } else {
@@ -3405,7 +3417,7 @@ impl LibraryStore {
 
     pub fn albums_page(&self) -> Option<PageData> {
         let mut items = self.read_albums()?;
-        self.fill_album_items_from_songs(&mut items);
+        self.fill_blank_album_items(&mut items);
         let shelves = if items.is_empty() {
             Vec::new()
         } else {
