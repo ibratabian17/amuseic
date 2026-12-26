@@ -526,7 +526,7 @@ Item {
                     property int _frameMark: 0
                     readonly property bool wantPlay: root.shouldPlay
                     source: root.resolvedVideoUrl
-                    loops: MediaPlayer.Infinite
+                    loops: MediaPlayer.Once
                     autoPlay: root.shouldPlay
                     videoOutput: motionOutput
 
@@ -537,11 +537,22 @@ Item {
                         }
                     }
 
+                    function _restartFromBeginning() {
+                        if (!wantPlay) return
+                        setPosition(0)
+                        play()
+                        _frameMark = frameCounter
+                        resumeWatchdog.restart()
+                    }
+
                     onWantPlayChanged: {
                         if (wantPlay) {
                             retryCount = 0
                             if (source.toString().length === 0 && root.resolvedVideoUrl.length > 0) {
                                 source = root.resolvedVideoUrl
+                            }
+                            if (mediaStatus === MediaPlayer.EndOfMedia) {
+                                setPosition(0)
                             }
                             play()
                             _frameMark = frameCounter
@@ -580,8 +591,11 @@ Item {
                         } else if ((mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia || mediaStatus === MediaPlayer.BufferingMedia) && root.shouldPlay && playbackState !== MediaPlayer.PlayingState) {
                             play()
                         } else if (mediaStatus === MediaPlayer.EndOfMedia && root.shouldPlay) {
-                            setPosition(0)
-                            play()
+                            Qt.callLater(function() {
+                                if (motionPlayer && motionPlayer.wantPlay && motionPlayer.playbackState !== MediaPlayer.PlayingState) {
+                                    motionPlayer._restartFromBeginning()
+                                }
+                            })
                         }
                         _syncVideoReady()
                     }
