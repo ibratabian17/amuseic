@@ -245,10 +245,10 @@ impl KeychainWithFallbackStore {
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
-            if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-                if !xdg.is_empty() {
-                    return PathBuf::from(xdg).join("amuseic");
-                }
+            if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME")
+                && !xdg.is_empty()
+            {
+                return PathBuf::from(xdg).join("amuseic");
             }
         }
         let home = std::env::var_os("HOME")

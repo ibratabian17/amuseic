@@ -3039,10 +3039,10 @@ fn sing_cache_dir() -> std::path::PathBuf {
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME") {
-            if !xdg.is_empty() {
-                return std::path::PathBuf::from(xdg).join("amuseic");
-            }
+        if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME")
+            && !xdg.is_empty()
+        {
+            return std::path::PathBuf::from(xdg).join("amuseic");
         }
         let home = std::env::var_os("HOME")
             .map(std::path::PathBuf::from)
