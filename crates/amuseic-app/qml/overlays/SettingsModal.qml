@@ -114,6 +114,7 @@ Item {
         if (sectionId === "appearance") return Strings.t("Amuseic.Settings.Nav.Appearance")
         if (sectionId === "integrations") return Strings.t("Amuseic.Settings.Nav.Integrations")
         if (sectionId === "advanced") return Strings.t("Amuseic.Settings.Nav.Advanced")
+        if (sectionId === "updates") return Strings.t("Amuseic.Settings.Updates.Title")
         return Strings.t("Amuseic.Settings.Nav.General")
     }
 
@@ -124,6 +125,7 @@ Item {
         if (sectionId === "appearance") return "qrc:/icons/actions/sparkles.svg"
         if (sectionId === "integrations") return "qrc:/icons/actions/copy-link.svg"
         if (sectionId === "advanced") return "qrc:/icons/library/folder.svg"
+        if (sectionId === "updates") return "qrc:/icons/actions/download.svg"
         return "qrc:/icons/nav/settings.svg"
     }
 
@@ -187,7 +189,8 @@ Item {
         { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.SongCacheSection"), keywords: "song cache limit temporary" },
         { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.OfflineDownloadsSection"), keywords: "offline downloads lease verify" },
         { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.LyricsDebugSection"), keywords: "lyrics debug timing offset" },
-        { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.ResetAllPreferences"), keywords: "reset defaults preferences" }
+        { sectionId: "advanced", subId: "", title: Strings.t("Amuseic.Settings.Advanced.ResetAllPreferences"), keywords: "reset defaults preferences" },
+        { sectionId: "updates", subId: "", title: Strings.t("Amuseic.Settings.Updates.Title"), keywords: "update updates updater version release stable nightly github" }
     ]
 
     readonly property var filteredSearchEntries: {
@@ -252,6 +255,9 @@ Item {
         activeSubPage = ""
         activeSubPageTitle = ""
         settingsFlickable.contentY = 0
+        if (activeSection === "updates" && appBridge && !appBridge.update_checked && !appBridge.update_checking) {
+            appBridge.check_for_updates(Theme.updateChannel)
+        }
     }
 
     Keys.onEscapePressed: (event) => {
@@ -504,6 +510,7 @@ Item {
                         }
 
                         NavTab { label: Strings.t("Amuseic.Settings.Nav.Advanced"); sectionId: "advanced"; iconSource: "qrc:/icons/library/folder.svg" }
+                        NavTab { label: Strings.t("Amuseic.Settings.Updates.Title"); sectionId: "updates"; iconSource: "qrc:/icons/actions/download.svg" }
 
                         Item { Layout.fillHeight: true }
 
@@ -803,6 +810,29 @@ Item {
                                         subtitle: Strings.t("Amuseic.Settings.Advanced.StorageAndCache") + ", " + Strings.t("Amuseic.Settings.Advanced.OfflineDownloadsSection")
                                         onTriggered: root.selectSection("advanced")
                                     }
+                                    SettingsRowSep {}
+                                    SettingsNavRow {
+                                        iconSource: "qrc:/icons/actions/download.svg"
+                                        accentIcon: Boolean(root.appBridge && root.appBridge.update_available)
+                                        title: Strings.t("Amuseic.Settings.Updates.Title")
+                                        subtitle: {
+                                            const b = root.appBridge
+                                            if (!b) return ""
+                                            if (b.update_checking)
+                                                return Strings.t("Amuseic.Settings.Updates.Checking")
+                                            if (b.update_available && b.update_latest_version.length > 0)
+                                                return Strings.t("Amuseic.Settings.Updates.AvailableSubtitle", { version: b.update_latest_version })
+                                            if (b.update_checked && b.update_error.length === 0)
+                                                return Strings.t("Amuseic.Settings.Updates.UpToDateSubtitle", { version: b.current_app_version })
+                                            return b.current_app_version
+                                        }
+                                        valueText: root.appBridge && root.appBridge.update_available
+                                            ? Strings.t("Amuseic.Settings.Updates.BadgeNew")
+                                            : (Theme.updateChannel === "nightly"
+                                                ? Strings.t("Amuseic.Settings.Updates.ChannelNightly")
+                                                : Strings.t("Amuseic.Settings.Updates.ChannelStable"))
+                                        onTriggered: root.selectSection("updates")
+                                    }
                                 }
                             }
                         }
@@ -990,6 +1020,7 @@ Item {
                                     SettingsAppearanceSection { modal: root }
                                     SettingsIntegrationsSection { modal: root }
                                     SettingsAdvancedSection { modal: root }
+                                    SettingsUpdatesSection { modal: root }
                                 }
                             }
                         }

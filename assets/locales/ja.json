@@ -2942,5 +2942,113 @@
   "Reset": {
     "description": "Button label to reset Equalizer bands or a section back to default values.",
     "value": "リセット"
+  },
+  "Amuseic.Settings.Updates.Title": {
+    "description": "Navigation row and sub-page title for application updates in General settings.",
+    "value": "アップデート"
+  },
+  "Amuseic.Settings.Updates.Checking": {
+    "description": "Status message shown while checking GitHub Releases for a newer version.",
+    "value": "アップデートを確認中..."
+  },
+  "Amuseic.Settings.Updates.AvailableSubtitle": {
+    "description": "Navigation row subtitle shown when a newer release (@@version@@) is available.",
+    "value": "バージョン @@version@@ が利用可能"
+  },
+  "Amuseic.Settings.Updates.UpToDateSubtitle": {
+    "description": "Navigation row subtitle shown when the installed version (@@version@@) is up to date.",
+    "value": "最新 · @@version@@"
+  },
+  "Amuseic.Settings.Updates.BadgeNew": {
+    "description": "Short badge label shown on the Updates row when a newer version is available.",
+    "value": "新着"
+  },
+  "Amuseic.Settings.Updates.ChannelStable": {
+    "description": "Label for the stable release channel.",
+    "value": "Stable"
+  },
+  "Amuseic.Settings.Updates.ChannelNightly": {
+    "description": "Label for the nightly prerelease channel.",
+    "value": "Nightly"
+  },
+  "Amuseic.Settings.Updates.ChannelTitle": {
+    "description": "Setting title for choosing the update release channel (Stable or Nightly).",
+    "value": "リリースチャンネル"
+  },
+  "Amuseic.Settings.Updates.ChannelStableDesc": {
+    "description": "Description shown when the Stable release channel is selected.",
+    "value": "GitHubからのテスト済み推奨リリース。"
+  },
+  "Amuseic.Settings.Updates.ChannelNightlyDesc": {
+    "description": "Description shown when the Nightly release channel is selected.",
+    "value": "新機能を含む最新の自動ビルド（不安定な場合があります）。"
+  },
+  "Amuseic.Settings.Updates.AutoCheckTitle": {
+    "description": "Toggle title for automatically checking for updates on startup.",
+    "value": "自動で確認"
+  },
+  "Amuseic.Settings.Updates.AutoCheckDesc": {
+    "description": "Toggle description explaining automatic update checks on startup.",
+    "value": "AMuseicの起動時にGitHub Releasesを確認します。"
+  },
+  "Amuseic.Settings.Updates.CheckFailed": {
+    "description": "Status heading shown when checking GitHub Releases fails.",
+    "value": "アップデートの確認に失敗しました"
+  },
+  "Amuseic.Settings.Updates.UpdateAvailableTitle": {
+    "description": "Status heading shown when a newer release (@@version@@) is available.",
+    "value": "アップデート可能: @@version@@"
+  },
+  "Amuseic.Settings.Updates.UpToDateTitle": {
+    "description": "Status heading shown when the installed build is already the latest version.",
+    "value": "最新バージョンです"
+  },
+  "Amuseic.Settings.Updates.CurrentVersionTitle": {
+    "description": "Status heading showing the currently installed AMuseic version (@@version@@) before a check runs.",
+    "value": "AMuseic @@version@@"
+  },
+  "Amuseic.Settings.Updates.InstalledVersionInfo": {
+    "description": "Subtitle displaying the currently installed version (@@version@@) and build channel (@@channel@@).",
+    "value": "インストール済み: @@version@@ (@@channel@@)"
+  },
+  "Amuseic.Settings.Updates.DownloadBtn": {
+    "description": "Primary button label to download the matched release asset for this platform.",
+    "value": "ダウンロード"
+  },
+  "Amuseic.Settings.Updates.CheckNowBtn": {
+    "description": "Button label to manually trigger an update check.",
+    "value": "今すぐ確認"
+  },
+  "Amuseic.Settings.Updates.ViewReleaseBtn": {
+    "description": "Button label to open the selected GitHub release page in the browser.",
+    "value": "リリースを見る"
+  },
+  "Amuseic.Settings.Updates.AllReleasesBtn": {
+    "description": "Button label to open the GitHub Releases overview page in the browser.",
+    "value": "すべてのリリース"
+  },
+  "Amuseic.Settings.Updates.ReleaseNotes": {
+    "description": "Section heading above the release notes for the fetched GitHub release.",
+    "value": "リリースノート"
+  },
+  "Amuseic.Settings.Updates.InstallAndRestartBtn": {
+    "description": "Primary button label to download, replace the current app bundle, and restart.",
+    "value": "インストールして再起動"
+  },
+  "Amuseic.Settings.Updates.DownloadingStage": {
+    "description": "Status shown while downloading the update package with percentage progress.",
+    "value": "アップデートをダウンロード中 (@@percent@@)..."
+  },
+  "Amuseic.Settings.Updates.ExtractingStage": {
+    "description": "Status shown while extracting the downloaded update archive.",
+    "value": "アップデートを展開中..."
+  },
+  "Amuseic.Settings.Updates.InstallingStage": {
+    "description": "Status shown right before replacing the installed app bundle and relaunching.",
+    "value": "アップデートをインストールして再起動中..."
+  },
+  "Amuseic.Settings.Updates.AppBundleRequiredNote": {
+    "description": "Note shown when running outside a packaged bundle or when in-place auto-update is unavailable.",
+    "value": "お使いのインストール環境では自動アップデートを利用できません"
   }
 }

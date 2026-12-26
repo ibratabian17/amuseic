@@ -2942,5 +2942,113 @@
   "Reset": {
     "description": "Button label to reset Equalizer bands or a section back to default values.",
     "value": "איפוס"
+  },
+  "Amuseic.Settings.Updates.Title": {
+    "description": "Navigation row and sub-page title for application updates in General settings.",
+    "value": "עדכונים"
+  },
+  "Amuseic.Settings.Updates.Checking": {
+    "description": "Status message shown while checking GitHub Releases for a newer version.",
+    "value": "בודק עדכונים..."
+  },
+  "Amuseic.Settings.Updates.AvailableSubtitle": {
+    "description": "Navigation row subtitle shown when a newer release (@@version@@) is available.",
+    "value": "גרסה @@version@@ זמינה"
+  },
+  "Amuseic.Settings.Updates.UpToDateSubtitle": {
+    "description": "Navigation row subtitle shown when the installed version (@@version@@) is up to date.",
+    "value": "מעודכן · @@version@@"
+  },
+  "Amuseic.Settings.Updates.BadgeNew": {
+    "description": "Short badge label shown on the Updates row when a newer version is available.",
+    "value": "חדש"
+  },
+  "Amuseic.Settings.Updates.ChannelStable": {
+    "description": "Label for the stable release channel.",
+    "value": "יציב"
+  },
+  "Amuseic.Settings.Updates.ChannelNightly": {
+    "description": "Label for the nightly prerelease channel.",
+    "value": "Nightly"
+  },
+  "Amuseic.Settings.Updates.ChannelTitle": {
+    "description": "Setting title for choosing the update release channel (Stable or Nightly).",
+    "value": "ערוץ עדכונים"
+  },
+  "Amuseic.Settings.Updates.ChannelStableDesc": {
+    "description": "Description shown when the Stable release channel is selected.",
+    "value": "גרסאות בדוקות ומומלצות מ-GitHub."
+  },
+  "Amuseic.Settings.Updates.ChannelNightlyDesc": {
+    "description": "Description shown when the Nightly release channel is selected.",
+    "value": "גרסאות אוטומטיות אחרונות עם תכונות חדשות; עשויות להיות לא יציבות."
+  },
+  "Amuseic.Settings.Updates.AutoCheckTitle": {
+    "description": "Toggle title for automatically checking for updates on startup.",
+    "value": "בדיקה אוטומטית"
+  },
+  "Amuseic.Settings.Updates.AutoCheckDesc": {
+    "description": "Toggle description explaining automatic update checks on startup.",
+    "value": "בדוק ב-GitHub Releases בעת הפעלת AMuseic."
+  },
+  "Amuseic.Settings.Updates.CheckFailed": {
+    "description": "Status heading shown when checking GitHub Releases fails.",
+    "value": "בדיקת העדכונים נכשלה"
+  },
+  "Amuseic.Settings.Updates.UpdateAvailableTitle": {
+    "description": "Status heading shown when a newer release (@@version@@) is available.",
+    "value": "עדכון זמין: @@version@@"
+  },
+  "Amuseic.Settings.Updates.UpToDateTitle": {
+    "description": "Status heading shown when the installed build is already the latest version.",
+    "value": "הגרסה שלך מעודכנת"
+  },
+  "Amuseic.Settings.Updates.CurrentVersionTitle": {
+    "description": "Status heading showing the currently installed AMuseic version (@@version@@) before a check runs.",
+    "value": "AMuseic @@version@@"
+  },
+  "Amuseic.Settings.Updates.InstalledVersionInfo": {
+    "description": "Subtitle displaying the currently installed version (@@version@@) and build channel (@@channel@@).",
+    "value": "מותקן: @@version@@ (@@channel@@)"
+  },
+  "Amuseic.Settings.Updates.DownloadBtn": {
+    "description": "Primary button label to download the matched release asset for this platform.",
+    "value": "הורדה"
+  },
+  "Amuseic.Settings.Updates.CheckNowBtn": {
+    "description": "Button label to manually trigger an update check.",
+    "value": "בדוק עכשיו"
+  },
+  "Amuseic.Settings.Updates.ViewReleaseBtn": {
+    "description": "Button label to open the selected GitHub release page in the browser.",
+    "value": "הצג גרסה"
+  },
+  "Amuseic.Settings.Updates.AllReleasesBtn": {
+    "description": "Button label to open the GitHub Releases overview page in the browser.",
+    "value": "כל הגרסאות"
+  },
+  "Amuseic.Settings.Updates.ReleaseNotes": {
+    "description": "Section heading above the release notes for the fetched GitHub release.",
+    "value": "הערות שחרור"
+  },
+  "Amuseic.Settings.Updates.InstallAndRestartBtn": {
+    "description": "Primary button label to download, replace the current app bundle, and restart.",
+    "value": "התקן והפעל מחדש"
+  },
+  "Amuseic.Settings.Updates.DownloadingStage": {
+    "description": "Status shown while downloading the update package with percentage progress.",
+    "value": "מוריד עדכון (@@percent@@)..."
+  },
+  "Amuseic.Settings.Updates.ExtractingStage": {
+    "description": "Status shown while extracting the downloaded update archive.",
+    "value": "מחלץ עדכון..."
+  },
+  "Amuseic.Settings.Updates.InstallingStage": {
+    "description": "Status shown right before replacing the installed app bundle and relaunching.",
+    "value": "מתקין עדכון ומפעיל מחדש..."
+  },
+  "Amuseic.Settings.Updates.AppBundleRequiredNote": {
+    "description": "Note shown when running outside a packaged bundle or when in-place auto-update is unavailable.",
+    "value": "עדכון אוטומטי אינו זמין בהתקנה שלך"
   }
 }

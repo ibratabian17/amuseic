@@ -2403,6 +2403,7 @@ fn canonical_component_name(raw_base: &str) -> Option<&'static str> {
             Some("SettingsIntegrationsSection")
         }
         "settingsadvancedsection" | "settings-advanced-section" => Some("SettingsAdvancedSection"),
+        "settingsupdatessection" | "settings-updates-section" => Some("SettingsUpdatesSection"),
         "button" => Some("Button"),
         "slider" => Some("Slider"),
         "input" => Some("Input"),

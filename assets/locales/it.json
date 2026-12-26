@@ -2942,5 +2942,113 @@
   "Reset": {
     "description": "Button label to reset Equalizer bands or a section back to default values.",
     "value": "Inizializza"
+  },
+  "Amuseic.Settings.Updates.Title": {
+    "description": "Navigation row and sub-page title for application updates in General settings.",
+    "value": "Aggiornamenti"
+  },
+  "Amuseic.Settings.Updates.Checking": {
+    "description": "Status message shown while checking GitHub Releases for a newer version.",
+    "value": "Ricerca aggiornamenti..."
+  },
+  "Amuseic.Settings.Updates.AvailableSubtitle": {
+    "description": "Navigation row subtitle shown when a newer release (@@version@@) is available.",
+    "value": "Versione @@version@@ disponibile"
+  },
+  "Amuseic.Settings.Updates.UpToDateSubtitle": {
+    "description": "Navigation row subtitle shown when the installed version (@@version@@) is up to date.",
+    "value": "Aggiornato · @@version@@"
+  },
+  "Amuseic.Settings.Updates.BadgeNew": {
+    "description": "Short badge label shown on the Updates row when a newer version is available.",
+    "value": "Nuovo"
+  },
+  "Amuseic.Settings.Updates.ChannelStable": {
+    "description": "Label for the stable release channel.",
+    "value": "Stabile"
+  },
+  "Amuseic.Settings.Updates.ChannelNightly": {
+    "description": "Label for the nightly prerelease channel.",
+    "value": "Nightly"
+  },
+  "Amuseic.Settings.Updates.ChannelTitle": {
+    "description": "Setting title for choosing the update release channel (Stable or Nightly).",
+    "value": "Canale di rilascio"
+  },
+  "Amuseic.Settings.Updates.ChannelStableDesc": {
+    "description": "Description shown when the Stable release channel is selected.",
+    "value": "Versioni testate e consigliate da GitHub."
+  },
+  "Amuseic.Settings.Updates.ChannelNightlyDesc": {
+    "description": "Description shown when the Nightly release channel is selected.",
+    "value": "Ultime build automatiche con nuove funzioni; potrebbero essere instabili."
+  },
+  "Amuseic.Settings.Updates.AutoCheckTitle": {
+    "description": "Toggle title for automatically checking for updates on startup.",
+    "value": "Controlla automaticamente"
+  },
+  "Amuseic.Settings.Updates.AutoCheckDesc": {
+    "description": "Toggle description explaining automatic update checks on startup.",
+    "value": "Controlla GitHub Releases all'avvio di AMuseic."
+  },
+  "Amuseic.Settings.Updates.CheckFailed": {
+    "description": "Status heading shown when checking GitHub Releases fails.",
+    "value": "Controllo aggiornamenti non riuscito"
+  },
+  "Amuseic.Settings.Updates.UpdateAvailableTitle": {
+    "description": "Status heading shown when a newer release (@@version@@) is available.",
+    "value": "Aggiornamento disponibile: @@version@@"
+  },
+  "Amuseic.Settings.Updates.UpToDateTitle": {
+    "description": "Status heading shown when the installed build is already the latest version.",
+    "value": "Hai l'ultima versione"
+  },
+  "Amuseic.Settings.Updates.CurrentVersionTitle": {
+    "description": "Status heading showing the currently installed AMuseic version (@@version@@) before a check runs.",
+    "value": "AMuseic @@version@@"
+  },
+  "Amuseic.Settings.Updates.InstalledVersionInfo": {
+    "description": "Subtitle displaying the currently installed version (@@version@@) and build channel (@@channel@@).",
+    "value": "Installata: @@version@@ (@@channel@@)"
+  },
+  "Amuseic.Settings.Updates.DownloadBtn": {
+    "description": "Primary button label to download the matched release asset for this platform.",
+    "value": "Scarica"
+  },
+  "Amuseic.Settings.Updates.CheckNowBtn": {
+    "description": "Button label to manually trigger an update check.",
+    "value": "Controlla ora"
+  },
+  "Amuseic.Settings.Updates.ViewReleaseBtn": {
+    "description": "Button label to open the selected GitHub release page in the browser.",
+    "value": "Vedi rilascio"
+  },
+  "Amuseic.Settings.Updates.AllReleasesBtn": {
+    "description": "Button label to open the GitHub Releases overview page in the browser.",
+    "value": "Tutti i rilasci"
+  },
+  "Amuseic.Settings.Updates.ReleaseNotes": {
+    "description": "Section heading above the release notes for the fetched GitHub release.",
+    "value": "Note di rilascio"
+  },
+  "Amuseic.Settings.Updates.InstallAndRestartBtn": {
+    "description": "Primary button label to download, replace the current app bundle, and restart.",
+    "value": "Installa e riavvia"
+  },
+  "Amuseic.Settings.Updates.DownloadingStage": {
+    "description": "Status shown while downloading the update package with percentage progress.",
+    "value": "Download dell'aggiornamento (@@percent@@)..."
+  },
+  "Amuseic.Settings.Updates.ExtractingStage": {
+    "description": "Status shown while extracting the downloaded update archive.",
+    "value": "Estrazione dell'aggiornamento..."
+  },
+  "Amuseic.Settings.Updates.InstallingStage": {
+    "description": "Status shown right before replacing the installed app bundle and relaunching.",
+    "value": "Installazione dell'aggiornamento e riavvio..."
+  },
+  "Amuseic.Settings.Updates.AppBundleRequiredNote": {
+    "description": "Note shown when running outside a packaged bundle or when in-place auto-update is unavailable.",
+    "value": "L'aggiornamento automatico non è disponibile per la tua installazione"
   }
 }

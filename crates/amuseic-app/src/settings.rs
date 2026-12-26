@@ -141,6 +141,8 @@ pub struct AppSettings {
     pub restrictions_movies_rating: String,
     pub restrictions_tv_rating: String,
     pub restrictions_restrict_music_videos: bool,
+    pub update_channel: String,
+    pub auto_check_updates: bool,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -303,6 +305,8 @@ impl Default for AppSettings {
             restrictions_movies_rating: "allow_all".into(),
             restrictions_tv_rating: "allow_all".into(),
             restrictions_restrict_music_videos: false,
+            update_channel: "stable".into(),
+            auto_check_updates: true,
             extra: Map::new(),
         }
     }
@@ -440,6 +444,9 @@ impl AppSettings {
             "allow_all" | "tv14" | "tvpg" | "tvg" | "dont_allow"
         ) {
             self.restrictions_tv_rating = "allow_all".into();
+        }
+        if self.update_channel != "stable" && self.update_channel != "nightly" {
+            self.update_channel = "stable".into();
         }
     }
 

@@ -52,6 +52,23 @@ pub mod qobject {
         #[qproperty(QString, theme_browser_error)]
         #[qproperty(bool, concert_location_busy)]
         #[qproperty(QString, concert_location_results_json)]
+        #[qproperty(bool, update_checking)]
+        #[qproperty(bool, update_checked)]
+        #[qproperty(bool, update_available)]
+        #[qproperty(QString, update_channel)]
+        #[qproperty(QString, update_latest_version)]
+        #[qproperty(QString, update_published_at)]
+        #[qproperty(QString, update_release_notes)]
+        #[qproperty(QString, update_release_url)]
+        #[qproperty(QString, update_download_url)]
+        #[qproperty(QString, update_asset_name)]
+        #[qproperty(QString, update_error)]
+        #[qproperty(QString, current_app_version)]
+        #[qproperty(QString, current_build_channel)]
+        #[qproperty(bool, update_can_self_update)]
+        #[qproperty(bool, update_installing)]
+        #[qproperty(f64, update_install_progress)]
+        #[qproperty(QString, update_install_stage)]
         type AppBridge = super::AppBridgeRust;
 
         #[qinvokable]
@@ -197,6 +214,12 @@ pub mod qobject {
 
         #[qinvokable]
         fn open_external_url(self: &AppBridge, url: &QString);
+
+        #[qinvokable]
+        fn check_for_updates(self: Pin<&mut AppBridge>, channel: &QString);
+
+        #[qinvokable]
+        fn install_available_update(self: Pin<&mut AppBridge>);
     }
 
     impl cxx_qt::Threading for AppBridge {}

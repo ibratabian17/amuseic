@@ -3689,6 +3689,18 @@ ApplicationWindow {
             }
         }
 
+        Timer {
+            id: startupUpdateCheckTimer
+            property bool _didRun: false
+            interval: 4000
+            repeat: false
+            running: Theme.settingsLoaded && Theme.autoCheckUpdates && !root._isOverlayLaunch && !_didRun
+            onTriggered: {
+                _didRun = true
+                bridge.check_for_updates(Theme.updateChannel)
+            }
+        }
+
         LazyOverlay {
             id: localeModal
             sourceComponent: LocaleSwitcherModal {

@@ -196,6 +196,8 @@ QtObject {
     property string restrictionsMoviesRating: "allow_all"
     property string restrictionsTvRating: "allow_all"
     property bool restrictionsRestrictMusicVideos: false
+    property string updateChannel: "stable"
+    property bool autoCheckUpdates: true
 
     function isLibrarySectionVisible(key) {
         if (!Array.isArray(libraryVisibleSections)) return defaultLibraryVisibleSections.indexOf(key) >= 0
@@ -927,6 +929,8 @@ QtObject {
             if (typeof s.restrictionsMoviesRating === "string") restrictionsMoviesRating = s.restrictionsMoviesRating
             if (typeof s.restrictionsTvRating === "string") restrictionsTvRating = s.restrictionsTvRating
             if (typeof s.restrictionsRestrictMusicVideos === "boolean") restrictionsRestrictMusicVideos = s.restrictionsRestrictMusicVideos
+            if (s.updateChannel === "stable" || s.updateChannel === "nightly") updateChannel = s.updateChannel
+            if (typeof s.autoCheckUpdates === "boolean") autoCheckUpdates = s.autoCheckUpdates
         } catch (e) {
             console.warn("Failed to parse saved settings:", e)
         }
@@ -1091,7 +1095,9 @@ QtObject {
             restrictionsPinHash: restrictionsPinHash,
             restrictionsMoviesRating: restrictionsMoviesRating,
             restrictionsTvRating: restrictionsTvRating,
-            restrictionsRestrictMusicVideos: restrictionsRestrictMusicVideos
+            restrictionsRestrictMusicVideos: restrictionsRestrictMusicVideos,
+            updateChannel: updateChannel,
+            autoCheckUpdates: autoCheckUpdates
         }
         _appBridge.save_settings_json(JSON.stringify(payload))
     }
@@ -1133,6 +1139,8 @@ QtObject {
         restrictionsMoviesRating = "allow_all"
         restrictionsTvRating = "allow_all"
         restrictionsRestrictMusicVideos = false
+        updateChannel = "stable"
+        autoCheckUpdates = true
         notifyArtistsAndShows = true
         notifyFriends = true
         ambientPageTint = true
@@ -1352,6 +1360,8 @@ QtObject {
     onRestrictionsMoviesRatingChanged: saveSettings()
     onRestrictionsTvRatingChanged: saveSettings()
     onRestrictionsRestrictMusicVideosChanged: saveSettings()
+    onUpdateChannelChanged: saveSettings()
+    onAutoCheckUpdatesChanged: saveSettings()
 
     readonly property bool systemIsDark: Qt.styleHints.colorScheme === Qt.ColorScheme.Dark
     readonly property bool isDark: colorMode === "dark" ? true : (colorMode === "light" ? false : systemIsDark)

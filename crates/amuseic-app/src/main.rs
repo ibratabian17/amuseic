@@ -16,6 +16,7 @@ mod panic_log;
 mod qml_patcher;
 mod settings;
 mod theme_manager;
+mod updater;
 mod youly_bkg_ffi;
 
 unsafe extern "C" {

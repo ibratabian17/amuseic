@@ -74,6 +74,24 @@ pub struct AppBridgeRust {
     pub(super) concert_location_busy: bool,
     pub(super) concert_location_results_json: QString,
     pub(super) active_concert_loc_req_id: u64,
+    pub(super) update_checking: bool,
+    pub(super) update_checked: bool,
+    pub(super) update_available: bool,
+    pub(super) update_channel: QString,
+    pub(super) update_latest_version: QString,
+    pub(super) update_published_at: QString,
+    pub(super) update_release_notes: QString,
+    pub(super) update_release_url: QString,
+    pub(super) update_download_url: QString,
+    pub(super) update_asset_name: QString,
+    pub(super) update_error: QString,
+    pub(super) current_app_version: QString,
+    pub(super) current_build_channel: QString,
+    pub(super) update_can_self_update: bool,
+    pub(super) update_installing: bool,
+    pub(super) update_install_progress: f64,
+    pub(super) update_install_stage: QString,
+    pub(super) active_update_req_id: u64,
     pub(super) i18n: I18nCatalog,
 }
 
@@ -105,6 +123,24 @@ impl Default for AppBridgeRust {
             concert_location_busy: false,
             concert_location_results_json: QString::from("[]"),
             active_concert_loc_req_id: 0,
+            update_checking: false,
+            update_checked: false,
+            update_available: false,
+            update_channel: QString::from(crate::updater::current_build_channel()),
+            update_latest_version: QString::from(""),
+            update_published_at: QString::from(""),
+            update_release_notes: QString::from(""),
+            update_release_url: QString::from(&crate::updater::releases_web_url()),
+            update_download_url: QString::from(""),
+            update_asset_name: QString::from(""),
+            update_error: QString::from(""),
+            current_app_version: QString::from(&crate::updater::current_version_display()),
+            current_build_channel: QString::from(crate::updater::current_build_channel()),
+            update_can_self_update: crate::updater::can_self_update(),
+            update_installing: false,
+            update_install_progress: 0.0,
+            update_install_stage: QString::from(""),
+            active_update_req_id: 0,
             i18n,
         }
     }
@@ -777,6 +813,111 @@ impl qobject::AppBridge {
             .spawn();
         #[cfg(all(unix, not(target_os = "macos")))]
         let _ = std::process::Command::new("xdg-open").arg(&u).spawn();
+    }
+
+    pub fn check_for_updates(mut self: Pin<&mut Self>, channel: &QString) {
+        use cxx_qt::Threading;
+        let parsed_channel = crate::updater::UpdateChannel::from_str_lossy(&channel.to_string());
+        let req_id = self.active_update_req_id.wrapping_add(1);
+        self.as_mut().rust_mut().active_update_req_id = req_id;
+        self.as_mut().set_update_checking(true);
+        self.as_mut().set_update_error(QString::from(""));
+        self.as_mut()
+            .set_update_channel(QString::from(parsed_channel.as_str()));
+        let qt_thread = self.qt_thread();
+        let http = shared_client().http().clone();
+        shared_runtime().spawn(async move {
+            let res = crate::updater::check_for_updates(&http, parsed_channel).await;
+            let _ = qt_thread.queue(move |mut qobj| {
+                if qobj.as_ref().active_update_req_id != req_id {
+                    return;
+                }
+                qobj.as_mut().set_update_checking(false);
+                qobj.as_mut().set_update_checked(true);
+                match res {
+                    Ok(info) => {
+                        qobj.as_mut().set_update_error(QString::from(""));
+                        qobj.as_mut().set_update_available(info.update_available);
+                        qobj.as_mut()
+                            .set_update_channel(QString::from(&info.channel));
+                        qobj.as_mut()
+                            .set_update_latest_version(QString::from(&info.latest_version));
+                        qobj.as_mut()
+                            .set_update_published_at(QString::from(&info.published_at));
+                        qobj.as_mut()
+                            .set_update_release_notes(QString::from(&info.release_notes));
+                        qobj.as_mut()
+                            .set_update_release_url(QString::from(&info.release_url));
+                        qobj.as_mut()
+                            .set_update_download_url(QString::from(&info.download_url));
+                        qobj.as_mut()
+                            .set_update_asset_name(QString::from(&info.asset_name));
+                        qobj.as_mut().set_update_can_self_update(
+                            crate::updater::can_self_update_for_url(&info.download_url),
+                        );
+                    }
+                    Err(err) => {
+                        qobj.as_mut().set_update_available(false);
+                        qobj.as_mut().set_update_error(QString::from(&err));
+                    }
+                }
+            });
+        });
+    }
+
+    pub fn install_available_update(mut self: Pin<&mut Self>) {
+        use cxx_qt::Threading;
+        if *self.update_installing() || *self.update_checking() {
+            return;
+        }
+        let dl_url = self.update_download_url().to_string();
+        if dl_url.trim().is_empty() || !crate::updater::can_self_update_for_url(&dl_url) {
+            return;
+        }
+        self.as_mut().set_update_installing(true);
+        self.as_mut().set_update_error(QString::from(""));
+        self.as_mut().set_update_install_progress(-1.0);
+        self.as_mut()
+            .set_update_install_stage(QString::from("downloading"));
+        let qt_thread = self.qt_thread();
+        let progress_thread = qt_thread.clone();
+        let http = shared_client().http().clone();
+        shared_runtime().spawn(async move {
+            let res = crate::updater::install_update(&http, &dl_url, move |prog| {
+                let (stage, ratio) = match prog {
+                    crate::updater::InstallProgress::Downloading { downloaded, total } => {
+                        let r = total
+                            .filter(|t| *t > 0)
+                            .map(|t| (downloaded as f64 / t as f64).clamp(0.0, 1.0))
+                            .unwrap_or(-1.0);
+                        ("downloading", r)
+                    }
+                    crate::updater::InstallProgress::Extracting => ("extracting", 1.0),
+                    crate::updater::InstallProgress::Installing => ("installing", 1.0),
+                };
+                let _ = progress_thread.queue(move |mut qobj| {
+                    qobj.as_mut().set_update_install_stage(QString::from(stage));
+                    qobj.as_mut().set_update_install_progress(ratio);
+                });
+            })
+            .await;
+            let _ = qt_thread.queue(move |mut qobj| match res {
+                Ok(crate::updater::InstallOutcome::ExitAndRelaunch) => {
+                    std::process::exit(0);
+                }
+                Ok(crate::updater::InstallOutcome::HandedOffToInstaller) => {
+                    qobj.as_mut().set_update_installing(false);
+                    qobj.as_mut().set_update_install_stage(QString::from(""));
+                    qobj.as_mut().set_update_install_progress(0.0);
+                }
+                Err(err) => {
+                    qobj.as_mut().set_update_installing(false);
+                    qobj.as_mut().set_update_install_stage(QString::from(""));
+                    qobj.as_mut().set_update_install_progress(0.0);
+                    qobj.as_mut().set_update_error(QString::from(&err));
+                }
+            });
+        });
     }
 }
 

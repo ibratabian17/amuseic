@@ -162,9 +162,50 @@ fn is_newer_or_equal(dst: &Path, src: &Path) -> bool {
     }
 }
 
+fn emit_build_metadata(workspace_dir: &Path) {
+    println!("cargo::rerun-if-env-changed=GITHUB_SHA");
+    println!("cargo::rerun-if-env-changed=GITHUB_WORKFLOW");
+    println!("cargo::rerun-if-env-changed=AMUSEIC_BUILD_CHANNEL");
+
+    let git_sha = std::env::var("GITHUB_SHA")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            Command::new("git")
+                .current_dir(workspace_dir)
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_default();
+    println!("cargo::rustc-env=AMUSEIC_GIT_SHA={git_sha}");
+
+    let channel = std::env::var("AMUSEIC_BUILD_CHANNEL")
+        .ok()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s == "stable" || s == "nightly")
+        .unwrap_or_else(|| {
+            let wf = std::env::var("GITHUB_WORKFLOW")
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            if wf == "nightly" {
+                "nightly".to_owned()
+            } else {
+                "stable".to_owned()
+            }
+        });
+    println!("cargo::rustc-env=AMUSEIC_BUILD_CHANNEL={channel}");
+}
+
 fn main() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let workspace_dir = manifest_dir.parent().unwrap().parent().unwrap();
+    emit_build_metadata(workspace_dir);
     let icons_dir = workspace_dir.join("assets").join("icons");
     let plartwork_dir = workspace_dir.join("assets").join("plartwork");
     let qmldir_path = manifest_dir.join("qml").join("singletons").join("qmldir");
@@ -343,6 +384,7 @@ fn main() {
         "qml/overlays/settings/SettingsAppearanceSection.qml",
         "qml/overlays/settings/SettingsIntegrationsSection.qml",
         "qml/overlays/settings/SettingsAdvancedSection.qml",
+        "qml/overlays/settings/SettingsUpdatesSection.qml",
         "qml/overlays/FullscreenPlayer.qml",
         "qml/overlays/MiniPlayerWindow.qml",
         "qml/overlays/VideoPlayer.qml",
