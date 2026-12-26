@@ -61,6 +61,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 ./build.sh check   # requires Qt 6; review qmllint output directly (warnings are non-fatal)
 ```
 
+After a QML change, also run the QML tests from `crates/amuseic-app/tests/qml` with `QT_QPA_PLATFORM=offscreen qmltestrunner -input . -import imports`, using the `qmltestrunner` next to your `qmake`. CI runs them, and Clippy, on every pull request to `main` that changes code.
+
 Use `cargo test -p <crate>` for a targeted run, `./build.sh build` for a full build, and `./build.sh doctor` when prerequisites are missing.
 
 ## 6. Secrets & Artifacts
