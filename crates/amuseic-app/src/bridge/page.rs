@@ -1116,6 +1116,14 @@ impl qobject::PageModel {
                         .into_iter()
                         .filter(|t| offline_album_key(t) == id)
                         .collect();
+                    // The flag saved with a download can be missing or out of date.
+                    let playlist_only =
+                        super::state::shared_library_store().playlist_only_songs();
+                    for t in &mut album_tracks {
+                        if t.kind.starts_with("library-") {
+                            t.in_library = !playlist_only.contains_key(&t.id);
+                        }
+                    }
                     album_tracks.sort_by(|a, b| {
                         a.disc_number
                             .cmp(&b.disc_number)

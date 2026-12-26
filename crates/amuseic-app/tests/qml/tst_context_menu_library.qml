@@ -12,7 +12,7 @@ Item {
         id: menu
         isAuthenticated: true
         canEditSongInfo: true
-        songLibraryState: (id) => id === "i.1" ? { in_library: false, catalog_id: "11" } : {}
+        songLibraryState: (id) => id === "i.1" ? { in_library: false, catalog_id: "11" } : { in_library: true }
     }
 
     TestCase {

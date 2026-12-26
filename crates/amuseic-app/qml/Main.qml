@@ -4835,7 +4835,7 @@ ApplicationWindow {
     }
 
     function songLibraryState(id) {
-        return JSON.parse(authBridge.playlist_only_song_json(id))
+        return JSON.parse(authBridge.song_library_state_json(id))
     }
 
     function rememberItemRating(id, rating) {

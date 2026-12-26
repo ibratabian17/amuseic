@@ -2574,14 +2574,6 @@ impl qobject::PlayerBridge {
                         .and_then(|v| v.as_str())
                         .unwrap_or("")
                         .to_owned(),
-                    in_library: val
-                        .get("in_library")
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or_else(|| {
-                            val.get("kind")
-                                .and_then(|v| v.as_str())
-                                .is_some_and(|k| k.starts_with("library-"))
-                        }),
                     ..Default::default()
                 }
             }

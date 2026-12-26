@@ -1,11 +1,14 @@
 .pragma library
 
+function isLibrarySong(item) {
+    return /^library-(songs|music-videos)$/i.test(item.kind || "")
+}
+
 // A playlist can hold library-songs that were never added to the library.
 function isInLibrary(item) {
     if (!item) return false
     const kind = String(item.kind || "").toLowerCase()
-    const playlistOnly = item.in_library === false && /^library-(songs|music-videos)$/.test(kind)
-    if (playlistOnly) return false
+    if (item.in_library === false && isLibrarySong(item)) return false
     return !!item.in_library || kind.startsWith("library-")
 }
 

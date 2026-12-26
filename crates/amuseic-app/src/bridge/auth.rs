@@ -827,10 +827,10 @@ impl qobject::AuthBridge {
         });
     }
 
-    pub fn playlist_only_song_json(&self, id: &QString) -> QString {
-        let song = super::state::shared_library_store().playlist_only_song(&id.to_string());
-        let state = song.map_or_else(
-            || serde_json::json!({}),
+    pub fn song_library_state_json(&self, id: &QString) -> QString {
+        let songs = super::state::shared_library_store().playlist_only_songs();
+        let state = songs.get(&id.to_string()).map_or_else(
+            || serde_json::json!({ "in_library": true }),
             |t| {
                 serde_json::json!({
                     "in_library": false,

@@ -68,7 +68,8 @@ Window {
         const scrW = miniWin.screen ? miniWin.screen.width : 1920
         const scrH = miniWin.screen ? miniWin.screen.height : 1080
         const pad = miniContextMenu.edgeMargin
-        miniContextMenu.targetItem = payload || ({})
+        const item = miniContextMenu.withLibraryState(payload || ({}))
+        miniContextMenu.targetItem = item
         miniContextMenu.playerBarActions = true
         const desiredH = Math.ceil(miniContextMenu.contentHeightEstimate) + pad * 2
         const winH = Math.max(320, Math.min(scrH - 24, desiredH))
@@ -85,7 +86,7 @@ Window {
         miniWin.syncNativeBackdrop()
         miniContextWindow.raise()
         miniContextWindow.requestActivate()
-        miniContextMenu.openAt(payload, gx, gy, true)
+        miniContextMenu.openAt(item, gx, gy, true)
     }
 
     readonly property bool hasTrack: playerBridge ? playerBridge.has_track : false

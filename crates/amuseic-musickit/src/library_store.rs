@@ -511,11 +511,13 @@ impl LibraryStore {
         out
     }
 
-    /// The song with this id, if a playlist holds it and the library does not.
-    pub fn playlist_only_song(&self, id: &str) -> Option<TrackItem> {
-        self.with_db(|db| db.load_playlist_only_songs())?
+    /// The songs that a playlist holds and the library does not, by id.
+    pub fn playlist_only_songs(&self) -> HashMap<String, TrackItem> {
+        self.with_db(|db| db.load_playlist_only_songs())
+            .unwrap_or_default()
             .into_values()
-            .find(|t| t.id == id)
+            .map(|t| (t.id.clone(), t))
+            .collect()
     }
 
     /// Returns true if the cached songs list contains legacy synthetic `daap.*` IDs
@@ -5905,11 +5907,9 @@ mod tests {
             [("Owned".into(), true), ("Playlist only".into(), false)]
         );
         assert_eq!(reopened.find_daap_ids_for_ref("i.2"), [2]);
-        assert!(reopened.playlist_only_song("i.1").is_none());
-        assert_eq!(
-            reopened.playlist_only_song("i.2").unwrap().title,
-            "Playlist only"
-        );
+        let playlist_only = reopened.playlist_only_songs();
+        assert!(!playlist_only.contains_key("i.1"));
+        assert_eq!(playlist_only["i.2"].title, "Playlist only");
         assert_eq!(reopened.songs_window(0, 9).unwrap().1, 1);
 
         reopened.apply_daap_playlist_only_sync(HashMap::new(), [2], false);
