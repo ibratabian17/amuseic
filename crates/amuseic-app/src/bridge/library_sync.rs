@@ -189,25 +189,38 @@ async fn fill_covers_of_new_songs(client: &AmpClient, lang: &str, songs: &mut [(
     let ids = songs.iter().map(|(_, song)| song.id.clone()).collect();
     let known = shared_library_store().songs_by_ids(&ids);
     let known: HashSet<String> = known.into_iter().map(|song| song.id).collect();
+    let mut new_songs: Vec<&mut TrackItem> = songs
+        .iter_mut()
+        .map(|(_, song)| song)
+        .filter(|song| !known.contains(&song.id))
+        .collect();
+    let song_of_album = one_song_per_coverless_album(&new_songs);
+    let catalog_ids: Vec<String> = song_of_album.values().cloned().collect();
+    let (sf, _) = current_locale();
+    let covers = endpoints::fetch_catalog_song_artworks(client, &sf, lang, &catalog_ids).await;
+    put_album_covers(&mut new_songs, &song_of_album, &covers);
+}
+
+/// The catalog ID of one song for each album that has songs without a cover.
+fn one_song_per_coverless_album(songs: &[&mut TrackItem]) -> HashMap<String, String> {
     let mut song_of_album = HashMap::new();
-    for (_, song) in songs.iter() {
-        if song.artwork_url.is_empty()
-            && !song.catalog_id.is_empty()
-            && !song.album_id.is_empty()
-            && !known.contains(&song.id)
-        {
+    for song in songs {
+        if song.artwork_url.is_empty() && !song.catalog_id.is_empty() && !song.album_id.is_empty() {
             song_of_album
                 .entry(song.album_id.clone())
                 .or_insert_with(|| song.catalog_id.clone());
         }
     }
-    let catalog_ids: Vec<String> = song_of_album.values().cloned().collect();
-    let (sf, _) = current_locale();
-    let covers = endpoints::fetch_catalog_song_artworks(client, &sf, lang, &catalog_ids).await;
-    for (_, song) in songs
-        .iter_mut()
-        .filter(|(_, song)| !known.contains(&song.id))
-    {
+    song_of_album
+}
+
+/// Gives songs without a cover the one in `covers` of their album's song in `song_of_album`.
+fn put_album_covers(
+    songs: &mut [&mut TrackItem],
+    song_of_album: &HashMap<String, String>,
+    covers: &HashMap<String, (String, Vec<String>)>,
+) {
+    for song in songs {
         if song.artwork_url.is_empty()
             && !song.catalog_id.is_empty()
             && let Some(catalog_id) = song_of_album.get(&song.album_id)
@@ -1647,5 +1660,42 @@ pub(super) async fn load_daap_playlist_detail(
             Ok(page)
         }
         Err(err) => Err(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_album_gets_its_cover_from_one_song() {
+        let song = |catalog_id: &str, album_id: &str, artwork_url: &str| TrackItem {
+            catalog_id: catalog_id.into(),
+            album_id: album_id.into(),
+            artwork_url: artwork_url.into(),
+            ..Default::default()
+        };
+        let mut songs = [
+            song("1", "l.1", ""),
+            song("2", "l.1", ""),
+            song("3", "l.1", "uploaded.jpg"),
+            song("", "l.1", ""),
+            song("5", "l.2", ""),
+        ];
+        let mut songs: Vec<&mut TrackItem> = songs.iter_mut().collect();
+
+        let song_of_album = one_song_per_coverless_album(&songs);
+        assert_eq!(
+            song_of_album,
+            HashMap::from([("l.1".into(), "1".into()), ("l.2".into(), "5".into())])
+        );
+        let covers = HashMap::from([("1".into(), ("catalog.webp".into(), Vec::new()))]);
+        put_album_covers(&mut songs, &song_of_album, &covers);
+
+        let shown: Vec<_> = songs.iter().map(|song| song.artwork_url.as_str()).collect();
+        assert_eq!(
+            shown,
+            ["catalog.webp", "catalog.webp", "uploaded.jpg", "", ""]
+        );
     }
 }
