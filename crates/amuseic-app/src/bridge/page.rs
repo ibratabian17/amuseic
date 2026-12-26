@@ -5,6 +5,7 @@ use super::state::{
 };
 use amuseic_api::endpoints;
 use amuseic_core::artwork::is_custom_artwork;
+use amuseic_core::i18n::I18nCatalog;
 use amuseic_core::models::{LockupItem, PageData, ShelfSection, TrackItem};
 use amuseic_core::router::Route;
 use amuseic_musickit::library_store::LibraryDetailKind;
@@ -2348,6 +2349,9 @@ fn merge_catalog_album_metadata(local: &mut PageData, cat: &PageData) {
         }
         if !cat.artwork_url.is_empty() {
             local.artwork_url = cat.artwork_url.clone();
+        }
+        if !cat.hero_artwork_url.is_empty() {
+            local.hero_artwork_url = cat.hero_artwork_url.clone();
         }
         if !cat.video_url.is_empty() {
             local.video_url = cat.video_url.clone();

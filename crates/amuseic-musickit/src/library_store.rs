@@ -12,10 +12,10 @@ use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const LIBRARY_STORE_VERSION: u32 = 2;
-pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 13;
+pub const DAAP_CONTAINER_SCHEMA_VERSION: u32 = 14;
 /// Raise it when a sync starts to store more about each song. The next sync is then a full one.
 const DAAP_ITEM_SCHEMA_VERSION: u32 = 1;
-pub const DETAIL_STORE_VERSION: u32 = 11;
+pub const DETAIL_STORE_VERSION: u32 = 12;
 pub const FULL_RECONCILE_TTL_SECS: u64 = 24 * 3600;
 pub const RECENTLY_ADDED_PROBE_LIMIT: usize = 15;
 /// Longer than the periodic sync interval, so covers are renewed before they expire.
@@ -2287,8 +2287,9 @@ impl LibraryStore {
 
     /// Applies hydrated artwork URLs and `artwork_colors` onto cached songs, albums,
     /// and recently added. Keys are numeric catalog song IDs or library album IDs.
-    /// Only missing and signed (expiring) covers are replaced, a signed one never by a
-    /// catalog cover: that would lose a custom cover for good.
+    /// A catalog cover only fills a missing one; a library album's cover also renews
+    /// signed (expiring) covers and restores uploads that a catalog cover replaced.
+    /// A signed cover never gives way to a catalog one: that would lose a custom cover.
     pub fn apply_hydrated_album_artworks(
         &self,
         updates: &HashMap<String, (String, Vec<String>)>,
@@ -2297,17 +2298,23 @@ impl LibraryStore {
             return false;
         }
         let songs = self.read_songs();
-        let with_uploads = songs
+        let is_signed = |url: &str| signed_artwork_expiry_unix(url).is_some();
+        // While the album still shows an upload, a catalog cover on one of its songs is right.
+        let mut lost_uploads = songs
             .as_deref()
             .map(albums_with_uploaded_covers)
             .unwrap_or_default();
-        let is_signed = |url: &str| signed_artwork_expiry_unix(url).is_some();
+        let albums = self.read_albums().unwrap_or_default();
+        for album in albums.iter().filter(|a| is_signed(&a.artwork_url)) {
+            lost_uploads.remove(album.id.as_str());
+        }
         let replaces = |current: &str, art: &str, album_id: &str| {
             !art.is_empty()
                 && current != art
                 && (current.is_empty()
-                    || (signed_artwork_expiry_unix(current).is_some()
-                        && !art.contains(".mzstatic.com/")))
+                    || (updates.contains_key(album_id)
+                        && ((is_signed(current) && !art.contains(".mzstatic.com/"))
+                            || (is_signed(art) && lost_uploads.contains(album_id)))))
         };
         let update_for = |catalog_id: &str, album_id: &str| {
             updates.get(catalog_id).or_else(|| updates.get(album_id))
@@ -2379,10 +2386,7 @@ impl LibraryStore {
                         .unwrap_or("");
                     let has_colors = direct.is_some_and(|(_, c)| !c.is_empty())
                         || fallback_colors.is_some_and(|c| !c.is_empty());
-                    let renewed = update_for(t.catalog_id(), t.album_id())
-                        .is_some_and(|(art, _)| replaces(t.artwork_url(), art));
-                    if renewed
-                        || (t.artwork_url().is_empty() && !art.is_empty())
+                    if replaces(t.artwork_url(), art, t.album_id())
                         || (t.artwork_colors().next().is_none() && has_colors)
                     {
                         songs_changed = true;
@@ -5023,6 +5027,22 @@ mod tests {
             );
         }
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn renewing_an_album_cover_leaves_songs_with_a_catalog_cover_alone() {
+        let base = temp_base("mixed-covers");
+        let (upload, renewed) = (signed_cover("mine"), signed_cover("renewed"));
+        let store = store_with_album_covers(&base, &upload, &[&upload, "catalog.webp"]);
+
+        let update = HashMap::from([("l.1".to_owned(), (renewed.clone(), Vec::new()))]);
+        assert!(store.apply_hydrated_album_artworks(&update));
+
+        assert_eq!(
+            album_and_song_covers(&store),
+            (renewed.clone(), vec![renewed, "catalog.webp".to_owned()])
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 

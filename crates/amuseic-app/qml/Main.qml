@@ -3380,6 +3380,8 @@ ApplicationWindow {
             id: fullscreenPlayer
             sourceComponent: FullscreenPlayer {
                 hasLeftTrafficLights: root.showMacTrafficLights
+                topWindowInset: root.topWindowControlsHeight
+                allowDoubleClickMaximize: root.hasTopRightWindowControls
                 backdropCaptureActive: root.fullscreenCoversMain && (contextMenu.shown || castPickerModal.shown || handoffIntroModal.shown || settingsModal.shown || authModal.shown || localeModal.shown || socialEditorModal.shown || findFriendsModal.shown || artistBioModal.shown || maxPinsModal.shown || explicitContentModal.shown || newPlaylistModal.shown || editPlaylistModal.shown || editSongInfoModal.shown || collaborationModal.shown || newFolderModal.shown || playerBar.sleepTimerMenuOpen)
                 playerBridge: root.playerBridgeRef
                 lyricsBridge: root.lyricsBridgeRef
