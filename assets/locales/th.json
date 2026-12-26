@@ -843,6 +843,10 @@
     "description": "Time group heading in Recently Added for items added yesterday.",
     "value": "เมื่อวาน"
   },
+  "Amuseic.Library.RemoveFailed": {
+    "description": "Toast after an item could not be removed from the user's library.",
+    "value": "ไม่สามารถเอาออกจากคลังได้"
+  },
   "Amuseic.Library.Removed": {
     "description": "Toast confirming an item was removed from the user's library.",
     "value": "ลบออกจากคลังแล้ว"

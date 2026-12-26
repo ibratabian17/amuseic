@@ -142,6 +142,8 @@ pub struct LibraryStore {
     progress: RwLock<LibrarySyncProgress>,
     /// A song of each album and artist that was edited, by the ID of the album or artist.
     edited_pages: RwLock<HashMap<String, String>>,
+    /// Items the user deleted that Apple has not confirmed yet, by library or catalog ID.
+    hidden: RwLock<HashSet<String>>,
 }
 
 impl LibraryStore {
@@ -151,6 +153,7 @@ impl LibraryStore {
             db: RwLock::new(None),
             progress: RwLock::new(LibrarySyncProgress::default()),
             edited_pages: RwLock::default(),
+            hidden: RwLock::default(),
         }
     }
 
@@ -453,7 +456,6 @@ impl LibraryStore {
             return Vec::new();
         }
         let meta = self.read_meta();
-        let songs = self.read_songs();
         let music_videos = self.read_music_videos();
         let mut matched_track_ids = HashSet::new();
         matched_track_ids.insert(trimmed.to_owned());
@@ -481,10 +483,8 @@ impl LibraryStore {
             }
         };
 
-        for song in songs.iter().flat_map(|songs| songs.iter()) {
-            if song.has_id(trimmed) || song_album_key(song) == trimmed {
-                add_match(song.id(), song.catalog_id());
-            }
+        for song in self.songs_for_ref(trimmed) {
+            add_match(&song.id, &song.catalog_id);
         }
         for t in music_videos.iter().flat_map(|(_, tracks)| tracks) {
             if t.id == trimmed || t.catalog_id == trimmed || track_album_key(t) == trimmed {
@@ -813,7 +813,7 @@ impl LibraryStore {
                 }
                 deleted_track_ids.insert(format!("daap.{daap_id}"));
             }
-            let mut changed: Vec<TrackItem> = Vec::new();
+            let mut changed: Vec<(u32, TrackItem)> = Vec::new();
             let mut changed_pos: HashMap<String, usize> = HashMap::new();
             for (daap_id, track) in incoming {
                 let track = enrich(track);
@@ -821,10 +821,10 @@ impl LibraryStore {
                     id_map.insert(daap_id, track.id.clone());
                 }
                 if let Some(&idx) = changed_pos.get(&track.id) {
-                    changed[idx] = track;
+                    changed[idx] = (daap_id, track);
                 } else {
                     changed_pos.insert(track.id.clone(), changed.len());
-                    changed.push(track);
+                    changed.push((daap_id, track));
                 }
             }
             let mut replaced = HashSet::new();
@@ -833,17 +833,24 @@ impl LibraryStore {
                     continue;
                 }
                 if let Some(&idx) = changed_pos.get(song.id()) {
-                    merged.push(&changed[idx]);
+                    merged.push(&changed[idx].1);
                     replaced.insert(idx);
                 } else {
                     merged.push(&song.to_track());
                 }
             }
-            for (idx, track) in changed.iter().enumerate() {
+            for (idx, (_, track)) in changed.iter().enumerate() {
                 if !replaced.contains(&idx) {
                     merged.push(track);
                 }
             }
+            let mut meta = self.read_meta();
+            meta.daap_item_id_map = id_map.clone();
+            let _ = self.with_db(|db| {
+                let _ = db.change_songs(&deleted_track_ids, &changed);
+                let _ = db.save_sync_meta(&meta);
+            });
+            return (Arc::new(merged.finish()), id_map);
         }
 
         let shared = Arc::new(merged.finish());
@@ -1457,7 +1464,7 @@ impl LibraryStore {
         if trimmed.is_empty() {
             return None;
         }
-        let mut tracks = self.songs_of_album(trimmed);
+        let mut tracks = self.without_hidden_songs(self.songs_of_album(trimmed));
         if tracks.is_empty() {
             let moved = self.edited_page_now(trimmed, song_album_key)?;
             return self.local_album_detail(&moved);
@@ -2050,6 +2057,42 @@ impl LibraryStore {
         self.with_existing_db(|db| db.find_songs(filter))
             .and_then(Result::ok)
             .unwrap_or_default()
+    }
+
+    /// The song with this library or catalog ID, or the songs of the album with this ID.
+    fn songs_for_ref(&self, id: &str) -> Vec<TrackItem> {
+        if id.starts_with("daap-alb.") {
+            return self.songs_of_album(id);
+        }
+        self.find_songs(SongFilter::Reference(id))
+    }
+
+    /// Leaves an item out of the library pages while Apple deletes it. Returns false if it
+    /// already was. End with `show_item`, after `remove_item_locally` if Apple deleted it.
+    pub fn hide_item(&self, id: &str) -> bool {
+        let mut hidden = self.hidden.write().unwrap_or_else(|e| e.into_inner());
+        hidden.insert(id.to_owned())
+    }
+
+    pub fn show_item(&self, id: &str) {
+        let mut hidden = self.hidden.write().unwrap_or_else(|e| e.into_inner());
+        hidden.remove(id);
+    }
+
+    fn without_hidden_items(&self, mut items: Vec<LockupItem>) -> Vec<LockupItem> {
+        let hidden = self.hidden.read().unwrap_or_else(|e| e.into_inner());
+        items.retain(|item| !hidden.contains(&item.id) && !hidden.contains(&item.catalog_id));
+        items
+    }
+
+    fn without_hidden_songs(&self, mut tracks: Vec<TrackItem>) -> Vec<TrackItem> {
+        let hidden = self.hidden.read().unwrap_or_else(|e| e.into_inner());
+        tracks.retain(|track| {
+            ![&track.id, &track.catalog_id, &track.album_id]
+                .into_iter()
+                .any(|id| hidden.contains(id))
+        });
+        tracks
     }
 
     /// The library songs with these IDs, in library order.
@@ -2775,7 +2818,7 @@ impl LibraryStore {
         if trimmed.is_empty() {
             return None;
         }
-        let mut tracks = self.songs_of_artist(trimmed);
+        let mut tracks = self.without_hidden_songs(self.songs_of_artist(trimmed));
         if tracks.is_empty() {
             let moved = self.edited_page_now(trimmed, song_artist_key)?;
             return self.local_artist_detail(&moved);
@@ -3390,15 +3433,16 @@ impl LibraryStore {
             .map(|song| song.to_track())
             .collect();
         let count = window.len();
-        Some((window, count))
+        Some((self.without_hidden_songs(window), count))
     }
 
     pub fn playlists_items(&self) -> Option<Vec<LockupItem>> {
-        self.read_playlists().as_deref().map(filter_named_playlists)
+        let items = filter_named_playlists(&self.read_playlists()?);
+        Some(self.without_hidden_items(items))
     }
 
     pub fn recently_added_page(&self) -> Option<PageData> {
-        let mut items = self.read_recently_added()?;
+        let mut items = self.without_hidden_items(self.read_recently_added()?);
         self.fill_blank_album_items(&mut items);
         let shelves = if items.is_empty() {
             Vec::new()
@@ -3420,7 +3464,7 @@ impl LibraryStore {
     }
 
     pub fn albums_page(&self) -> Option<PageData> {
-        let mut items = self.read_albums()?;
+        let mut items = self.without_hidden_items(self.read_albums()?);
         self.fill_blank_album_items(&mut items);
         let shelves = if items.is_empty() {
             Vec::new()
@@ -3467,6 +3511,7 @@ impl LibraryStore {
             .read_playlists()
             .as_deref()
             .map(filter_named_playlists)?;
+        let items = self.without_hidden_items(items);
         let shelves = if items.is_empty() {
             Vec::new()
         } else {
@@ -3487,7 +3532,7 @@ impl LibraryStore {
     }
 
     pub fn made_for_you_page(&self) -> Option<PageData> {
-        let items = self.read_made_for_you()?;
+        let items = self.without_hidden_items(self.read_made_for_you()?);
         let shelves = if items.is_empty() {
             Vec::new()
         } else {
@@ -3509,6 +3554,8 @@ impl LibraryStore {
 
     pub fn music_videos_page(&self) -> Option<PageData> {
         let (items, tracks) = self.read_music_videos()?;
+        let items = self.without_hidden_items(items);
+        let tracks = self.without_hidden_songs(tracks);
         let shelves = if items.is_empty() {
             Vec::new()
         } else {
@@ -3648,7 +3695,7 @@ impl LibraryStore {
     }
 
     pub fn compilations_page(&self) -> Option<PageData> {
-        let mut albums = self.read_albums()?;
+        let mut albums = self.without_hidden_items(self.read_albums()?);
         self.fill_album_items_from_songs(&mut albums);
         let items: Vec<LockupItem> = albums
             .into_iter()
@@ -3926,20 +3973,13 @@ impl LibraryStore {
         if id.is_empty() {
             return;
         }
-        let mut songs_to_write = None;
         let mut albums_to_write = None;
         let mut playlists_to_write = None;
         let mut made_for_you_to_write = None;
         let mut recent_to_write = None;
         let mut videos_to_write = None;
-        if let Some(songs) = self.read_songs() {
-            let is_removed =
-                |song: &Song| [song.id(), song.catalog_id(), song.album_id()].contains(&id);
-            if songs.iter().any(|song| is_removed(&song)) {
-                let kept = songs.iter().filter(|song| !is_removed(song));
-                songs_to_write = Some(Arc::new(kept.map(|song| song.to_track()).collect()));
-            }
-        }
+        let songs = self.songs_for_ref(id).into_iter().map(|song| song.id);
+        let removed_songs: HashSet<String> = songs.collect();
         if let Some(mut albums) = self.read_albums() {
             let before = albums.len();
             albums.retain(|a| a.id != id && a.catalog_id != id);
@@ -3981,7 +4021,7 @@ impl LibraryStore {
         self.invalidate_detail(LibraryDetailKind::Playlist, id);
         self.invalidate_detail(LibraryDetailKind::PlaylistFolder, id);
 
-        if songs_to_write.is_some()
+        if !removed_songs.is_empty()
             || albums_to_write.is_some()
             || playlists_to_write.is_some()
             || made_for_you_to_write.is_some()
@@ -3990,9 +4030,7 @@ impl LibraryStore {
         {
             let meta = self.read_meta();
             let _ = self.with_db(|db| {
-                if let Some(tracks) = songs_to_write {
-                    let _ = db.save_songs(&tracks, &meta.daap_item_id_map);
-                }
+                let _ = db.change_songs(&removed_songs, &[]);
                 if let Some(items) = albums_to_write {
                     let _ = db.save_albums(&items);
                 }
@@ -5361,6 +5399,52 @@ mod tests {
 
         assert_eq!(song_ids(&store), ["i.0"]);
         assert_eq!(song_ids(&LibraryStore::new(Some(base.clone()))), ["i.0"]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_hidden_item_leaves_the_pages_until_it_is_shown_again() {
+        let base = temp_base("hidden");
+        let store = store_with_album_covers(&base, "a.webp", &["a.webp", "a.webp"]);
+        let shown = || {
+            let items = |page: Option<PageData>| -> usize {
+                page.unwrap().shelves.iter().map(|s| s.items.len()).sum()
+            };
+            (
+                items(store.recently_added_page()),
+                items(store.albums_page()),
+                store.songs_window(0, 10).unwrap().0.len(),
+                store
+                    .local_album_detail("l.1")
+                    .map(|page| page.tracks.len()),
+            )
+        };
+
+        assert!(store.hide_item("l.1"));
+        assert!(!store.hide_item("l.1"));
+        assert_eq!(shown(), (0, 0, 0, None));
+        store.show_item("l.1");
+        assert_eq!(shown(), (1, 1, 2, Some(2)));
+
+        store.hide_item("100");
+        assert_eq!(shown(), (1, 1, 1, Some(1)));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_song_added_again_under_another_daap_id_is_saved_once() {
+        let base = temp_base("added-again");
+        let store = LibraryStore::new(Some(base.clone()));
+        let songs = ["i.1", "i.2"].map(|id| daap_track(id, "old"));
+        let (_, id_map) = store.apply_daap_songs_sync((1..).zip(songs).collect(), &[], true);
+        store.record_daap_commit(1, Some(id_map), None, "en", 1, true);
+
+        store.apply_daap_songs_sync(vec![(9, daap_track("i.1", "new"))], &[], false);
+
+        let (tracks, _) = store.songs_window(0, 10).unwrap();
+        let titles: Vec<_> = tracks.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["new", "old"]);
+        assert!(store.find_daap_ids_for_ref("i.1").contains(&9));
         let _ = std::fs::remove_dir_all(&base);
     }
 

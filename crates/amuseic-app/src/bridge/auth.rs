@@ -846,18 +846,20 @@ impl qobject::AuthBridge {
         });
     }
 
-    pub fn delete_from_library(self: Pin<&mut Self>, kind: &QString, id: &QString) {
+    pub fn delete_from_library(mut self: Pin<&mut Self>, kind: &QString, id: &QString) {
         let kind_s = kind.to_string();
         let ids: Vec<String> = id
             .to_string()
             .split(',')
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.is_empty() && super::state::shared_library_store().hide_item(s))
             .map(str::to_owned)
             .collect();
         if ids.is_empty() {
             return;
         }
+        let next = self.as_ref().library_revision.wrapping_add(1);
+        self.as_mut().set_library_revision(next);
         let qt_thread = self.qt_thread();
         let client = Arc::clone(shared_client());
         shared_runtime().spawn(async move {
@@ -904,6 +906,13 @@ impl qobject::AuthBridge {
                         log_error("library", &format!("Could not remove {id_s}: {e}"));
                     }
                 }
+            }
+            for id_s in &ids {
+                lib_store.show_item(id_s);
+            }
+            if failed > 0 {
+                queue_library_toast(&qt_thread, "Amuseic.Library.RemoveFailed");
+                super::song_tags::publish(&qt_thread);
             }
             if !removed {
                 return;
