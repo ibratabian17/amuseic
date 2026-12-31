@@ -23,8 +23,6 @@ pub fn shared_runtime() -> &'static Runtime {
 pub fn shared_client() -> &'static Arc<AmpClient> {
     static CLIENT: OnceLock<Arc<AmpClient>> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        let client = Arc::new(AmpClient::new().expect("reqwest client must build"));
-        let client_clone = Arc::clone(&client);
         let sk = Arc::clone(shared_storekit());
         let renewer: amuseic_api::client::TokenRenewer = Arc::new(move || {
             let sk = Arc::clone(&sk);
@@ -43,11 +41,12 @@ pub fn shared_client() -> &'static Arc<AmpClient> {
                     }
                 }
             });
-        shared_runtime().block_on(async {
-            client_clone.set_user_token_renewer(Some(renewer)).await;
-            client_clone.set_request_signer(Some(signer)).await;
-        });
-        client
+        Arc::new(
+            AmpClient::new()
+                .expect("reqwest client must build")
+                .with_user_token_renewer(Some(renewer))
+                .with_request_signer(Some(signer)),
+        )
     })
 }
 

@@ -9,6 +9,7 @@ members = [
     "crates/amuseic-auth-helper",
     "crates/amuseic-apple-auth",
     "crates/amuseic-engine",
+    "crates/amuseic-android",
     "crates/amuseic-app",
 ]
 # Path deps under the workspace dir join it implicitly; clippy stalls on kotone's generated guid_f1.rs.

@@ -47,9 +47,12 @@ Commands:
   run         Build and launch amuseic-app
   test        Run Rust unit tests (amuseic-app only when Qt 6 is found)
   check       Run cargo check (and qmllint if installed)
-  bundle      Build a distributable app bundle (macOS .app, Linux AppDir/AppImage, Windows zip)
-  doctor      Verify Rust, Qt 6 (qmake6), and C++ toolchain prerequisites
-  help        Show this help message
+  bundle        Build a distributable app bundle (macOS .app, Linux AppDir/AppImage, Windows zip)
+  android       Build Android Rust JNI libraries and APK (debug by default, or --release)
+  android-rust  Build Android Rust JNI libraries (.so) only
+  android-apk   Build Android APK via Gradle without rebuilding Rust JNI libraries
+  doctor        Verify Rust, Qt 6 (qmake6), C++ toolchain, and optional Android prerequisites
+  help          Show this help message
 
 Options:
   --release   Build with --release optimizations
@@ -67,6 +70,9 @@ Examples:
   ./build.sh run
   ./build.sh test
   ./build.sh bundle --release
+  ./build.sh android-rust --release
+  ./build.sh android-apk
+  ./build.sh android
 EOF
 }
 
@@ -75,7 +81,7 @@ EOF
 # ---------------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        build|run|test|check|bundle|doctor|help)
+        build|run|test|check|bundle|android|android-rust|android-apk|doctor|help)
             CMD="$1"
             shift
             ;;
@@ -203,6 +209,66 @@ require_rust() {
     command -v rustc >/dev/null 2>&1 || die "rustc not found. Install Rust via https://rustup.rs"
 }
 
+find_android_sdk() {
+    local candidates=(
+        "${ANDROID_HOME:-}"
+        "${ANDROID_SDK_ROOT:-}"
+        "${HOME}/Library/Android/sdk"
+        "${HOME}/Android/Sdk"
+    )
+    for c in "${candidates[@]}"; do
+        if [[ -n "${c}" && -d "${c}" ]]; then
+            echo "${c}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_android_ndk() {
+    local candidates=(
+        "${ANDROID_NDK_HOME:-}"
+        "${NDK_HOME:-}"
+        "${ANDROID_NDK_ROOT:-}"
+    )
+    for c in "${candidates[@]}"; do
+        if [[ -n "${c}" && -d "${c}" ]]; then
+            echo "${c}"
+            return 0
+        fi
+    done
+    local sdk
+    if sdk="$(find_android_sdk 2>/dev/null)" && [[ -d "${sdk}/ndk" ]]; then
+        local latest
+        latest="$(find "${sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -r | head -n 1)"
+        if [[ -n "${latest}" ]]; then
+            echo "${latest}"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+copy_android_libcxx() {
+    local out_dir="$1"
+    local ndk
+    ndk="$(find_android_ndk 2>/dev/null)" || {
+        warn "Android NDK not found; skipping libc++_shared.so copy."
+        return 0
+    }
+    local sysroot
+    sysroot="$(find "${ndk}/toolchains/llvm/prebuilt" -maxdepth 2 -type d -name sysroot 2>/dev/null | head -n 1)"
+    [[ -n "${sysroot}" ]] || return 0
+    if [[ -f "${sysroot}/usr/lib/aarch64-linux-android/libc++_shared.so" ]]; then
+        mkdir -p "${out_dir}/arm64-v8a"
+        cp -f "${sysroot}/usr/lib/aarch64-linux-android/libc++_shared.so" "${out_dir}/arm64-v8a/libc++_shared.so"
+    fi
+    if [[ -f "${sysroot}/usr/lib/x86_64-linux-android/libc++_shared.so" ]]; then
+        mkdir -p "${out_dir}/x86_64"
+        cp -f "${sysroot}/usr/lib/x86_64-linux-android/libc++_shared.so" "${out_dir}/x86_64/libc++_shared.so"
+    fi
+}
+
 require_qt() {
     local found
     if ! found="$(find_qmake6)"; then
@@ -315,13 +381,42 @@ cmd_doctor() {
     else
         warn "qmllint not found (optional, used by ./build.sh check)"
     fi
+
+    if sdk="$(find_android_sdk 2>/dev/null)"; then
+        ok "Android SDK: ${sdk}"
+        if [[ -d "${sdk}/ndk" ]] && find "${sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | grep -q .; then
+            local latest_ndk
+            latest_ndk="$(find "${sdk}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -r | head -n 1)"
+            ok "Android NDK: ${latest_ndk}"
+        else
+            warn "Android NDK not found under ${sdk}/ndk (optional, needed for ./build.sh android)"
+        fi
+    else
+        warn "Android SDK not found (optional, set ANDROID_HOME for ./build.sh android)"
+    fi
+
+    if cargo ndk --version >/dev/null 2>&1; then
+        ok "cargo-ndk: $(cargo ndk --version)"
+    else
+        warn "cargo-ndk not found (optional, install with: cargo install cargo-ndk)"
+    fi
+
+    if command -v rustup >/dev/null 2>&1; then
+        local installed_targets
+        installed_targets="$(rustup target list --installed 2>/dev/null || true)"
+        if grep -qx "aarch64-linux-android" <<< "${installed_targets}" && grep -qx "x86_64-linux-android" <<< "${installed_targets}"; then
+            ok "Android Rust targets: aarch64-linux-android, x86_64-linux-android"
+        else
+            warn "Android Rust targets missing (optional, run: rustup target add aarch64-linux-android x86_64-linux-android)"
+        fi
+    fi
 }
 
 cmd_test() {
     require_rust
     # Test binaries are unsigned, so Keychain would ask for the login password.
     export AMUSEIC_NO_KEYCHAIN=1
-    local packages=(-p amuseic-core -p amuseic-api -p amuseic-lyrics -p amuseic-musickit -p amuseic-playback -p amuseic-auth-helper)
+    local packages=(-p amuseic-core -p amuseic-api -p amuseic-lyrics -p amuseic-musickit -p amuseic-playback -p amuseic-engine -p amuseic-android -p amuseic-auth-helper)
     if [[ -n "${QMAKE:-}" ]] || find_qmake6 >/dev/null; then
         require_qt
         packages+=(-p amuseic-app)
@@ -337,7 +432,7 @@ cmd_check() {
     require_rust
     require_qt
     info "Running cargo check (QMAKE=${QMAKE})..."
-    cargo check -p amuseic-app -p amuseic-auth-helper
+    cargo check -p amuseic-app -p amuseic-auth-helper -p amuseic-engine -p amuseic-android
     if command -v qmllint >/dev/null 2>&1; then
         info "Running qmllint on QML files..."
         qmllint crates/amuseic-app/qml/Main.qml crates/amuseic-app/qml/singletons/*.qml crates/amuseic-app/qml/components/*.qml crates/amuseic-app/qml/pages/*.qml crates/amuseic-app/qml/overlays/*.qml crates/amuseic-app/qml/chrome/*.qml
@@ -403,11 +498,85 @@ cmd_bundle() {
     fi
 }
 
+cmd_android_rust() {
+    require_rust
+    cargo ndk --version >/dev/null 2>&1 \
+        || die "cargo-ndk not found. Install with: cargo install cargo-ndk"
+    if command -v rustup >/dev/null 2>&1; then
+        local installed_targets
+        installed_targets="$(rustup target list --installed 2>/dev/null || true)"
+        if ! grep -qx "aarch64-linux-android" <<< "${installed_targets}" || ! grep -qx "x86_64-linux-android" <<< "${installed_targets}"; then
+            die "Missing Android Rust targets. Run: rustup target add aarch64-linux-android x86_64-linux-android"
+        fi
+    fi
+    local sdk
+    if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]] && sdk="$(find_android_sdk 2>/dev/null)"; then
+        export ANDROID_HOME="${sdk}"
+    fi
+    local out_dir="${ROOT_DIR}/android/app/src/main/jniLibs"
+    local flag
+    flag="$(cargo_profile_flag)"
+    info "Building Android Rust JNI libraries (${PROFILE})..."
+    # shellcheck disable=SC2086
+    cargo ndk \
+        --platform 26 \
+        -t arm64-v8a \
+        -t x86_64 \
+        -o "${out_dir}" \
+        build ${flag} -p amuseic-android ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+    copy_android_libcxx "${out_dir}"
+    ok "Built JNI libraries -> ${out_dir}"
+}
+
+cmd_android_apk() {
+    local sdk
+    if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
+        sdk="$(find_android_sdk 2>/dev/null)" \
+            || die "Android SDK not found. Set ANDROID_HOME or install Android Studio."
+        export ANDROID_HOME="${sdk}"
+    fi
+    if [[ -z "${JAVA_HOME:-}" ]] && ! command -v java >/dev/null 2>&1; then
+        local studio_jbr="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+        if [[ -d "${studio_jbr}" ]]; then
+            export JAVA_HOME="${studio_jbr}"
+            export PATH="${JAVA_HOME}/bin:${PATH}"
+        fi
+    fi
+    local task="assembleDebug"
+    local apk_path="${ROOT_DIR}/android/app/build/outputs/apk/debug/app-debug.apk"
+    if [[ "${PROFILE}" == "release" ]]; then
+        task="assembleRelease"
+        apk_path="${ROOT_DIR}/android/app/build/outputs/apk/release/app-release.apk"
+    fi
+    if [[ -x "${ROOT_DIR}/android/gradlew" ]]; then
+        info "Running Gradle ${task} (ANDROID_HOME=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}})..."
+        (cd "${ROOT_DIR}/android" && ./gradlew "${task}")
+    elif command -v gradle >/dev/null 2>&1; then
+        info "Running gradle ${task} (ANDROID_HOME=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}})..."
+        (cd "${ROOT_DIR}/android" && gradle "${task}")
+    else
+        die "Gradle wrapper (android/gradlew) and gradle CLI not found."
+    fi
+    if [[ -f "${apk_path}" ]]; then
+        ok "Built Android APK -> ${apk_path}"
+    else
+        ok "Android build completed (${task})."
+    fi
+}
+
+cmd_android() {
+    cmd_android_rust
+    cmd_android_apk
+}
+
 case "${CMD}" in
-    doctor) cmd_doctor ;;
-    test)   cmd_test ;;
-    check)  cmd_check ;;
-    build)  cmd_build ;;
-    run)    cmd_run ;;
-    bundle) cmd_bundle ;;
+    doctor)       cmd_doctor ;;
+    test)         cmd_test ;;
+    check)        cmd_check ;;
+    build)        cmd_build ;;
+    run)          cmd_run ;;
+    bundle)       cmd_bundle ;;
+    android-rust) cmd_android_rust ;;
+    android-apk)  cmd_android_apk ;;
+    android)      cmd_android ;;
 esac

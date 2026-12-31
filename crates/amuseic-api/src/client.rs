@@ -296,6 +296,16 @@ impl AmpClient {
         });
     }
 
+    pub fn with_user_token_renewer(mut self, renewer: Option<TokenRenewer>) -> Self {
+        self.user_token_renewer = Arc::new(RwLock::new(renewer));
+        self
+    }
+
+    pub fn with_request_signer(mut self, signer: Option<AmpRequestSigner>) -> Self {
+        self.request_signer = Arc::new(RwLock::new(signer));
+        self
+    }
+
     pub async fn set_user_token_renewer(&self, renewer: Option<TokenRenewer>) {
         *self.user_token_renewer.write().await = renewer;
     }

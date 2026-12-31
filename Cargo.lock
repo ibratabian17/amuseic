@@ -75,6 +75,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "amuseic-android"
+version = "0.1.0"
+dependencies = [
+ "amuseic-core",
+ "amuseic-engine",
+ "amuseic-musickit",
+ "jni 0.21.1",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "amuseic-api"
 version = "0.1.0"
 dependencies = [

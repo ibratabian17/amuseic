@@ -1,4 +1,6 @@
 fn main() {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+
     // yourLyrics' loudness analyzer: one C++ translation unit on every platform.
     println!("cargo::rerun-if-changed=src/loudness_ffi.cpp");
     println!("cargo::rerun-if-changed=vendor/loudness-common/analyzer.h");
@@ -9,11 +11,9 @@ fn main() {
         // The analyzer runs on the audio thread: never build it at -O0.
         .opt_level(2)
         .compile("amuseic_loudness");
-    #[cfg(target_os = "macos")]
-    println!("cargo::rustc-link-lib=framework=Accelerate");
 
-    #[cfg(target_os = "macos")]
-    {
+    if target_os == "macos" {
+        println!("cargo::rustc-link-lib=framework=Accelerate");
         println!("cargo::rerun-if-changed=src/coreml_sing.mm");
         cc::Build::new()
             .file("src/coreml_sing.mm")
@@ -47,8 +47,7 @@ fn main() {
         println!("cargo::rustc-link-lib=framework=CoreFoundation");
     }
 
-    #[cfg(target_os = "windows")]
-    {
+    if target_os == "windows" {
         println!("cargo::rerun-if-changed=src/dml_adapter.cpp");
         cc::Build::new()
             .file("src/dml_adapter.cpp")
