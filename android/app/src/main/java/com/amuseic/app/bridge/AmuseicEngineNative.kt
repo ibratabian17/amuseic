@@ -1,14 +1,16 @@
 package com.amuseic.app.bridge
 
+import android.content.Context
+
 object AmuseicEngineNative {
     val isLoaded: Boolean = runCatching {
         runCatching { System.loadLibrary("c++_shared") }
         System.loadLibrary("amuseic_android")
     }.isSuccess
 
-    fun init(dataDir: String, cacheDir: String, preferredLang: String): Boolean {
+    fun init(context: Context, dataDir: String, cacheDir: String, preferredLang: String): Boolean {
         if (!isLoaded) return false
-        return nativeInit(dataDir, cacheDir, preferredLang)
+        return nativeInit(context.applicationContext, dataDir, cacheDir, preferredLang)
     }
 
     fun dispatchCommand(commandJson: String): Boolean {
@@ -26,12 +28,18 @@ object AmuseicEngineNative {
         return nativeLoadRouteJson(path)
     }
 
+    fun searchSuggestionsJson(query: String, scope: String): String {
+        if (!isLoaded) return "[]"
+        return nativeSearchSuggestionsJson(query, scope)
+    }
+
     fun version(): String {
         if (!isLoaded) return "preview"
         return nativeVersion()
     }
 
     private external fun nativeInit(
+        context: Context,
         dataDir: String,
         cacheDir: String,
         preferredLang: String,
@@ -42,6 +50,8 @@ object AmuseicEngineNative {
     private external fun nativePollEventsJson(): String
 
     private external fun nativeLoadRouteJson(path: String): String
+
+    private external fun nativeSearchSuggestionsJson(query: String, scope: String): String
 
     private external fun nativeVersion(): String
 }

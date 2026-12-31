@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val generatedAmuseicResDir = layout.buildDirectory.dir("generated/amuseicRes")
+
 android {
     namespace = "com.amuseic.app"
     compileSdk = 37
@@ -43,8 +45,26 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.directories.add("src/main/jniLibs")
+            res.directories.add("build/generated/amuseicRes")
         }
     }
+}
+
+val syncAndroidAssets = tasks.register<Exec>("syncAndroidAssets") {
+    workingDir = rootProject.projectDir.parentFile
+    inputs.dir(rootProject.projectDir.parentFile.resolve("assets/locales"))
+    inputs.dir(rootProject.projectDir.parentFile.resolve("assets/icons"))
+    outputs.dir(generatedAmuseicResDir)
+    commandLine(
+        "python3",
+        "scripts/sync-android-assets.py",
+        "--out",
+        generatedAmuseicResDir.get().asFile.absolutePath,
+    )
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncAndroidAssets)
 }
 
 dependencies {
@@ -61,6 +81,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

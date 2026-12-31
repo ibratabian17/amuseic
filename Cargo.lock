@@ -78,10 +78,14 @@ dependencies = [
 name = "amuseic-android"
 version = "0.1.0"
 dependencies = [
+ "amuseic-api",
  "amuseic-core",
  "amuseic-engine",
+ "amuseic-lyrics",
  "amuseic-musickit",
+ "amuseic-playback",
  "jni 0.21.1",
+ "ndk-context",
  "serde",
  "serde_json",
  "tokio",

@@ -81,6 +81,10 @@ impl Default for NativeHlsBackend {
 
 impl NativeHlsBackend {
     pub fn new(http: Client) -> Self {
+        Self::new_with_data_dir(http, None)
+    }
+
+    pub fn new_with_data_dir(http: Client, data_dir: Option<std::path::PathBuf>) -> Self {
         let cdm = Arc::new(WidevineCdmManager::new());
         let _ = cdm.auto_load_default();
         let sing = Arc::new(SingModeEngine::new());
@@ -315,8 +319,9 @@ impl NativeHlsBackend {
         });
 
         let fairplay = Arc::new(FairPlayCdmManager::new());
-        let store_path = default_wvd_config_path()
-            .map(|p| p.with_file_name("apple_store.json"))
+        let store_path = data_dir
+            .map(|d| d.join("apple_store.json"))
+            .or_else(|| default_wvd_config_path().map(|p| p.with_file_name("apple_store.json")))
             .unwrap_or_else(|| std::path::PathBuf::from("apple_store.json"));
         let apple_store = Arc::new(AppleMusicStore::new(amuseic_apple_auth::session_path_for(
             store_path,

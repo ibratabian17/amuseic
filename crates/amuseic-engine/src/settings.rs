@@ -124,7 +124,7 @@ impl Default for CoreSettings {
             use_listening_history: true,
             notify_artists_and_shows: true,
             notify_friends: true,
-            lyrics_font_size: 28,
+            lyrics_font_size: 34,
             fullscreen_lyrics_font_size: 38,
             lyrics_blur_inactive: true,
             lyrics_relax_scroll: false,

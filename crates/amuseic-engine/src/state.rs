@@ -68,7 +68,10 @@ pub fn shared_hls_backend() -> &'static Arc<NativeHlsBackend> {
             .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15")
             .build()
             .unwrap_or_default();
-        Arc::new(NativeHlsBackend::new(http))
+        Arc::new(NativeHlsBackend::new_with_data_dir(
+            http,
+            platform().data_dir.clone(),
+        ))
     })
 }
 

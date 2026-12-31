@@ -8,13 +8,19 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+amuseic-api = { path = "../amuseic-api" }
 amuseic-core = { path = "../amuseic-core" }
 amuseic-engine = { path = "../amuseic-engine" }
+amuseic-lyrics = { path = "../amuseic-lyrics" }
 amuseic-musickit = { path = "../amuseic-musickit" }
+amuseic-playback = { path = "../amuseic-playback" }
 jni = "0.21"
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
 
 [lints]
 workspace = true

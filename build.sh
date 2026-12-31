@@ -50,6 +50,7 @@ Commands:
   bundle        Build a distributable app bundle (macOS .app, Linux AppDir/AppImage, Windows zip)
   android       Build Android Rust JNI libraries and APK (debug by default, or --release)
   android-rust  Build Android Rust JNI libraries (.so) only
+  android-assets Sync desktop locales and SVG icons into Android generated resources
   android-apk   Build Android APK via Gradle without rebuilding Rust JNI libraries
   doctor        Verify Rust, Qt 6 (qmake6), C++ toolchain, and optional Android prerequisites
   help          Show this help message
@@ -71,6 +72,7 @@ Examples:
   ./build.sh test
   ./build.sh bundle --release
   ./build.sh android-rust --release
+  ./build.sh android-assets
   ./build.sh android-apk
   ./build.sh android
 EOF
@@ -81,7 +83,7 @@ EOF
 # ---------------------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        build|run|test|check|bundle|android|android-rust|android-apk|doctor|help)
+        build|run|test|check|bundle|android|android-rust|android-assets|android-apk|doctor|help)
             CMD="$1"
             shift
             ;;
@@ -528,7 +530,15 @@ cmd_android_rust() {
     ok "Built JNI libraries -> ${out_dir}"
 }
 
+cmd_android_assets() {
+    command -v python3 >/dev/null 2>&1 \
+        || die "python3 not found (required to sync Android locales and SVG icons)."
+    info "Syncing desktop locales and SVG icons into Android resources..."
+    python3 "${ROOT_DIR}/scripts/sync-android-assets.py"
+}
+
 cmd_android_apk() {
+    cmd_android_assets
     local sdk
     if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
         sdk="$(find_android_sdk 2>/dev/null)" \
@@ -576,7 +586,8 @@ case "${CMD}" in
     build)        cmd_build ;;
     run)          cmd_run ;;
     bundle)       cmd_bundle ;;
-    android-rust) cmd_android_rust ;;
-    android-apk)  cmd_android_apk ;;
-    android)      cmd_android ;;
+    android-rust)   cmd_android_rust ;;
+    android-assets) cmd_android_assets ;;
+    android-apk)    cmd_android_apk ;;
+    android)        cmd_android ;;
 esac
