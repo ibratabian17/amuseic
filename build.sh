@@ -14,6 +14,15 @@ source scripts/worktree-build-env.sh
 
 PROFILE="debug"
 CMD="build"
+RUN_TARGET="desktop"
+ANDROID_DEVICE=""
+ANDROID_LAYOUT="phone"
+ANDROID_LAYOUT_SET=0
+ANDROID_SIZE=""
+ANDROID_DPI=""
+ANDROID_MIRROR=0
+ANDROID_APK_ONLY=0
+ANDROID_NO_BUILD=0
 EXTRA_ARGS=()
 
 # ---------------------------------------------------------------------------
@@ -44,7 +53,7 @@ Usage:
 
 Commands:
   build       Build amuseic-app and amuseic-auth-helper (default)
-  run         Build and launch amuseic-app
+  run         Build and launch amuseic-app (or Android via --target=android)
   test        Run Rust unit tests (amuseic-app only when Qt 6 is found)
   check       Run cargo check (and qmllint if installed)
   bundle        Build a distributable app bundle (macOS .app, Linux AppDir/AppImage, Windows zip)
@@ -56,15 +65,24 @@ Commands:
   help          Show this help message
 
 Options:
-  --release   Build with --release optimizations (Android requires release keystore)
-  --benchmark Build with --release optimizations + R8 minification, signed with debug key
-  --debug     Build with debug profile (default)
-  -h, --help  Show this help message
+  --release              Build with --release optimizations (Android requires release keystore)
+  --benchmark            Build with --release optimizations + R8 minification, signed with debug key
+  --debug                Build with debug profile (default)
+  --target=<desktop|android>  Target platform for 'run' (default: desktop)
+  --device=<serial>      Target ADB device/emulator serial for 'run --target=android'
+  --layout=<phone|tablet|tv>  Android display preset (default: phone; tv sends amuseic_ui_mode=tv)
+  --size=<WxH[/DPI]>     Override Android display resolution (e.g. 1920x1080 or 1920x1080/320)
+  --dpi=<N>              Override Android display DPI (e.g. 320)
+  --mirror               Mirror the physical Android screen instead of creating a virtual display
+  --apk-only             Skip Rust JNI rebuild during 'run --target=android'
+  --no-build             Skip building and only install/launch the existing APK
+  -h, --help             Show this help message
 
 Environment:
   QMAKE                   Override path to Qt 6 qmake6 / qmake (auto-detected if unset)
   QSB_PATH                Override path to Qt Shader Baker qsb (auto-detected if unset)
   MACOS_SIGN_IDENTITY     macOS codesign identity (auto-detects "AMuseic", else ad-hoc)
+  AMUSEIC_ANDROID_ABIS    Comma-separated Android ABIs (default: arm64-v8a,armeabi-v7a,x86_64)
   AMUSEIC_KEYSTORE_PATH   Android release keystore path (required for android --release)
   AMUSEIC_KEYSTORE_PASSWORD Android release keystore password
   AMUSEIC_KEY_ALIAS       Android release key alias
@@ -74,6 +92,9 @@ Examples:
   ./build.sh doctor
   ./build.sh build --release
   ./build.sh run
+  ./build.sh run --target=android --benchmark --layout=tv
+  ./build.sh run --target=android --benchmark --layout=tablet --size=2560x1600 --dpi=320
+  ./build.sh run --target=android --benchmark --mirror
   ./build.sh test
   ./build.sh bundle --release
   ./build.sh android-rust --release
@@ -102,6 +123,65 @@ while [[ $# -gt 0 ]]; do
             ;;
         --debug)
             PROFILE="debug"
+            shift
+            ;;
+        --target=*)
+            RUN_TARGET="${1#*=}"
+            shift
+            ;;
+        --target)
+            [[ $# -ge 2 ]] || die "--target requires a value (desktop or android)"
+            RUN_TARGET="$2"
+            shift 2
+            ;;
+        --device=*)
+            ANDROID_DEVICE="${1#*=}"
+            shift
+            ;;
+        --device|-s)
+            [[ $# -ge 2 ]] || die "$1 requires an ADB device serial"
+            ANDROID_DEVICE="$2"
+            shift 2
+            ;;
+        --layout=*)
+            ANDROID_LAYOUT="${1#*=}"
+            ANDROID_LAYOUT_SET=1
+            shift
+            ;;
+        --layout)
+            [[ $# -ge 2 ]] || die "--layout requires a value (phone, tablet, or tv)"
+            ANDROID_LAYOUT="$2"
+            ANDROID_LAYOUT_SET=1
+            shift 2
+            ;;
+        --size=*)
+            ANDROID_SIZE="${1#*=}"
+            shift
+            ;;
+        --size)
+            [[ $# -ge 2 ]] || die "--size requires a value (e.g. 1920x1080 or 1920x1080/320)"
+            ANDROID_SIZE="$2"
+            shift 2
+            ;;
+        --dpi=*)
+            ANDROID_DPI="${1#*=}"
+            shift
+            ;;
+        --dpi)
+            [[ $# -ge 2 ]] || die "--dpi requires a numeric DPI value"
+            ANDROID_DPI="$2"
+            shift 2
+            ;;
+        --mirror)
+            ANDROID_MIRROR=1
+            shift
+            ;;
+        --apk-only)
+            ANDROID_APK_ONLY=1
+            shift
+            ;;
+        --no-build)
+            ANDROID_NO_BUILD=1
             shift
             ;;
         -h|--help)
@@ -452,6 +532,18 @@ cmd_doctor() {
             warn "Android Rust targets missing (optional, run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android)"
         fi
     fi
+
+    if adb_bin="$(find_adb 2>/dev/null)"; then
+        ok "adb: ${adb_bin}"
+    else
+        warn "adb not found (optional, needed for ./build.sh run --target=android)"
+    fi
+
+    if command -v scrcpy >/dev/null 2>&1; then
+        ok "scrcpy: $(scrcpy --version | head -n 1)"
+    else
+        warn "scrcpy not found (optional, used by ./build.sh run --target=android)"
+    fi
 }
 
 cmd_test() {
@@ -498,7 +590,195 @@ cmd_build() {
     fi
 }
 
+find_adb() {
+    if command -v adb >/dev/null 2>&1; then
+        command -v adb
+        return 0
+    fi
+    local sdk
+    if sdk="$(find_android_sdk 2>/dev/null)" && [[ -x "${sdk}/platform-tools/adb" ]]; then
+        echo "${sdk}/platform-tools/adb"
+        return 0
+    fi
+    return 1
+}
+
+resolve_android_device() {
+    local adb_bin="$1"
+    if [[ -n "${ANDROID_DEVICE}" ]]; then
+        echo "${ANDROID_DEVICE}"
+        return 0
+    fi
+    local devices=() line
+    while IFS= read -r line; do
+        [[ -n "${line}" ]] && devices+=("${line}")
+    done < <("${adb_bin}" devices | awk 'NR > 1 && $2 == "device" { print $1 }')
+    if [[ ${#devices[@]} -eq 0 ]]; then
+        die "No online Android device found via adb. Connect a device or start an emulator."
+    fi
+    if [[ ${#devices[@]} -gt 1 ]]; then
+        die "Multiple Android devices connected (${devices[*]}). Re-run with --device=<serial>."
+    fi
+    echo "${devices[0]}"
+}
+
+android_apk_path() {
+    case "${PROFILE}" in
+        release)   echo "${ROOT_DIR}/android/app/build/outputs/apk/release/app-release.apk" ;;
+        benchmark) echo "${ROOT_DIR}/android/app/build/outputs/apk/benchmark/app-benchmark.apk" ;;
+        *)         echo "${ROOT_DIR}/android/app/build/outputs/apk/debug/app-debug.apk" ;;
+    esac
+}
+
+android_display_ids() {
+    local adb_bin="$1" serial="$2"
+    "${adb_bin}" -s "${serial}" shell dumpsys display 2>/dev/null \
+        | awk -F'mDisplayId=' '/mDisplayId=[0-9]+/ { split($2, a, /[^0-9]/); if (a[1] != "") print a[1] }' \
+        | sort -nu
+}
+
+cmd_run_android() {
+    local adb_bin serial
+    adb_bin="$(find_adb 2>/dev/null)" \
+        || die "adb not found. Install Android platform-tools or set ANDROID_HOME."
+    serial="$(resolve_android_device "${adb_bin}")"
+
+    local size="" dpi=""
+    case "${ANDROID_LAYOUT}" in
+        phone)  size="1080x2400"; dpi="420" ;;
+        tablet) size="2560x1600"; dpi="320" ;;
+        tv)     size="1920x1080"; dpi="320" ;;
+        *) die "Unsupported --layout '${ANDROID_LAYOUT}' (expected phone, tablet, or tv)." ;;
+    esac
+
+    if [[ -n "${ANDROID_SIZE}" ]]; then
+        if [[ "${ANDROID_SIZE}" =~ ^([0-9]+x[0-9]+)/([0-9]+)$ ]]; then
+            size="${BASH_REMATCH[1]}"
+            if [[ -z "${ANDROID_DPI}" ]]; then
+                dpi="${BASH_REMATCH[2]}"
+            fi
+        elif [[ "${ANDROID_SIZE}" =~ ^[0-9]+x[0-9]+$ ]]; then
+            size="${ANDROID_SIZE}"
+        else
+            die "Invalid --size '${ANDROID_SIZE}' (expected WxH or WxH/DPI, e.g. 1920x1080/320)."
+        fi
+    fi
+    if [[ -n "${ANDROID_DPI}" ]]; then
+        [[ "${ANDROID_DPI}" =~ ^[0-9]+$ ]] || die "Invalid --dpi '${ANDROID_DPI}' (expected integer)."
+        dpi="${ANDROID_DPI}"
+    fi
+
+    if [[ "${ANDROID_NO_BUILD}" -eq 0 ]]; then
+        if [[ -z "${AMUSEIC_ANDROID_ABIS:-}" ]]; then
+            local device_abi
+            device_abi="$("${adb_bin}" -s "${serial}" shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r\n')"
+            case "${device_abi}" in
+                arm64-v8a|armeabi-v7a|x86_64)
+                    export AMUSEIC_ANDROID_ABIS="${device_abi}"
+                    info "Detected device ABI (${serial}): ${device_abi}"
+                    ;;
+            esac
+        fi
+        if [[ "${ANDROID_APK_ONLY}" -eq 1 ]]; then
+            cmd_android_apk
+        else
+            cmd_android
+        fi
+    fi
+
+    local apk_path
+    apk_path="$(android_apk_path)"
+    [[ -f "${apk_path}" ]] || die "APK not found at ${apk_path}. Re-run without --no-build."
+
+    info "Installing ${apk_path} on ${serial}..."
+    "${adb_bin}" -s "${serial}" install -r "${apk_path}"
+
+    local pkg="com.amuseic.app"
+    local activity="${pkg}/.MainActivity"
+    local display_spec="${size}/${dpi}"
+
+    if ! command -v scrcpy >/dev/null 2>&1; then
+        warn "scrcpy not found; launching directly on ${serial} (install with: brew install scrcpy)."
+        "${adb_bin}" -s "${serial}" shell am start -W -n "${activity}" --es amuseic_ui_mode "${ANDROID_LAYOUT}"
+        return 0
+    fi
+
+    if [[ "${ANDROID_MIRROR}" -eq 1 ]]; then
+        local override_wm=0
+        if [[ -n "${ANDROID_SIZE}" || -n "${ANDROID_DPI}" || "${ANDROID_LAYOUT_SET}" -eq 1 ]]; then
+            override_wm=1
+            info "Applying temporary display override on ${serial}: ${display_spec}"
+            "${adb_bin}" -s "${serial}" shell wm size "${size}"
+            "${adb_bin}" -s "${serial}" shell wm density "${dpi}"
+            trap '"${adb_bin}" -s "${serial}" shell wm size reset >/dev/null 2>&1 || true; "${adb_bin}" -s "${serial}" shell wm density reset >/dev/null 2>&1 || true' EXIT INT TERM
+        fi
+        info "Launching AMuseic (${ANDROID_LAYOUT}) and mirroring ${serial}..."
+        "${adb_bin}" -s "${serial}" shell am start -W -n "${activity}" --es amuseic_ui_mode "${ANDROID_LAYOUT}"
+        scrcpy -s "${serial}" --window-title "AMuseic (${ANDROID_LAYOUT})" ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+        if [[ "${override_wm}" -eq 1 ]]; then
+            "${adb_bin}" -s "${serial}" shell wm size reset >/dev/null 2>&1 || true
+            "${adb_bin}" -s "${serial}" shell wm density reset >/dev/null 2>&1 || true
+            trap - EXIT INT TERM
+        fi
+        return 0
+    fi
+
+    if [[ "${ANDROID_LAYOUT}" == "tv" ]]; then
+        local before_ids after_ids new_id="" scrcpy_pid="" i
+        before_ids="$(android_display_ids "${adb_bin}" "${serial}")"
+        info "Starting scrcpy virtual display (${display_spec}) for TV layout on ${serial}..."
+        scrcpy -s "${serial}" \
+            --new-display="${display_spec}" \
+            --window-title "AMuseic (tv ${display_spec})" \
+            ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &
+        scrcpy_pid=$!
+        trap 'kill "${scrcpy_pid}" 2>/dev/null || true' INT TERM
+
+        for ((i = 0; i < 40; i++)); do
+            if ! kill -0 "${scrcpy_pid}" 2>/dev/null; then
+                wait "${scrcpy_pid}" || die "scrcpy exited before virtual display started (requires scrcpy 3.0+, or use --mirror)."
+                return 0
+            fi
+            after_ids="$(android_display_ids "${adb_bin}" "${serial}")"
+            new_id="$(comm -13 <(printf '%s\n' "${before_ids}") <(printf '%s\n' "${after_ids}") | tail -n 1)"
+            if [[ -n "${new_id}" ]]; then
+                break
+            fi
+            sleep 0.25
+        done
+
+        if [[ -n "${new_id}" ]]; then
+            info "Launching AMuseic on virtual display #${new_id} (amuseic_ui_mode=tv)..."
+            "${adb_bin}" -s "${serial}" shell am start -W --display "${new_id}" -n "${activity}" --es amuseic_ui_mode tv
+        else
+            warn "Could not detect virtual display ID; launching AMuseic on default display (amuseic_ui_mode=tv)."
+            "${adb_bin}" -s "${serial}" shell am start -W -n "${activity}" --es amuseic_ui_mode tv
+        fi
+        wait "${scrcpy_pid}"
+        trap - INT TERM
+        return 0
+    fi
+
+    info "Launching AMuseic on scrcpy virtual display (${ANDROID_LAYOUT} ${display_spec}) on ${serial}..."
+    scrcpy -s "${serial}" \
+        --new-display="${display_spec}" \
+        --start-app="${pkg}" \
+        --window-title "AMuseic (${ANDROID_LAYOUT} ${display_spec})" \
+        ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+}
+
 cmd_run() {
+    case "${RUN_TARGET}" in
+        android)
+            cmd_run_android
+            return 0
+            ;;
+        desktop)
+            ;;
+        *)
+            die "Unsupported --target '${RUN_TARGET}' (expected desktop or android)."
+            ;;
+    esac
     require_rust
     require_qt
     local flag
