@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -29,11 +31,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
+import com.amuseic.app.R
+import com.amuseic.app.ui.amuseicString
 import com.amuseic.app.ui.motion.AmuseicMotion
 import com.amuseic.app.ui.theme.LocalReducedMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +62,8 @@ fun TopMobileHeader(
     onBackClick: () -> Unit,
     onMoreClick: () -> Unit,
     onNewPlaylistClick: (() -> Unit)? = null,
+    onUploadSongsClick: (() -> Unit)? = null,
+    uploadSongsEnabled: Boolean = true,
     isDetailRoute: Boolean = false,
     userAvatarUrl: String = "",
     collapsedTitle: String = "",
@@ -172,6 +180,35 @@ fun TopMobileHeader(
             }
         },
         actions = {
+            if (onUploadSongsClick != null) {
+                var menuOpen by remember { mutableStateOf(false) }
+                Box {
+                    FilledTonalIconButton(
+                        onClick = { menuOpen = true },
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = ambientBtnBg,
+                            contentColor = actionIconColor,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = AmuseicIcons.MoreVert,
+                            contentDescription = "More",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(amuseicString(R.string.amuseic_songupload_button)) },
+                            enabled = uploadSongsEnabled,
+                            onClick = {
+                                menuOpen = false
+                                onUploadSongsClick()
+                            },
+                        )
+                    }
+                }
+            }
             AnimatedVisibility(
                 visible = isRootBar,
                 enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = effectsSpec),
