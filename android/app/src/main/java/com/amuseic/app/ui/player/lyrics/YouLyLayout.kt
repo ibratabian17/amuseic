@@ -119,9 +119,14 @@ internal data class MeasuredLineLayout(
     val offsetTopPx: Float,
     val offsetHeightPx: Float,
     val contentWidthPx: Float,
+    val containerMarginHorizPx: Float,
+    val innerPadLeftPx: Float,
+    val innerPadRightPx: Float,
+    val innerPadTopPx: Float,
+    val innerPadBottomPx: Float,
+    val lineBetweenSpacingPx: Float,
     val padLeftPx: Float,
     val padRightPx: Float,
-    val linePadVerticalPx: Float,
     val isRightAligned: Boolean,
     val originIsRight: Boolean,
     val targetRight: Boolean,
@@ -151,9 +156,24 @@ internal data class MeasuredSongLayout(
     val scrollHeightPx: Float,
     val scrollPaddingTopPx: Float,
     val fontSizePx: Float,
+    val containerMarginHorizPx: Float,
+    val innerPadHorizPx: Float,
     val baseSidePadPx: Float,
     val isPlainTextMode: Boolean,
 )
+
+internal const val YOULY_ANCHOR_TOP_RATIO = 0.08f
+internal const val YOULY_SECONDARY_TEXT_RATIO = 22f / 34f
+internal val YOULY_CONTAINER_MARGIN_H_DP = 20.dp
+internal val YOULY_INNER_PAD_H_DP = 12.dp
+internal val YOULY_INNER_PAD_TOP_DP = 2.dp
+internal val YOULY_INNER_PAD_BOTTOM_DP = 10.dp
+internal val YOULY_BETWEEN_LINE_SPACING_DP = 32.dp
+internal val YOULY_STATIC_TOP_MARGIN_DP = 30.dp
+internal val YOULY_STATIC_BETWEEN_LINE_SPACING_DP = 40.dp
+internal val YOULY_BG_MARGIN_TOP_DP = 22.dp
+internal val YOULY_RIPPLE_CORNER_RADIUS_DP = 16.dp
+private const val YOULY_DUET_WIDTH_PERCENT = 0.85f
 
 private val EmptyTrackLayout = MeasuredTrackLayout(
     rowsCount = 0,
@@ -182,24 +202,33 @@ internal fun measureYouLySongLayout(
     val safeHeight = max(1f, viewportHeightPx)
     val isPlainTextMode = !isSynced
 
-    val scrollPaddingTopPx = round(safeHeight * 0.25f)
+    val containerMarginHorizPx = round(with(density) { YOULY_CONTAINER_MARGIN_H_DP.toPx() })
+    val innerPadHorizPx = round(with(density) { YOULY_INNER_PAD_H_DP.toPx() })
+    val innerPadTopPx = round(with(density) { YOULY_INNER_PAD_TOP_DP.toPx() })
+    val innerPadBottomPx = round(with(density) { YOULY_INNER_PAD_BOTTOM_DP.toPx() })
+    val baseSidePadPx = containerMarginHorizPx + innerPadHorizPx
+
+    val scrollPaddingTopPx = max(0f, round(safeHeight * YOULY_ANCHOR_TOP_RATIO) - innerPadTopPx)
     val linesColumnTopPx = if (isPlainTextMode) {
-        round(fontSizePx)
+        round(with(density) { YOULY_STATIC_TOP_MARGIN_DP.toPx() })
     } else {
-        round(fontSizePx + scrollPaddingTopPx)
+        scrollPaddingTopPx
+    }
+    val lineBetweenSpacingPx = if (isPlainTextMode) {
+        max(0f, round(with(density) { YOULY_STATIC_BETWEEN_LINE_SPACING_DP.toPx() }) - innerPadTopPx - innerPadBottomPx)
+    } else {
+        max(0f, round(with(density) { YOULY_BETWEEN_LINE_SPACING_DP.toPx() }) - innerPadTopPx - innerPadBottomPx)
     }
 
-    // Match YouLyLyricsView.qml: base horizontal padding = max(16dp, ceil(fontSizePx * 0.45)), vertical = 10dp.
-    val baseSidePadPx = max(round(with(density) { 16.dp.toPx() }), ceil(fontSizePx * 0.45f))
-    val linePadVertPx = round(with(density) { 10.dp.toPx() })
-    val dualSidePad = round(safeWidth * 0.20f)
+    val containerWidthPx = max(40f, safeWidth - containerMarginHorizPx * 2f)
+    val dualExtraInsetPx = round(containerWidthPx * (1f - YOULY_DUET_WIDTH_PERCENT))
 
     val mainFontSizeSp = with(density) { fontSizePx.toSp() }
     val mainLineHeightSp = with(density) { round(fontSizePx * 1.22f).toSp() }
-    val bgFontSizePx = round(fontSizePx * 0.6f)
+    val bgFontSizePx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO)
     val bgFontSizeSp = with(density) { bgFontSizePx.toSp() }
     val bgLineHeightSp = with(density) { round(bgFontSizePx * 1.2f).toSp() }
-    val subFontSizePx = round(fontSizePx * 0.6f)
+    val subFontSizePx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO)
     val subFontSizeSp = with(density) { subFontSizePx.toSp() }
     val subLineHeightSp = with(density) { round(subFontSizePx * 1.3f).toSp() }
     val bgSubFontSizePx = max(10f, round(fontSizePx * 0.6f * 0.6f))
@@ -301,8 +330,10 @@ internal fun measureYouLySongLayout(
                 (!isMixedDual && line.isRtl && !isRightAligned && isSingerLeft) ||
                 (isMixedDual && line.isRtl && isRightAligned)
             )
-        val padLeft = if (padLeft20) max(baseSidePadPx, dualSidePad) else baseSidePadPx
-        val padRight = if (padRight20) max(baseSidePadPx, dualSidePad) else baseSidePadPx
+        val innerPadLeft = if (padLeft20) innerPadHorizPx + dualExtraInsetPx else innerPadHorizPx
+        val innerPadRight = if (padRight20) innerPadHorizPx + dualExtraInsetPx else innerPadHorizPx
+        val padLeft = containerMarginHorizPx + innerPadLeft
+        val padRight = containerMarginHorizPx + innerPadRight
         val flowWidth = max(40f, safeWidth - padLeft - padRight)
 
         if (line.isMetadata) {
@@ -312,9 +343,14 @@ internal fun measureYouLySongLayout(
                     offsetTopPx = runningY,
                     offsetHeightPx = 0f,
                     contentWidthPx = flowWidth,
+                    containerMarginHorizPx = containerMarginHorizPx,
+                    innerPadLeftPx = innerPadHorizPx,
+                    innerPadRightPx = innerPadHorizPx,
+                    innerPadTopPx = 0f,
+                    innerPadBottomPx = 0f,
+                    lineBetweenSpacingPx = 0f,
                     padLeftPx = baseSidePadPx,
                     padRightPx = baseSidePadPx,
-                    linePadVerticalPx = 0f,
                     isRightAligned = isRightAligned,
                     originIsRight = originIsRight,
                     targetRight = targetRight,
@@ -347,9 +383,14 @@ internal fun measureYouLySongLayout(
                     offsetTopPx = runningY,
                     offsetHeightPx = gapH,
                     contentWidthPx = flowWidth,
+                    containerMarginHorizPx = containerMarginHorizPx,
+                    innerPadLeftPx = innerPadLeft,
+                    innerPadRightPx = innerPadRight,
+                    innerPadTopPx = 0f,
+                    innerPadBottomPx = 0f,
+                    lineBetweenSpacingPx = 0f,
                     padLeftPx = padLeft,
                     padRightPx = padRight,
-                    linePadVerticalPx = 0f,
                     isRightAligned = isRightAligned,
                     originIsRight = originIsRight,
                     targetRight = targetRight,
@@ -716,8 +757,7 @@ internal fun measureYouLySongLayout(
             0f
         }
 
-        // Match lyrics.css .background-vocal-wrap padding-top/bottom: 0.6em (of bgFontSize = 0.6 * mainFontSize -> ~0.36em)
-        val bgWrapPadPx = round(bgFontSizePx * 0.6f)
+        val bgWrapPadPx = round(with(density) { YOULY_BG_MARGIN_TOP_DP.toPx() })
         val bgContentH = bgTrack.totalHeightPx + bgTranslitTrack.totalHeightPx + bgRomanizedHeightPx + bgTranslatedHeightPx
         val bgHeightPx = if (bgContentH > 0f) bgContentH + bgWrapPadPx else 0f
 
@@ -731,8 +771,7 @@ internal fun measureYouLySongLayout(
             romanizedHeightPx +
             translatedHeightPx
 
-        val linePadVerticalPx = if (isPlainTextMode) round(fontSizePx * 0.3f) else linePadVertPx
-        val lineHeightPx = mainContentH + linePadVerticalPx * 2f
+        val lineHeightPx = mainContentH + innerPadTopPx + innerPadBottomPx + lineBetweenSpacingPx
 
         measuredLines.add(
             MeasuredLineLayout(
@@ -740,9 +779,14 @@ internal fun measureYouLySongLayout(
                 offsetTopPx = runningY,
                 offsetHeightPx = lineHeightPx,
                 contentWidthPx = flowWidth,
+                containerMarginHorizPx = containerMarginHorizPx,
+                innerPadLeftPx = innerPadLeft,
+                innerPadRightPx = innerPadRight,
+                innerPadTopPx = innerPadTopPx,
+                innerPadBottomPx = innerPadBottomPx,
+                lineBetweenSpacingPx = lineBetweenSpacingPx,
                 padLeftPx = padLeft,
                 padRightPx = padRight,
-                linePadVerticalPx = linePadVerticalPx,
                 isRightAligned = isRightAligned,
                 originIsRight = originIsRight,
                 targetRight = targetRight,
@@ -776,6 +820,8 @@ internal fun measureYouLySongLayout(
         scrollHeightPx = scrollHeightPx,
         scrollPaddingTopPx = scrollPaddingTopPx,
         fontSizePx = fontSizePx,
+        containerMarginHorizPx = containerMarginHorizPx,
+        innerPadHorizPx = innerPadHorizPx,
         baseSidePadPx = baseSidePadPx,
         isPlainTextMode = isPlainTextMode,
     )

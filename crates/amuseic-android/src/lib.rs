@@ -35,7 +35,7 @@ use amuseic_playback::{
     AudioQuality, CrossfadeConfig, CrossfadeMode, EQ_BAND_COUNT, MuseicEqConfig,
 };
 use jni::JNIEnv;
-use jni::objects::{JClass, JObject, JString};
+use jni::objects::{JClass, JFloatArray, JObject, JString};
 use jni::sys::jboolean;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -3773,6 +3773,81 @@ pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativeSea
     }))
     .unwrap_or_else(|_| "[]".to_owned());
     env.new_string(json).unwrap_or_else(|_| JString::default())
+}
+
+const AUDIO_RELEASE_TAU: f64 = 0.28;
+const AUDIO_BASELINE_TAU: f64 = 0.65;
+
+struct AudioEnergyState {
+    env: [f64; 4],
+    base: [f64; 4],
+    last_time: Option<std::time::Instant>,
+}
+
+fn poll_audio_energy() -> [f32; 4] {
+    static STATE: OnceLock<Mutex<AudioEnergyState>> = OnceLock::new();
+    let raw = amuseic_playback::loudness::current_backdrop_energy();
+    let mut st = STATE
+        .get_or_init(|| {
+            Mutex::new(AudioEnergyState {
+                env: [0.0; 4],
+                base: [0.0; 4],
+                last_time: None,
+            })
+        })
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    let dt = st
+        .last_time
+        .map(|prev| now.duration_since(prev).as_secs_f64().clamp(0.0, 0.1))
+        .unwrap_or(1.0 / 30.0);
+    st.last_time = Some(now);
+    let release = (-dt / AUDIO_RELEASE_TAU).exp();
+    let base_alpha = 1.0 - (-dt / AUDIO_BASELINE_TAU).exp();
+    let mut out = [0.0f32; 4];
+    for i in 0..4 {
+        let level = if raw[i].is_finite() {
+            raw[i].clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let base = st.base[i] + (level - st.base[i]) * base_alpha;
+        st.base[i] = base;
+        let flux = if level > base {
+            (level - base) * 2.2
+        } else {
+            0.0
+        };
+        let driven = (level * 0.6 + flux).min(1.0);
+        let prev = st.env[i];
+        let next = if driven > prev {
+            driven
+        } else {
+            prev * release + driven * (1.0 - release)
+        };
+        let clamped = if next > 0.0001 { next } else { 0.0 };
+        st.env[i] = clamped;
+        out[i] = clamped as f32;
+    }
+    out
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativePollAudioEnergy(
+    env: JNIEnv,
+    _class: JClass,
+    out: JFloatArray,
+) -> jboolean {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let energy = poll_audio_energy();
+        if env.set_float_array_region(&out, 0, &energy).is_ok() {
+            1
+        } else {
+            0
+        }
+    }))
+    .unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
