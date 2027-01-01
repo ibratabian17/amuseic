@@ -16,9 +16,11 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.Rating
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import androidx.core.content.ContextCompat
 import coil.ImageLoader
@@ -61,6 +63,13 @@ class AmuseicPlaybackService : Service() {
     private var currentIsPlaying: Boolean = false
     private var currentPositionMs: Long = 0L
     private var currentDurationMs: Long = 0L
+    private var currentVolume: Double = 1.0
+    private var preDuckVolume: Double = 1.0
+    private var currentTrackId: String = ""
+    private var currentTrackKind: String = "songs"
+    private var currentIsFavorited: Boolean = false
+    private var currentIsShuffled: Boolean = false
+    private var currentRepeatMode: Int = 0
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -79,7 +88,7 @@ class AmuseicPlaybackService : Service() {
                 pausedByTransientFocusLoss = false
                 if (isDucked) {
                     isDucked = false
-                    AmuseicEngineNative.dispatchCommand("""{"type":"setVolume","volume":1.0}""")
+                    AmuseicEngineNative.dispatchCommand("""{"type":"setVolume","volume":$preDuckVolume}""")
                 }
                 if (currentIsPlaying) {
                     AmuseicEngineNative.dispatchCommand("""{"type":"pause"}""")
@@ -96,15 +105,19 @@ class AmuseicPlaybackService : Service() {
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 if (currentIsPlaying) {
-                    isDucked = true
-                    AmuseicEngineNative.dispatchCommand("""{"type":"setVolume","volume":0.2}""")
+                    if (!isDucked) {
+                        preDuckVolume = currentVolume.coerceIn(0.05, 1.0)
+                        isDucked = true
+                    }
+                    val ducked = (preDuckVolume * 0.2).coerceAtLeast(0.05)
+                    AmuseicEngineNative.dispatchCommand("""{"type":"setVolume","volume":$ducked}""")
                 }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
                 if (isDucked) {
                     isDucked = false
-                    AmuseicEngineNative.dispatchCommand("""{"type":"setVolume","volume":1.0}""")
+                    AmuseicEngineNative.dispatchCommand("""{"type":"setVolume","volume":$preDuckVolume}""")
                 }
                 if (pausedByTransientFocusLoss) {
                     pausedByTransientFocusLoss = false
@@ -121,6 +134,7 @@ class AmuseicPlaybackService : Service() {
         ensureChannel()
 
         mediaSession = MediaSession(this, "AMuseic").apply {
+            setRatingType(Rating.RATING_HEART)
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() {
                     if (requestAudioFocus()) {
@@ -145,6 +159,34 @@ class AmuseicPlaybackService : Service() {
 
                 override fun onSeekTo(pos: Long) {
                     AmuseicEngineNative.dispatchCommand("""{"type":"seekMs","position_ms":${pos.coerceAtLeast(0L)}}""")
+                }
+
+                override fun onSetRating(rating: Rating) {
+                    if (currentTrackId.isNotBlank()) {
+                        val fav = rating.hasHeart()
+                        currentIsFavorited = fav
+                        dispatchSetFavorite(currentTrackKind, currentTrackId, fav)
+                        updateSession()
+                    }
+                }
+
+                override fun onCustomAction(action: String, extras: Bundle?) {
+                    when (action) {
+                        ACTION_TOGGLE_SHUFFLE -> {
+                            AmuseicEngineNative.dispatchCommand("""{"type":"toggleShuffle"}""")
+                        }
+                        ACTION_CYCLE_REPEAT -> {
+                            AmuseicEngineNative.dispatchCommand("""{"type":"cycleRepeat"}""")
+                        }
+                        ACTION_TOGGLE_FAVORITE -> {
+                            if (currentTrackId.isNotBlank()) {
+                                val fav = !currentIsFavorited
+                                currentIsFavorited = fav
+                                dispatchSetFavorite(currentTrackKind, currentTrackId, fav)
+                                updateSession()
+                            }
+                        }
+                    }
                 }
 
                 override fun onStop() {
@@ -193,6 +235,24 @@ class AmuseicPlaybackService : Service() {
                 currentIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false)
                 currentPositionMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
                 currentDurationMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L)
+                if (!isDucked && intent.hasExtra(EXTRA_VOLUME)) {
+                    currentVolume = intent.getDoubleExtra(EXTRA_VOLUME, currentVolume).coerceIn(0.0, 1.0)
+                }
+                if (intent.hasExtra(EXTRA_TRACK_ID)) {
+                    currentTrackId = intent.getStringExtra(EXTRA_TRACK_ID).orEmpty()
+                }
+                if (intent.hasExtra(EXTRA_TRACK_KIND)) {
+                    currentTrackKind = intent.getStringExtra(EXTRA_TRACK_KIND).orEmpty().ifBlank { "songs" }
+                }
+                if (intent.hasExtra(EXTRA_IS_FAVORITED)) {
+                    currentIsFavorited = intent.getBooleanExtra(EXTRA_IS_FAVORITED, false)
+                }
+                if (intent.hasExtra(EXTRA_IS_SHUFFLED)) {
+                    currentIsShuffled = intent.getBooleanExtra(EXTRA_IS_SHUFFLED, false)
+                }
+                if (intent.hasExtra(EXTRA_REPEAT_MODE)) {
+                    currentRepeatMode = intent.getIntExtra(EXTRA_REPEAT_MODE, 0)
+                }
 
                 if (currentTitle.isBlank()) {
                     stopForegroundAndClear()
@@ -200,8 +260,12 @@ class AmuseicPlaybackService : Service() {
                 }
 
                 if (currentIsPlaying && !wasPlaying) {
-                    requestAudioFocus()
-                    registerNoisyReceiver()
+                    if (!requestAudioFocus()) {
+                        currentIsPlaying = false
+                        AmuseicEngineNative.dispatchCommand("""{"type":"pause"}""")
+                    } else {
+                        registerNoisyReceiver()
+                    }
                 } else if (!currentIsPlaying && wasPlaying) {
                     unregisterNoisyReceiver()
                     if (!pausedByTransientFocusLoss) {
@@ -360,6 +424,14 @@ class AmuseicPlaybackService : Service() {
         notificationManager.createNotificationChannel(channel)
     }
 
+    private fun dispatchSetFavorite(kind: String, id: String, favorite: Boolean) {
+        val safeKind = kind.replace("\"", "")
+        val safeId = id.replace("\"", "")
+        AmuseicEngineNative.dispatchCommand(
+            """{"type":"setFavorite","kind":"$safeKind","id":"$safeId","favorited":$favorite}""",
+        )
+    }
+
     private fun updateSession() {
         val actions = PlaybackState.ACTION_PLAY or
             PlaybackState.ACTION_PAUSE or
@@ -367,6 +439,7 @@ class AmuseicPlaybackService : Service() {
             PlaybackState.ACTION_SKIP_TO_NEXT or
             PlaybackState.ACTION_SKIP_TO_PREVIOUS or
             PlaybackState.ACTION_SEEK_TO or
+            PlaybackState.ACTION_SET_RATING or
             PlaybackState.ACTION_STOP
 
         val stateCode = if (currentIsPlaying) {
@@ -374,18 +447,42 @@ class AmuseicPlaybackService : Service() {
         } else {
             PlaybackState.STATE_PAUSED
         }
-        mediaSession.setPlaybackState(
-            PlaybackState.Builder()
-                .setActions(actions)
-                .setState(stateCode, currentPositionMs, if (currentIsPlaying) 1f else 0f)
-                .build(),
-        )
+        val stateBuilder = PlaybackState.Builder()
+            .setActions(actions)
+            .setState(stateCode, currentPositionMs, if (currentIsPlaying) 1f else 0f)
+            .addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    ACTION_TOGGLE_FAVORITE,
+                    if (currentIsFavorited) "Unfavorite" else "Favorite",
+                    if (currentIsFavorited) R.drawable.ic_actions_favorite_filled else R.drawable.ic_actions_favorite,
+                ).build(),
+            )
+            .addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    ACTION_TOGGLE_SHUFFLE,
+                    if (currentIsShuffled) "Shuffle On" else "Shuffle Off",
+                    R.drawable.ic_player_shuffle,
+                ).build(),
+            )
+            .addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    ACTION_CYCLE_REPEAT,
+                    when (currentRepeatMode) {
+                        1 -> "Repeat One"
+                        2 -> "Repeat All"
+                        else -> "Repeat Off"
+                    },
+                    if (currentRepeatMode == 1) R.drawable.ic_player_repeat_one else R.drawable.ic_player_repeat,
+                ).build(),
+            )
+        mediaSession.setPlaybackState(stateBuilder.build())
 
         val meta = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, currentDurationMs)
+            .putRating(MediaMetadata.METADATA_KEY_USER_RATING, Rating.newHeartRating(currentIsFavorited))
         lastArtworkBitmap?.let { bmp ->
             meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
         }
@@ -473,6 +570,9 @@ class AmuseicPlaybackService : Service() {
         private const val ACTION_PREVIOUS = "com.amuseic.app.action.PREVIOUS"
         private const val ACTION_STOP = "com.amuseic.app.action.STOP"
         private const val ACTION_SET_SLEEP_TIMER = "com.amuseic.app.action.SET_SLEEP_TIMER"
+        private const val ACTION_TOGGLE_SHUFFLE = "com.amuseic.app.action.TOGGLE_SHUFFLE"
+        private const val ACTION_CYCLE_REPEAT = "com.amuseic.app.action.CYCLE_REPEAT"
+        private const val ACTION_TOGGLE_FAVORITE = "com.amuseic.app.action.TOGGLE_FAVORITE"
 
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_ARTIST = "artist"
@@ -482,6 +582,12 @@ class AmuseicPlaybackService : Service() {
         private const val EXTRA_POSITION_MS = "position_ms"
         private const val EXTRA_DURATION_MS = "duration_ms"
         private const val EXTRA_SLEEP_MINUTES = "sleep_minutes"
+        private const val EXTRA_VOLUME = "volume"
+        private const val EXTRA_TRACK_ID = "track_id"
+        private const val EXTRA_TRACK_KIND = "track_kind"
+        private const val EXTRA_IS_FAVORITED = "is_favorited"
+        private const val EXTRA_IS_SHUFFLED = "is_shuffled"
+        private const val EXTRA_REPEAT_MODE = "repeat_mode"
 
         private val _sleepTimerMinutes = MutableStateFlow<Int?>(null)
         val sleepTimerMinutes: StateFlow<Int?> = _sleepTimerMinutes.asStateFlow()
@@ -504,6 +610,12 @@ class AmuseicPlaybackService : Service() {
             isPlaying: Boolean,
             positionMs: Long,
             durationMs: Long,
+            volume: Double = 1.0,
+            trackId: String = "",
+            trackKind: String = "songs",
+            isFavorited: Boolean = false,
+            isShuffled: Boolean = false,
+            repeatMode: Int = 0,
         ) {
             if (title.isBlank()) return
             val intent = Intent(context, AmuseicPlaybackService::class.java).apply {
@@ -515,6 +627,12 @@ class AmuseicPlaybackService : Service() {
                 putExtra(EXTRA_IS_PLAYING, isPlaying)
                 putExtra(EXTRA_POSITION_MS, positionMs)
                 putExtra(EXTRA_DURATION_MS, durationMs)
+                putExtra(EXTRA_VOLUME, volume)
+                putExtra(EXTRA_TRACK_ID, trackId)
+                putExtra(EXTRA_TRACK_KIND, trackKind)
+                putExtra(EXTRA_IS_FAVORITED, isFavorited)
+                putExtra(EXTRA_IS_SHUFFLED, isShuffled)
+                putExtra(EXTRA_REPEAT_MODE, repeatMode)
             }
             runCatching {
                 if (isPlaying) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import com.amuseic.app.ui.screens.HorizontalGutter
 import com.amuseic.app.ui.screens.TrackRow
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ShelfSection(
     shelf: ShelfUi,
@@ -64,6 +66,7 @@ internal fun ShelfSection(
     onPlayStation: ((LockupUi) -> Unit)? = null,
     animatedArt: Boolean = true,
     reducedMotion: Boolean = false,
+    hideHeader: Boolean = false,
 ) {
     val colors = LocalAmuseicColors.current
     val colorScheme = MaterialTheme.colorScheme
@@ -90,15 +93,15 @@ internal fun ShelfSection(
     val canSeeAll = shelf.seeAllRoute.isNotBlank() && !shelf.hideChevron
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (shelf.title.isNotBlank() || shelf.headerEyebrow.isNotBlank()) {
+        if (!hideHeader && (shelf.title.isNotBlank() || shelf.headerEyebrow.isNotBlank())) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .let { mod ->
-                        if (canSeeAll) mod.clickable { onSeeAllClick(shelf.seeAllRoute) } else mod
+                        if (canSeeAll) mod.heightIn(min = 48.dp).clickable { onSeeAllClick(shelf.seeAllRoute) } else mod
                     }
                     .padding(horizontal = HorizontalGutter),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
                 if (shelf.headerEyebrow.isNotBlank()) {
                     Text(
@@ -1117,6 +1120,7 @@ private fun TwoRowLockupShelf(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TopSearchLockupShelf(
     items: List<LockupUi>,
@@ -1145,7 +1149,7 @@ private fun TopSearchLockupShelf(
 
             Surface(
                 onClick = { onItemClick(item) },
-                shape = RoundedCornerShape(22.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 color = colorScheme.surfaceContainerHigh,
                 modifier = Modifier.width(276.dp),
             ) {
@@ -1160,7 +1164,7 @@ private fun TopSearchLockupShelf(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(58.dp)
-                            .clip(if (isArtist) CircleShape else RoundedCornerShape(14.dp))
+                            .clip(if (isArtist) CircleShape else MaterialTheme.shapes.medium)
                             .background(parseHexColor(item.bgColor, colors.playerMissingArtworkBg)),
                     )
                     Column(modifier = Modifier.weight(1f)) {
@@ -1170,10 +1174,9 @@ private fun TopSearchLockupShelf(
                         ) {
                             Text(
                                 text = item.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleMediumEmphasized,
                                 color = colors.systemPrimary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
@@ -1355,6 +1358,7 @@ private fun DefaultLockupShelf(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ArtistCircleTile(
     item: LockupUi,
@@ -1380,9 +1384,7 @@ private fun ArtistCircleTile(
         )
         Text(
             text = item.title,
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmallEmphasized,
             color = primaryText,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -1392,6 +1394,7 @@ private fun ArtistCircleTile(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SquareArtworkTile(
     item: LockupUi,
@@ -1405,7 +1408,7 @@ internal fun SquareArtworkTile(
     val fg = primaryText ?: colors.systemPrimary
     val subFg = secondaryText ?: colors.systemSecondary
     val isWide = forceWide || item.aspectRatio == "wide"
-    val shape = RoundedCornerShape(if (isWide) 20.dp else 18.dp)
+    val shape = MaterialTheme.shapes.largeIncreased
     val imageUrl = if (isWide) item.heroArtworkUrl.ifBlank { item.artworkUrl } else item.artworkUrl
     Column(
         modifier = modifier.clickable(onClick = onClick),
@@ -1427,9 +1430,7 @@ internal fun SquareArtworkTile(
         ) {
             Text(
                 text = item.title,
-                fontSize = 15.sp,
-                lineHeight = 19.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmallEmphasized,
                 color = fg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1443,8 +1444,7 @@ internal fun SquareArtworkTile(
             Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = item.subtitle,
-                fontSize = 13.5.sp,
-                lineHeight = 18.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = subFg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

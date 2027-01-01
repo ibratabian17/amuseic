@@ -2,9 +2,24 @@ package com.amuseic.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.CalendarContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,10 +32,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,12 +58,16 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -85,10 +106,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.amuseic.app.R
+import com.amuseic.app.bridge.ConcertLocationUi
 import com.amuseic.app.bridge.LockupUi
 import com.amuseic.app.bridge.RoutePageUi
 import com.amuseic.app.bridge.ShelfUi
@@ -109,8 +132,9 @@ import com.amuseic.app.ui.components.ShelfSection
 import com.amuseic.app.ui.components.derivePlaylistCoverPalette
 import com.amuseic.app.ui.theme.AmuseicColorMath
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalReducedMotion
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DetailScreen(
     route: String,
@@ -171,10 +195,29 @@ fun DetailScreen(
     onSetPlaylistCoverRecipe: (playlistId: String, playlistName: String, recipeId: Int, paletteJson: String) -> Unit = { _, _, _, _ -> },
     onDeletePlaylist: (playlistId: String) -> Unit = {},
     onRemoveFromPlaylist: (playlistId: String, trackIds: List<String>) -> Unit = { _, _ -> },
+    onReorderPlaylistTracks: (playlistId: String, tracks: List<TrackUi>) -> Unit = { _, _ -> },
+    onOpenCollaboration: (playlistId: String, playlistName: String) -> Unit = { _, _ -> },
     onRefreshSuggestions: (playlistId: String, existingTracks: List<TrackUi>) -> Unit = { _, _ -> },
     onAddSuggestedTrack: (playlistId: String, track: TrackUi) -> Unit = { _, _ -> },
     onFollowProfile: (String) -> Unit = {},
     onUnfollowProfile: (String) -> Unit = {},
+    onCancelFollowRequest: (String) -> Unit = {},
+    onAcceptFollowRequest: (String) -> Unit = {},
+    onRejectFollowRequest: (String) -> Unit = {},
+    onBlockProfile: (profileId: String, block: Boolean) -> Unit = { _, _ -> },
+    onAcceptAllFollowRequests: () -> Unit = {},
+    onRemoveFollower: (String) -> Unit = {},
+    onRemoveRecommendedFriend: (String) -> Unit = {},
+    concertLocations: List<ConcertLocationUi> = emptyList(),
+    concertLocationsLoading: Boolean = false,
+    onSearchConcertLocations: (String) -> Unit = {},
+    onClearConcertLocations: () -> Unit = {},
+    onOpenPlaylistAddSearch: (playlistId: String, playlistName: String) -> Unit = { _, _ -> },
+    onMoveToFolder: (playlistId: String, playlistName: String) -> Unit = { _, _ -> },
+    onReactToPlaylistTrack: (playlistId: String, trackId: String, emoji: String) -> Unit = { _, _, _ -> },
+    onResolveCatalogRoute: (kind: String, id: String, name: String) -> Unit = { _, _, _ -> },
+    onDownloadContainer: (kind: String, id: String) -> Unit = { _, _ -> },
+    onRemoveContainerDownloads: (trackIds: List<String>) -> Unit = {},
     onShare: (title: String, url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -194,8 +237,12 @@ fun DetailScreen(
         cleanRoute.startsWith("/radio-episode/") ||
         cleanRoute.startsWith("/personal-station/") ||
         cleanRoute.startsWith("/genre-stations/")
+    val isMusicVideoRoute = cleanRoute.startsWith("/music-video/") || cleanRoute.startsWith("/library/music-video/")
     val isCreditsRoute = cleanRoute.startsWith("/credits/")
-    val isConcertRoute = cleanRoute.startsWith("/concert/")
+    val isLyricsSnippetRoute = cleanRoute.startsWith("/lyrics/")
+    val isSharePlayRoute = cleanRoute == "/join" || cleanRoute.startsWith("/join/")
+    val isArtistConcertsRoute = cleanRoute.startsWith("/concerts/artist/")
+    val isConcertRoute = !isArtistConcertsRoute && (cleanRoute.startsWith("/concerts/") || cleanRoute.startsWith("/concert/"))
     val isProfileRoute = cleanRoute.startsWith("/profile/")
     val isLibraryItemRoute = cleanRoute.startsWith("/library/")
 
@@ -289,6 +336,7 @@ fun DetailScreen(
     }
 
     var showBioSheet by remember(route) { mutableStateOf(false) }
+    var reorderMode by remember(route) { mutableStateOf(false) }
     var showDeletePlaylistConfirm by remember(route) { mutableStateOf(false) }
     var selectionMode by remember(route) { mutableStateOf(false) }
     var playlistQuery by rememberSaveable(route) { mutableStateOf("") }
@@ -342,18 +390,19 @@ fun DetailScreen(
         }.distinct()
     }
 
-    val useTallHero = !isCreditsRoute && !isProfileRoute && !isConcertRoute &&
+    val useTallHero = !isCreditsRoute && !isProfileRoute && !isConcertRoute && !isArtistConcertsRoute && !isLyricsSnippetRoute && !isSharePlayRoute &&
         (data.heroArtworkUrl.isNotBlank() || (animatedArt && !reducedMotion && data.videoUrlMobile.isNotBlank()))
     val effKind = data.resourceKind.ifBlank {
         when {
             isAlbumRoute -> "albums"
             isArtistRoute -> "artists"
             isStationRoute -> "stations"
+            isMusicVideoRoute -> "music-videos"
             else -> "playlists"
         }
     }
-    val canPlayCollection = data.tracks.isNotEmpty() ||
-        ((isArtistRoute || isStationRoute) && data.resourceId.isNotBlank())
+    val canPlayCollection = !isLyricsSnippetRoute && !isSharePlayRoute && !isArtistConcertsRoute &&
+        (data.tracks.isNotEmpty() || ((isArtistRoute || isStationRoute || isMusicVideoRoute) && data.resourceId.isNotBlank()))
     val showPlaylistSearch = isPlaylistRoute && data.tracks.isNotEmpty()
     val suggestedShelf = remember(data.shelves) {
         data.shelves.firstOrNull { it.kind == "suggested_songs" }
@@ -401,12 +450,13 @@ fun DetailScreen(
         }
     }
 
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
         state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(pageBackground),
-        contentPadding = PaddingValues(bottom = 172.dp),
+        contentPadding = PaddingValues(bottom = navBarBottom + 184.dp),
     ) {
         item(key = "hero") {
             when {
@@ -715,7 +765,43 @@ fun DetailScreen(
                         else -> colorScheme.onPrimary
                     }
 
-                    if (isStationRoute && data.tracks.isEmpty() && data.resourceId.isNotBlank()) {
+                    if (isMusicVideoRoute && canPlayCollection) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ExpressiveActionPill(
+                                label = amuseicString(R.string.ase_web_music_play),
+                                icon = AmuseicIcons.Play,
+                                onClick = {
+                                    if (data.tracks.isNotEmpty()) {
+                                        onPlayAll(data.tracks)
+                                    } else {
+                                        onPlayContainer(effKind, data.resourceId, false)
+                                    }
+                                },
+                                containerColor = playBg,
+                                contentColor = playFg,
+                                height = 52.dp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (data.resourceId.isNotBlank()) {
+                                ExpressiveMorphIconButton(
+                                    icon = if (data.isFavorited) AmuseicIcons.FavoriteFilled else AmuseicIcons.FavoriteOutlined,
+                                    contentDescription = if (data.isFavorited) "Undo Favorite" else "Favorite",
+                                    onClick = { onToggleFavorite(effKind, data.resourceId, data.isFavorited) },
+                                    active = data.isFavorited,
+                                    size = 52.dp,
+                                    iconSize = 21.dp,
+                                    containerColor = controlFill,
+                                    activeContainerColor = colors.favoriteColor.copy(alpha = 0.22f),
+                                    contentColor = primaryText,
+                                    activeContentColor = colors.favoriteColor,
+                                )
+                            }
+                        }
+                    } else if (isStationRoute && data.tracks.isEmpty() && data.resourceId.isNotBlank()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -861,7 +947,14 @@ fun DetailScreen(
                                     ExpressiveMorphIconButton(
                                         icon = AmuseicIcons.Downloaded,
                                         contentDescription = "Downloaded",
-                                        onClick = { onRemoveDownloads(data.tracks.map { it.id }) },
+                                        onClick = {
+                                            val ids = data.tracks.mapNotNull { it.id.ifBlank { it.catalogId }.takeIf(String::isNotBlank) }
+                                            if (isAlbumRoute || isPlaylistRoute) {
+                                                onRemoveContainerDownloads(ids)
+                                            } else {
+                                                onRemoveDownloads(ids)
+                                            }
+                                        },
                                         active = true,
                                         size = 52.dp,
                                         iconSize = 21.dp,
@@ -874,7 +967,13 @@ fun DetailScreen(
                                     ExpressiveMorphIconButton(
                                         icon = AmuseicIcons.Download,
                                         contentDescription = "Download",
-                                        onClick = { onDownloadAll(data.tracks) },
+                                        onClick = {
+                                            if ((isAlbumRoute || isPlaylistRoute) && data.resourceId.isNotBlank()) {
+                                                onDownloadContainer(effKind, data.resourceId)
+                                            } else {
+                                                onDownloadAll(data.tracks)
+                                            }
+                                        },
                                         size = 52.dp,
                                         iconSize = 21.dp,
                                         containerColor = controlFill,
@@ -899,6 +998,18 @@ fun DetailScreen(
                         }
                     }
 
+                    if (isEditablePlaylist) {
+                        ExpressiveActionPill(
+                            label = "Add Songs",
+                            icon = AmuseicIcons.Add,
+                            onClick = { onOpenPlaylistAddSearch(data.resourceId, data.title) },
+                            containerColor = controlFill,
+                            contentColor = primaryText,
+                            height = 44.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
                     if (isProfileRoute && data.isOwnProfile) {
                         ExpressiveActionPill(
                             label = "Edit Profile",
@@ -910,37 +1021,108 @@ fun DetailScreen(
                         )
                     } else if (isProfileRoute && !data.isOwnProfile && data.resourceId.isNotBlank()) {
                         val isFollowing = data.followState.equals("following", ignoreCase = true)
-                        ExpressiveActionPill(
-                            label = if (isFollowing) "Following" else "Follow",
-                            onClick = {
-                                if (isFollowing) {
-                                    onUnfollowProfile(data.resourceId)
-                                } else {
-                                    onFollowProfile(data.resourceId)
-                                }
-                            },
-                            containerColor = if (isFollowing) controlFill else colorScheme.primary,
-                            contentColor = if (isFollowing) primaryText else colorScheme.onPrimary,
-                            height = 46.dp,
-                            modifier = Modifier.width(168.dp),
-                        )
+                        val isRequested = data.followState.equals("requested", ignoreCase = true)
+                        val isPendingIncoming = data.followState.equals("pending", ignoreCase = true)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (isPendingIncoming) {
+                                ExpressiveActionPill(
+                                    label = "Accept",
+                                    onClick = { onAcceptFollowRequest(data.resourceId) },
+                                    containerColor = colorScheme.primary,
+                                    contentColor = colorScheme.onPrimary,
+                                    height = 46.dp,
+                                    modifier = Modifier.width(120.dp),
+                                )
+                                ExpressiveActionPill(
+                                    label = "Decline",
+                                    onClick = { onRejectFollowRequest(data.resourceId) },
+                                    containerColor = controlFill,
+                                    contentColor = primaryText,
+                                    height = 46.dp,
+                                    modifier = Modifier.width(120.dp),
+                                )
+                            } else {
+                                ExpressiveActionPill(
+                                    label = when {
+                                        isFollowing -> "Following"
+                                        isRequested -> "Requested"
+                                        else -> "Follow"
+                                    },
+                                    onClick = {
+                                        when {
+                                            isFollowing -> onUnfollowProfile(data.resourceId)
+                                            isRequested -> onCancelFollowRequest(data.resourceId)
+                                            else -> onFollowProfile(data.resourceId)
+                                        }
+                                    },
+                                    containerColor = if (isFollowing || isRequested) controlFill else colorScheme.primary,
+                                    contentColor = if (isFollowing || isRequested) primaryText else colorScheme.onPrimary,
+                                    height = 46.dp,
+                                    modifier = Modifier.width(156.dp),
+                                )
+                                ExpressiveActionPill(
+                                    label = "Block",
+                                    onClick = { onBlockProfile(data.resourceId, true) },
+                                    containerColor = controlFill,
+                                    contentColor = colors.destructiveColor,
+                                    height = 46.dp,
+                                    modifier = Modifier.width(96.dp),
+                                )
+                            }
+                        }
                     }
 
                     if (isConcertRoute || data.concertVenueName.isNotBlank()) {
-                        if (data.concertTicketUrl.isNotBlank()) {
+                        var concertLocQuery by remember(route) { mutableStateOf("") }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (data.concertTicketUrl.isNotBlank()) {
+                                ExpressiveActionPill(
+                                    label = "Get Tickets",
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse(data.concertTicketUrl)),
+                                            )
+                                        }
+                                    },
+                                    containerColor = colorScheme.primary,
+                                    contentColor = colorScheme.onPrimary,
+                                    height = 48.dp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             ExpressiveActionPill(
-                                label = "Get Tickets",
+                                label = "Add to Calendar",
                                 onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(data.concertTicketUrl)),
+                                    val startMs = runCatching {
+                                        java.time.Instant.parse(data.concertStartIso).toEpochMilli()
+                                    }.getOrElse { System.currentTimeMillis() + 3_600_000L }
+                                    val calIntent = Intent(Intent.ACTION_INSERT).apply {
+                                        setData(CalendarContract.Events.CONTENT_URI)
+                                        putExtra(CalendarContract.Events.TITLE, data.title.ifBlank { "Concert" })
+                                        putExtra(
+                                            CalendarContract.Events.EVENT_LOCATION,
+                                            listOf(data.concertVenueName, data.concertVenueAddress)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(", "),
                                         )
+                                        putExtra(CalendarContract.Events.DESCRIPTION, data.concertTicketUrl)
+                                        putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMs)
+                                        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, startMs + 7_200_000L)
                                     }
+                                    runCatching { context.startActivity(calIntent) }
                                 },
-                                containerColor = colorScheme.primary,
-                                contentColor = colorScheme.onPrimary,
+                                containerColor = controlFill,
+                                contentColor = primaryText,
                                 height = 48.dp,
-                                modifier = Modifier.width(190.dp),
+                                modifier = Modifier.weight(1f),
                             )
                         }
                         if (data.concertStartIso.isNotBlank() || data.concertVenueName.isNotBlank() || data.concertVenueAddress.isNotBlank()) {
@@ -979,6 +1161,60 @@ fun DetailScreen(
                                 }
                             }
                         }
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = cardFill,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = concertLocQuery,
+                                    onValueChange = {
+                                        concertLocQuery = it
+                                        if (it.isBlank()) onClearConcertLocations() else onSearchConcertLocations(it)
+                                    },
+                                    label = { Text("Search Concert Location") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                if (concertLocationsLoading) {
+                                    Text(
+                                        text = "Searching locations…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = secondaryText,
+                                    )
+                                }
+                                concertLocations.take(5).forEach { loc ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                val geoUri = Uri.parse("geo:${loc.lat},${loc.lon}?q=${Uri.encode(loc.displayName)}")
+                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, geoUri)) }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = loc.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = primaryText,
+                                        )
+                                        Text(
+                                            text = loc.displayName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = secondaryText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (data.concertTicketProvider.isNotBlank()) {
                             Text(
                                 text = "Tickets via ${data.concertTicketProvider}",
@@ -989,20 +1225,22 @@ fun DetailScreen(
                     }
 
                     if (data.editorialNotes.isNotBlank()) {
+                        val expandNotesInline = isLyricsSnippetRoute || isSharePlayRoute
                         Surface(
-                            onClick = { showBioSheet = true },
+                            onClick = { if (!expandNotesInline) showBioSheet = true },
                             shape = RoundedCornerShape(18.dp),
                             color = cardFill,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
                                 text = data.editorialNotes,
-                                fontSize = 14.5.sp,
-                                lineHeight = 20.sp,
-                                color = secondaryText,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                fontSize = if (isLyricsSnippetRoute) 18.sp else 14.5.sp,
+                                lineHeight = if (isLyricsSnippetRoute) 26.sp else 20.sp,
+                                fontWeight = if (isLyricsSnippetRoute) FontWeight.Medium else FontWeight.Normal,
+                                color = if (isLyricsSnippetRoute) primaryText else secondaryText,
+                                maxLines = if (expandNotesInline) Int.MAX_VALUE else 2,
+                                overflow = if (expandNotesInline) TextOverflow.Clip else TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = if (expandNotesInline) 16.dp else 12.dp),
                             )
                         }
                     }
@@ -1071,7 +1309,24 @@ fun DetailScreen(
         if (displayedTracks.isNotEmpty()) {
             val multiDisc = isAlbumRoute && displayedTracks.map { it.discNumber }.filter { it > 0 }.distinct().size > 1
             item(key = "tracks") {
-                if (selectionMode) {
+                val motionScheme = MaterialTheme.motionScheme
+                val crispSizeSpec = remember { tween<IntSize>(durationMillis = 280, easing = FastOutSlowInEasing) }
+                val crispFadeSpec = remember { tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing) }
+                AnimatedVisibility(
+                    visible = selectionMode,
+                    enter = if (reducedMotion) {
+                        EnterTransition.None
+                    } else {
+                        expandVertically(crispSizeSpec) +
+                            fadeIn(crispFadeSpec)
+                    },
+                    exit = if (reducedMotion) {
+                        ExitTransition.None
+                    } else {
+                        shrinkVertically(crispSizeSpec) +
+                            fadeOut(crispFadeSpec)
+                    },
+                ) {
                     val selectedTracks = displayedTracks.filter { selectedTrackIds.contains(it.id) }
                     Box(
                         modifier = Modifier
@@ -1079,7 +1334,6 @@ fun DetailScreen(
                             .padding(horizontal = HorizontalGutter, vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                         HorizontalFloatingToolbar(
                             expanded = true,
                             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
@@ -1157,11 +1411,30 @@ fun DetailScreen(
                         }
                         val isSelected = selectedTrackIds.contains(track.id)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (selectionMode) {
+                            AnimatedVisibility(
+                                visible = selectionMode,
+                                enter = if (reducedMotion) {
+                                    EnterTransition.None
+                                } else {
+                                    expandHorizontally(crispSizeSpec) +
+                                        fadeIn(crispFadeSpec)
+                                },
+                                exit = if (reducedMotion) {
+                                    ExitTransition.None
+                                } else {
+                                    shrinkHorizontally(crispSizeSpec) +
+                                        fadeOut(crispFadeSpec)
+                                },
+                            ) {
+                                val selTint by animateColorAsState(
+                                    targetValue = if (isSelected) colors.accent else secondaryText,
+                                    animationSpec = if (reducedMotion) snap() else motionScheme.defaultEffectsSpec(),
+                                    label = "trackSelTint",
+                                )
                                 Icon(
                                     imageVector = if (isSelected) AmuseicIcons.CheckCircle else AmuseicIcons.Add,
                                     contentDescription = null,
-                                    tint = if (isSelected) colors.accent else secondaryText,
+                                    tint = selTint,
                                     modifier = Modifier
                                         .padding(end = 8.dp)
                                         .size(22.dp)
@@ -1185,10 +1458,96 @@ fun DetailScreen(
                                     onMoreClick = { onTrackMoreClick(track) },
                                 )
                             }
+                            if (isPlaylistRoute && data.resourceId.isNotBlank() && !reorderMode && !selectionMode) {
+                                var reactMenuOpen by remember(track.id) { mutableStateOf(false) }
+                                Box {
+                                    IconButton(
+                                        onClick = { reactMenuOpen = true },
+                                        shapes = IconButtonDefaults.shapes(),
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Text(text = "♡", color = secondaryText, fontSize = 16.sp)
+                                    }
+                                    DropdownMenu(
+                                        expanded = reactMenuOpen,
+                                        onDismissRequest = { reactMenuOpen = false },
+                                    ) {
+                                        listOf("❤️", "🔥", "👏", "😂", "🎵").forEach { emoji ->
+                                            DropdownMenuItem(
+                                                text = { Text("React $emoji") },
+                                                onClick = {
+                                                    reactMenuOpen = false
+                                                    onReactToPlaylistTrack(data.resourceId, track.id, emoji)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            AnimatedVisibility(
+                                visible = reorderMode && isEditablePlaylist,
+                                enter = if (reducedMotion) {
+                                    EnterTransition.None
+                                } else {
+                                    expandHorizontally(
+                                        animationSpec = crispSizeSpec,
+                                        expandFrom = Alignment.End,
+                                    ) + fadeIn(crispFadeSpec)
+                                },
+                                exit = if (reducedMotion) {
+                                    ExitTransition.None
+                                } else {
+                                    shrinkHorizontally(
+                                        animationSpec = crispSizeSpec,
+                                        shrinkTowards = Alignment.End,
+                                    ) + fadeOut(crispFadeSpec)
+                                },
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            if (idx > 0) {
+                                                val mutable = displayedTracks.toMutableList()
+                                                val moved = mutable.removeAt(idx)
+                                                mutable.add(idx - 1, moved)
+                                                onReorderPlaylistTracks(data.resourceId, mutable)
+                                            }
+                                        },
+                                        enabled = idx > 0,
+                                        shapes = IconButtonDefaults.shapes(),
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = AmuseicIcons.ChevronUp,
+                                            contentDescription = "Move up",
+                                            tint = if (idx > 0) primaryText else secondaryText.copy(alpha = 0.35f),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (idx < displayedTracks.lastIndex) {
+                                                val mutable = displayedTracks.toMutableList()
+                                                val moved = mutable.removeAt(idx)
+                                                mutable.add(idx + 1, moved)
+                                                onReorderPlaylistTracks(data.resourceId, mutable)
+                                            }
+                                        },
+                                        enabled = idx < displayedTracks.lastIndex,
+                                        shapes = IconButtonDefaults.shapes(),
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = AmuseicIcons.ChevronDown,
+                                            contentDescription = "Move down",
+                                            tint = if (idx < displayedTracks.lastIndex) primaryText else secondaryText.copy(alpha = 0.35f),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    if (isLibraryItemRoute && data.catalogId.isNotBlank() && (isAlbumRoute || isPlaylistRoute)) {
+                    if (isLibraryItemRoute && (isAlbumRoute || isPlaylistRoute) && (data.catalogId.isNotBlank() || data.resourceId.isNotBlank() || data.title.isNotBlank())) {
                         Spacer(modifier = Modifier.height(10.dp))
                         val catalogRoute = if (isAlbumRoute) {
                             "/album/${data.catalogId}"
@@ -1196,7 +1555,13 @@ fun DetailScreen(
                             "/playlist/${data.catalogId}"
                         }
                         Surface(
-                            onClick = { onSeeAllClick(catalogRoute) },
+                            onClick = {
+                                if (data.catalogId.isNotBlank()) {
+                                    onSeeAllClick(catalogRoute)
+                                } else {
+                                    onResolveCatalogRoute(if (isAlbumRoute) "albums" else "playlists", data.resourceId, data.title)
+                                }
+                            },
                             shape = RoundedCornerShape(20.dp),
                             color = cardFill,
                             modifier = Modifier.fillMaxWidth(),
@@ -1318,10 +1683,16 @@ fun DetailScreen(
             }
         }
 
-        if (isLibraryItemRoute && isArtistRoute && data.catalogId.isNotBlank()) {
+        if (isLibraryItemRoute && isArtistRoute && (data.catalogId.isNotBlank() || data.resourceId.isNotBlank() || data.title.isNotBlank())) {
             item(key = "show_complete_artist") {
                 Surface(
-                    onClick = { onSeeAllClick("/artist/${data.catalogId}") },
+                    onClick = {
+                        if (data.catalogId.isNotBlank()) {
+                            onSeeAllClick("/artist/${data.catalogId}")
+                        } else {
+                            onResolveCatalogRoute("artists", data.resourceId, data.title)
+                        }
+                    },
                     shape = RoundedCornerShape(20.dp),
                     color = cardFill,
                     modifier = Modifier
@@ -1379,6 +1750,7 @@ fun DetailScreen(
             isAlbumRoute = isAlbumRoute,
             isLibraryItemRoute = isLibraryItemRoute,
             isEditablePlaylist = isEditablePlaylist,
+            isProfileRoute = isProfileRoute,
             isOwnProfile = isProfileRoute && data.isOwnProfile,
             isPinned = isPinned,
             allTracksDownloaded = allTracksDownloaded,
@@ -1389,10 +1761,31 @@ fun DetailScreen(
             onAddToLibrary = { onAddToLibrary(effKind, data.resourceId) },
             onRemoveFromLibrary = { onRemoveFromLibrary(effKind, data.resourceId) },
             onTogglePin = { onTogglePin(data.resourceId) },
-            onDownloadAll = { onDownloadAll(data.tracks) },
-            onRemoveDownloads = { onRemoveDownloads(data.tracks.map { it.id }) },
+            onDownloadAll = {
+                if ((isAlbumRoute || isPlaylistRoute) && data.resourceId.isNotBlank()) {
+                    onDownloadContainer(effKind, data.resourceId)
+                } else {
+                    onDownloadAll(data.tracks)
+                }
+            },
+            onRemoveDownloads = {
+                val ids = data.tracks.mapNotNull { it.id.ifBlank { it.catalogId }.takeIf(String::isNotBlank) }
+                if (isAlbumRoute || isPlaylistRoute) {
+                    onRemoveContainerDownloads(ids)
+                } else {
+                    onRemoveDownloads(ids)
+                }
+            },
             onEditPlaylist = onOpenEditPlaylist,
+            onAddSongs = { onOpenPlaylistAddSearch(data.resourceId, data.title) },
+            onMoveToFolder = { onMoveToFolder(data.resourceId, data.title) },
             onEditProfile = onOpenEditProfile,
+            onAcceptAllFollowRequests = onAcceptAllFollowRequests,
+            onRemoveFollower = { onRemoveFollower(data.resourceId) },
+            onRemoveRecommendedFriend = { onRemoveRecommendedFriend(data.resourceId) },
+            onOpenCollaboration = { onOpenCollaboration(data.resourceId, data.title) },
+            reorderMode = reorderMode,
+            onToggleReorderMode = { reorderMode = !reorderMode },
             onRequestDeletePlaylist = { showDeletePlaylistConfirm = true },
             onToggleSelectionMode = {
                 if (selectionMode) {
@@ -1406,10 +1799,23 @@ fun DetailScreen(
             onShare = data.shareUrl.takeIf { it.isNotBlank() }?.let { url ->
                 { onShare(data.title, url) }
             },
-            onShowInCatalog = if (isLibraryItemRoute && data.catalogId.isNotBlank() && (isAlbumRoute || isPlaylistRoute)) {
+            onShowInCatalog = if (isLibraryItemRoute && (isAlbumRoute || isPlaylistRoute || isArtistRoute) && (data.catalogId.isNotBlank() || data.resourceId.isNotBlank() || data.title.isNotBlank())) {
                 {
-                    val catalogRoute = if (isAlbumRoute) "/album/${data.catalogId}" else "/playlist/${data.catalogId}"
-                    onSeeAllClick(catalogRoute)
+                    if (data.catalogId.isNotBlank()) {
+                        val catalogRoute = when {
+                            isAlbumRoute -> "/album/${data.catalogId}"
+                            isArtistRoute -> "/artist/${data.catalogId}"
+                            else -> "/playlist/${data.catalogId}"
+                        }
+                        onSeeAllClick(catalogRoute)
+                    } else {
+                        val resolveKind = when {
+                            isAlbumRoute -> "albums"
+                            isArtistRoute -> "artists"
+                            else -> "playlists"
+                        }
+                        onResolveCatalogRoute(resolveKind, data.resourceId, data.title)
+                    }
                 }
             } else {
                 null
@@ -1551,1248 +1957,3 @@ fun DetailScreen(
     }
 }
 
-@Composable
-private fun PlaylistSearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    sortMode: String,
-    onCycleSort: () -> Unit,
-    controlFill: Color,
-    primaryText: Color,
-    secondaryText: Color,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    val sortLabel = when (sortMode) {
-        "title" -> "Title"
-        "artist" -> "Artist"
-        else -> "Sort"
-    }
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = controlFill,
-            modifier = Modifier
-                .weight(1f)
-                .height(46.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = AmuseicIcons.SearchOutlined,
-                    contentDescription = null,
-                    tint = secondaryText,
-                    modifier = Modifier.size(18.dp),
-                )
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = "Find in playlist",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = secondaryText.copy(alpha = 0.78f),
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = primaryText,
-                            fontSize = 15.sp,
-                        ),
-                        cursorBrush = SolidColor(accentColor),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (query.isNotEmpty()) {
-                    Icon(
-                        imageVector = AmuseicIcons.Close,
-                        contentDescription = "Clear",
-                        tint = secondaryText,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clickable { onQueryChange("") },
-                    )
-                }
-            }
-        }
-
-        Surface(
-            onClick = onCycleSort,
-            shape = CircleShape,
-            color = if (sortMode != "default") accentColor.copy(alpha = 0.22f) else controlFill,
-            contentColor = if (sortMode != "default") accentColor else primaryText,
-            modifier = Modifier.height(46.dp),
-        ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = sortLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SuggestedSongsCard(
-    shelf: ShelfUi,
-    cardFill: Color,
-    controlFill: Color,
-    primaryText: Color,
-    secondaryText: Color,
-    accentColor: Color,
-    onRefresh: () -> Unit,
-    onAddTrack: (TrackUi) -> Unit,
-    onPlayTrack: (TrackUi) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalAmuseicColors.current
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = cardFill,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = shelf.title.ifBlank { "Suggested Songs" },
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = primaryText,
-                    )
-                    Text(
-                        text = "Based on tracks in this playlist",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondaryText,
-                    )
-                }
-                ExpressiveMorphIconButton(
-                    icon = AmuseicIcons.Refresh,
-                    contentDescription = "Refresh suggestions",
-                    onClick = onRefresh,
-                    size = 38.dp,
-                    iconSize = 17.dp,
-                    containerColor = controlFill,
-                    contentColor = primaryText,
-                )
-            }
-
-            shelf.tracks.take(6).forEach { track ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onPlayTrack(track) }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    AsyncImage(
-                        model = track.artworkUrl,
-                        contentDescription = track.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.playerMissingArtworkBg),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = primaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (track.artist.isNotBlank()) {
-                            Text(
-                                text = track.artist,
-                                fontSize = 13.sp,
-                                color = secondaryText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    ExpressiveMorphIconButton(
-                        icon = AmuseicIcons.Add,
-                        contentDescription = "Add to playlist",
-                        onClick = { onAddTrack(track) },
-                        size = 36.dp,
-                        iconSize = 17.dp,
-                        containerColor = accentColor.copy(alpha = 0.20f),
-                        contentColor = accentColor,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private data class DetailSheetActionItem(
-    val icon: ImageVector,
-    val title: String,
-    val tintOverride: Color? = null,
-    val onClick: () -> Unit,
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DetailActionSheet(
-    page: RoutePageUi,
-    isPlaylistRoute: Boolean,
-    isAlbumRoute: Boolean,
-    isLibraryItemRoute: Boolean,
-    isEditablePlaylist: Boolean,
-    isOwnProfile: Boolean = false,
-    isPinned: Boolean,
-    allTracksDownloaded: Boolean,
-    selectionMode: Boolean,
-    playlistSort: String,
-    onDismiss: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onAddToLibrary: () -> Unit,
-    onRemoveFromLibrary: () -> Unit,
-    onTogglePin: () -> Unit,
-    onDownloadAll: () -> Unit,
-    onRemoveDownloads: () -> Unit,
-    onEditPlaylist: () -> Unit,
-    onEditProfile: () -> Unit = {},
-    onRequestDeletePlaylist: () -> Unit,
-    onToggleSelectionMode: () -> Unit,
-    onCyclePlaylistSort: () -> Unit,
-    onShare: (() -> Unit)?,
-    onShowInCatalog: (() -> Unit)?,
-    onOpenAppMore: () -> Unit,
-) {
-    val colors = LocalAmuseicColors.current
-    val colorScheme = MaterialTheme.colorScheme
-    val sheetState = rememberBottomSheetState(
-        SheetValue.Hidden,
-        setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
-    val actions = buildList {
-        if (isOwnProfile) {
-            add(
-                DetailSheetActionItem(
-                    icon = AmuseicIcons.Edit,
-                    title = "Edit Profile",
-                    onClick = { onDismiss(); onEditProfile() },
-                ),
-            )
-        }
-        if (page.resourceId.isNotBlank()) {
-            add(
-                DetailSheetActionItem(
-                    icon = if (page.isFavorited) AmuseicIcons.FavoriteFilled else AmuseicIcons.FavoriteOutlined,
-                    title = if (page.isFavorited) "Undo Favorite" else "Favorite",
-                    tintOverride = if (page.isFavorited) colors.favoriteColor else null,
-                    onClick = { onDismiss(); onToggleFavorite() },
-                ),
-            )
-            if (!isEditablePlaylist) {
-                add(
-                    DetailSheetActionItem(
-                        icon = if (page.inLibrary) AmuseicIcons.Delete else AmuseicIcons.AddToLibrary,
-                        title = if (page.inLibrary) "Remove from Library" else "Add to Library",
-                        tintOverride = if (page.inLibrary) colors.destructiveColor else null,
-                        onClick = { onDismiss(); if (page.inLibrary) onRemoveFromLibrary() else onAddToLibrary() },
-                    ),
-                )
-            }
-            add(
-                DetailSheetActionItem(
-                    icon = if (isPinned) AmuseicIcons.PinOutlined else AmuseicIcons.PinFilled,
-                    title = if (isPinned) "Unpin" else "Pin to Library",
-                    onClick = { onDismiss(); onTogglePin() },
-                ),
-            )
-        }
-        if (page.tracks.isNotEmpty()) {
-            if (allTracksDownloaded) {
-                add(
-                    DetailSheetActionItem(
-                        icon = AmuseicIcons.Delete,
-                        title = "Remove Downloads",
-                        tintOverride = colors.destructiveColor,
-                        onClick = { onDismiss(); onRemoveDownloads() },
-                    ),
-                )
-            } else {
-                add(
-                    DetailSheetActionItem(
-                        icon = AmuseicIcons.Download,
-                        title = "Download",
-                        onClick = { onDismiss(); onDownloadAll() },
-                    ),
-                )
-            }
-        }
-        if (isEditablePlaylist) {
-            add(
-                DetailSheetActionItem(
-                    icon = AmuseicIcons.Edit,
-                    title = "Edit Playlist",
-                    onClick = { onDismiss(); onEditPlaylist() },
-                ),
-            )
-        }
-        if (page.tracks.isNotEmpty()) {
-            add(
-                DetailSheetActionItem(
-                    icon = AmuseicIcons.SelectAll,
-                    title = if (selectionMode) "Done Selecting" else "Select Tracks",
-                    onClick = { onDismiss(); onToggleSelectionMode() },
-                ),
-            )
-        }
-        if (isPlaylistRoute && page.tracks.size >= 2) {
-            val sortSuffix = when (playlistSort) {
-                "title" -> "Title"
-                "artist" -> "Artist"
-                else -> "Default"
-            }
-            add(
-                DetailSheetActionItem(
-                    icon = AmuseicIcons.Sort,
-                    title = "Sort Order: $sortSuffix",
-                    onClick = { onCyclePlaylistSort() },
-                ),
-            )
-        }
-        if (onShowInCatalog != null) {
-            add(
-                DetailSheetActionItem(
-                    icon = AmuseicIcons.Albums,
-                    title = if (isAlbumRoute) "Show Complete Album" else "Show in Apple Music",
-                    onClick = { onDismiss(); onShowInCatalog() },
-                ),
-            )
-        }
-        if (onShare != null) {
-            add(
-                DetailSheetActionItem(
-                    icon = AmuseicIcons.Share,
-                    title = "Share",
-                    onClick = { onDismiss(); onShare() },
-                ),
-            )
-        }
-        if (isEditablePlaylist) {
-            add(
-                DetailSheetActionItem(
-                    icon = AmuseicIcons.Delete,
-                    title = "Delete Playlist",
-                    tintOverride = colors.destructiveColor,
-                    onClick = { onDismiss(); onRequestDeletePlaylist() },
-                ),
-            )
-        }
-        add(
-            DetailSheetActionItem(
-                icon = AmuseicIcons.Settings,
-                title = "Settings & Account",
-                onClick = { onDismiss(); onOpenAppMore() },
-            ),
-        )
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = colorScheme.surfaceContainerLow,
-        contentColor = colors.systemPrimary,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    AsyncImage(
-                        model = page.artworkUrl.ifBlank { page.heroArtworkUrl },
-                        contentDescription = page.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.playerMissingArtworkBg),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = page.title,
-                            fontSize = 17.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.systemPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (page.subtitle.isNotBlank()) {
-                            Text(
-                                text = page.subtitle,
-                                fontSize = 14.sp,
-                                color = colors.systemSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                actions.forEachIndexed { idx, action ->
-                    val badgeBg = if (action.tintOverride != null) {
-                        action.tintOverride.copy(alpha = 0.16f)
-                    } else {
-                        colorScheme.secondaryContainer
-                    }
-                    val badgeFg = action.tintOverride ?: colorScheme.onSecondaryContainer
-                    ExpressiveSegmentedCard(
-                        index = idx,
-                        count = actions.size,
-                        onClick = action.onClick,
-                        containerColor = colorScheme.surfaceContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = badgeBg,
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = action.icon,
-                                        contentDescription = null,
-                                        tint = badgeFg,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = action.title,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = action.tintOverride ?: colors.systemPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EditPlaylistDialog(
-    initialName: String,
-    initialDescription: String,
-    initialIsPublic: Boolean,
-    initialArtworkUrl: String,
-    initialBgColor: String,
-    initialKeyColor: String,
-    onDismiss: () -> Unit,
-    onSave: (
-        name: String,
-        description: String,
-        isPublic: Boolean,
-        pickedArtworkUri: Uri?,
-        selectedPresetId: Int?,
-        selectedPaletteJson: String?,
-    ) -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    var name by remember(initialName) { mutableStateOf(initialName) }
-    var description by remember(initialDescription) { mutableStateOf(initialDescription) }
-    var isPublic by remember(initialIsPublic) { mutableStateOf(initialIsPublic) }
-    var selectedSlideIdx by remember(initialArtworkUrl) { mutableStateOf(0) }
-    var rawPickedArtworkUri by remember(initialArtworkUrl) { mutableStateOf<Uri?>(null) }
-    var croppedArtworkUri by remember(initialArtworkUrl) { mutableStateOf<Uri?>(null) }
-    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
-
-    val palette = remember(initialBgColor, initialKeyColor) {
-        derivePlaylistCoverPalette(initialBgColor, initialKeyColor)
-    }
-    val currentSlide = PLAYLIST_COVER_SLIDES.getOrElse(selectedSlideIdx) { PLAYLIST_COVER_SLIDES.first() }
-
-    val artworkPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            rawPickedArtworkUri = uri
-            pendingCropUri = uri
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = colorScheme.surfaceContainerHigh,
-        title = {
-            Text(
-                text = "Edit Playlist",
-                fontWeight = FontWeight.ExtraBold,
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(164.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(colorScheme.surfaceContainer)
-                        .clickable {
-                            if (currentSlide.isPhoto) {
-                                artworkPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (currentSlide.isPhoto) {
-                        val previewModel: Any? = croppedArtworkUri ?: initialArtworkUrl.takeIf { it.isNotBlank() }
-                        if (previewModel != null) {
-                            AsyncImage(
-                                model = previewModel,
-                                contentDescription = "Playlist artwork",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = AmuseicIcons.Playlists,
-                                contentDescription = null,
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(44.dp),
-                            )
-                        }
-                    } else {
-                        PlaylistCoverPresetArtwork(
-                            slide = currentSlide,
-                            palette = palette,
-                            title = name.ifBlank { "Playlist" },
-                            showTitle = true,
-                            titleFontSize = 18.sp,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-
-                if (currentSlide.isPhoto) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                artworkPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                            shape = CircleShape,
-                        ) {
-                            Text(
-                                text = if (croppedArtworkUri != null) "Change Photo" else "Choose Photo",
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        if (rawPickedArtworkUri != null) {
-                            OutlinedButton(
-                                onClick = { pendingCropUri = rawPickedArtworkUri },
-                                shape = CircleShape,
-                            ) {
-                                Text("Crop", fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Cover Style: ${currentSlide.label}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.primary,
-                    )
-                }
-
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp),
-                ) {
-                    itemsIndexed(PLAYLIST_COVER_SLIDES) { idx, slide ->
-                        val selected = idx == selectedSlideIdx
-                        Surface(
-                            onClick = { selectedSlideIdx = idx },
-                            shape = RoundedCornerShape(14.dp),
-                            color = colorScheme.surfaceContainer,
-                            border = if (selected) BorderStroke(2.5.dp, colorScheme.primary) else null,
-                            modifier = Modifier.size(56.dp),
-                        ) {
-                            if (slide.isPhoto) {
-                                val thumbModel: Any? = croppedArtworkUri ?: initialArtworkUrl.takeIf { it.isNotBlank() }
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                    if (thumbModel != null) {
-                                        AsyncImage(
-                                            model = thumbModel,
-                                            contentDescription = "Custom photo",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = AmuseicIcons.Photo,
-                                            contentDescription = "Photo",
-                                            tint = colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                }
-                            } else {
-                                PlaylistCoverPresetArtwork(
-                                    slide = slide,
-                                    palette = palette,
-                                    title = "",
-                                    showTitle = false,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Playlist Name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Description (optional)") },
-                    minLines = 2,
-                    maxLines = 3,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Public Playlist",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        ExpressiveSwitch(
-                            checked = isPublic,
-                            onCheckedChange = { isPublic = it },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val presetId = if (!currentSlide.isPhoto) currentSlide.id else null
-                    val paletteJson = if (!currentSlide.isPhoto) palette.toPaletteJson(currentSlide.textColorHex) else null
-                    onSave(name, description, isPublic, croppedArtworkUri, presetId, paletteJson)
-                },
-                enabled = name.isNotBlank(),
-                shape = CircleShape,
-            ) {
-                Text("Save", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(amuseicString(R.string.ase_web_music_cancel))
-            }
-        },
-    )
-
-    val cropTarget = pendingCropUri
-    if (cropTarget != null) {
-        ImageCropDialog(
-            sourceUri = cropTarget,
-            title = "Crop Playlist Artwork",
-            isCircular = false,
-            onDismiss = { pendingCropUri = null },
-            onCropped = { cropped ->
-                croppedArtworkUri = cropped
-                selectedSlideIdx = 0
-                pendingCropUri = null
-            },
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun EditProfileSheet(
-    editor: SocialProfileEditorUi?,
-    loading: Boolean,
-    saving: Boolean,
-    errorMessage: String,
-    fallbackName: String,
-    fallbackHandle: String,
-    fallbackAvatarUrl: String,
-    onDismiss: () -> Unit,
-    onSave: (
-        name: String,
-        handle: String,
-        isPrivate: Boolean,
-        hideListeningTo: Boolean,
-        sharedPlaylistIds: List<String>,
-        avatarMode: String,
-        avatarUri: Uri?,
-    ) -> Unit,
-) {
-    val colors = LocalAmuseicColors.current
-    val colorScheme = MaterialTheme.colorScheme
-    val sheetState = rememberBottomSheetState(
-        SheetValue.Hidden,
-        setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
-    var name by remember(editor) { mutableStateOf(editor?.name?.ifBlank { fallbackName } ?: fallbackName) }
-    var handle by remember(editor) { mutableStateOf(editor?.handle?.ifBlank { fallbackHandle } ?: fallbackHandle) }
-    var isPrivate by remember(editor) { mutableStateOf(editor?.isPrivate ?: false) }
-    var hideListeningTo by remember(editor) { mutableStateOf(editor?.hideListeningTo ?: false) }
-    var sharedPlaylistIds by remember(editor) {
-        mutableStateOf(
-            editor?.shareablePlaylists?.filter { it.isPublic }?.map { it.id }?.toSet().orEmpty(),
-        )
-    }
-    var avatarMode by remember(editor) { mutableStateOf("keep") }
-    var rawAvatarUri by remember(editor) { mutableStateOf<Uri?>(null) }
-    var pickedAvatarUri by remember(editor) { mutableStateOf<Uri?>(null) }
-    var pendingAvatarCropUri by remember { mutableStateOf<Uri?>(null) }
-
-    val avatarPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            rawAvatarUri = uri
-            pendingAvatarCropUri = uri
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = { if (!saving) onDismiss() },
-        sheetState = sheetState,
-        containerColor = colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Edit Profile",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colors.systemPrimary,
-                )
-                TextButton(
-                    onClick = onDismiss,
-                    enabled = !saving,
-                ) {
-                    Text(amuseicString(R.string.ase_web_music_cancel))
-                }
-            }
-
-            if (loading && editor == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ExpressiveLoadingIndicator(
-                        modifier = Modifier.size(44.dp),
-                        contained = true,
-                    )
-                }
-            } else {
-                val previewModel: Any? = when (avatarMode) {
-                    "upload" -> pickedAvatarUri
-                    "remove" -> null
-                    else -> (editor?.artworkUrl?.ifBlank { fallbackAvatarUrl } ?: fallbackAvatarUrl)
-                        .takeIf { it.isNotBlank() }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
-                            .background(colorScheme.surfaceContainerHigh)
-                            .clickable(enabled = !saving) {
-                                avatarPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (previewModel != null) {
-                            AsyncImage(
-                                model = previewModel,
-                                contentDescription = "Profile photo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = AmuseicIcons.Account,
-                                contentDescription = null,
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(34.dp),
-                            )
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    avatarPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                },
-                                enabled = !saving,
-                                shape = CircleShape,
-                            ) {
-                                Text("Change Photo", fontWeight = FontWeight.SemiBold)
-                            }
-                            if (rawAvatarUri != null && avatarMode == "upload") {
-                                OutlinedButton(
-                                    onClick = { pendingAvatarCropUri = rawAvatarUri },
-                                    enabled = !saving,
-                                    shape = CircleShape,
-                                ) {
-                                    Text("Crop", fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                            if (previewModel != null) {
-                                TextButton(
-                                    onClick = {
-                                        rawAvatarUri = null
-                                        pickedAvatarUri = null
-                                        avatarMode = "remove"
-                                    },
-                                    enabled = !saving,
-                                ) {
-                                    Text("Remove", color = colorScheme.error)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Display Name") },
-                    singleLine = true,
-                    enabled = !saving,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                OutlinedTextField(
-                    value = handle,
-                    onValueChange = { handle = it.trimStart('@') },
-                    label = { Text("Username") },
-                    prefix = { Text("@") },
-                    singleLine = true,
-                    enabled = !saving,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                val suggested = editor?.suggestedHandles.orEmpty()
-                if (suggested.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Suggested handles",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.systemSecondary,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            suggested.take(5).forEach { suggestion ->
-                                val clean = suggestion.trimStart('@')
-                                Surface(
-                                    onClick = { if (!saving) handle = clean },
-                                    shape = CircleShape,
-                                    color = colorScheme.surfaceContainerHigh,
-                                ) {
-                                    Text(
-                                        text = "@$clean",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.systemPrimary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = colorScheme.surfaceContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    text = "Private Profile",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.systemPrimary,
-                                )
-                                Text(
-                                    text = "Approve who can follow you",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.systemSecondary,
-                                )
-                            }
-                            ExpressiveSwitch(
-                                checked = isPrivate,
-                                onCheckedChange = { isPrivate = it },
-                                enabled = !saving,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    text = "Hide Listening To",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.systemPrimary,
-                                )
-                                Text(
-                                    text = "Don't share recently played music on your profile",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.systemSecondary,
-                                )
-                            }
-                            ExpressiveSwitch(
-                                checked = hideListeningTo,
-                                onCheckedChange = { hideListeningTo = it },
-                                enabled = !saving,
-                            )
-                        }
-                    }
-                }
-
-                val shareable = editor?.shareablePlaylists.orEmpty()
-                if (shareable.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Playlists on Profile",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.systemPrimary,
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column {
-                                shareable.forEach { pl ->
-                                    val checked = pl.id in sharedPlaylistIds
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable(enabled = !saving) {
-                                                sharedPlaylistIds = if (checked) {
-                                                    sharedPlaylistIds - pl.id
-                                                } else {
-                                                    sharedPlaylistIds + pl.id
-                                                }
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        if (pl.artworkUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = pl.artworkUrl,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clip(RoundedCornerShape(10.dp)),
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(colorScheme.surfaceContainerHigh),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Icon(
-                                                    imageVector = AmuseicIcons.Playlists,
-                                                    contentDescription = null,
-                                                    tint = colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            }
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = pl.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.systemPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (pl.trackCount > 0) {
-                                                Text(
-                                                    text = "${pl.trackCount} songs",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colors.systemSecondary,
-                                                )
-                                            }
-                                        }
-                                        Checkbox(
-                                            checked = checked,
-                                            onCheckedChange = {
-                                                sharedPlaylistIds = if (it) {
-                                                    sharedPlaylistIds + pl.id
-                                                } else {
-                                                    sharedPlaylistIds - pl.id
-                                                }
-                                            },
-                                            enabled = !saving,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (errorMessage.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = {
-                        onSave(
-                            name,
-                            handle,
-                            isPrivate,
-                            hideListeningTo,
-                            sharedPlaylistIds.toList(),
-                            avatarMode,
-                            pickedAvatarUri,
-                        )
-                    },
-                    enabled = !saving && name.isNotBlank(),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                ) {
-                    if (saving) {
-                        ExpressiveLoadingIndicator(
-                            color = colorScheme.onPrimary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    } else {
-                        Text("Save Changes", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-    }
-
-    val avatarCropTarget = pendingAvatarCropUri
-    if (avatarCropTarget != null) {
-        ImageCropDialog(
-            sourceUri = avatarCropTarget,
-            title = "Crop Profile Photo",
-            isCircular = true,
-            onDismiss = { pendingAvatarCropUri = null },
-            onCropped = { cropped ->
-                pickedAvatarUri = cropped
-                avatarMode = "upload"
-                pendingAvatarCropUri = null
-            },
-        )
-    }
-}
-
-@Composable
-private fun HeroMetaRow(
-    metaParts: List<String>,
-    traitBadges: List<Pair<Int, String>>,
-    tint: Color,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (metaParts.isNotEmpty()) {
-            Text(
-                text = metaParts.joinToString(" • ").uppercase(),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = tint,
-            )
-        }
-        if (traitBadges.isNotEmpty()) {
-            AudioTraitBadgeRow(traitBadges = traitBadges, tint = tint)
-        }
-    }
-}
-
-@Composable
-private fun AudioTraitBadgeRow(
-    traitBadges: List<Pair<Int, String>>,
-    tint: Color,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        traitBadges.forEach { (iconRes, label) ->
-            Surface(
-                shape = CircleShape,
-                color = tint.copy(alpha = 0.14f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(iconRes),
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.height(10.dp),
-                    )
-                    Text(
-                        text = label,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tint,
-                    )
-                }
-            }
-        }
-    }
-}

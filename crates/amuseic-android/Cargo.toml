@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 amuseic-api = { path = "../amuseic-api" }
+amuseic-apple-auth = { path = "../amuseic-apple-auth" }
 amuseic-core = { path = "../amuseic-core" }
 amuseic-engine = { path = "../amuseic-engine" }
 amuseic-lyrics = { path = "../amuseic-lyrics" }

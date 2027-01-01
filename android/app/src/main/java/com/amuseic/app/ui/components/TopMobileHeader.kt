@@ -1,9 +1,17 @@
 package com.amuseic.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -21,13 +29,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.toShape
+import com.amuseic.app.ui.motion.AmuseicMotion
 import com.amuseic.app.ui.theme.LocalReducedMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,13 +49,6 @@ import com.amuseic.app.ui.theme.LocalAmuseicColors
 internal val FloatingBarElementSize = 56.dp
 internal val FloatingBarElementShadow = 0.dp
 
-/**
- * Material 3 Expressive Top App Bar:
- * - Emphasized display/headline typography (headlineSmallEmphasized on root tabs, titleLargeEmphasized on subpages)
- * - Expressive motionScheme color fill on scroll to separate from scrolling content
- * - Native M3E morphing FilledTonalIconButton (IconButtonDefaults.shapes())
- * - Organic MaterialShapes.Cookie9Sided account avatar badge
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TopMobileHeader(
@@ -58,6 +62,7 @@ fun TopMobileHeader(
     collapseFraction: Float = 0f,
     hasAmbientBg: Boolean = false,
     isDarkAmbient: Boolean = false,
+    ambientBgColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAmuseicColors.current
@@ -69,29 +74,48 @@ fun TopMobileHeader(
     val scrolled = clamped > 0.08f
     val subpageTitleAlpha = clamped
 
+    val colorSpec = if (reducedMotion) snap<Color>() else MaterialTheme.motionScheme.defaultEffectsSpec()
+    val effectsSpec = if (reducedMotion) snap<Float>() else AmuseicMotion.HeaderFadeSpec
+
+    val ambientScrolledBg = ambientBgColor?.let { bg ->
+        lerp(bg, if (effectiveDark) Color.White else Color.Black, if (effectiveDark) 0.06f else 0.04f)
+    } ?: scheme.surfaceContainer
     val barContainerColor by animateColorAsState(
         targetValue = when {
-            isRootBar && scrolled -> scheme.surfaceContainer
-            isRootBar -> scheme.background
-            hasAmbientBg && scrolled -> scheme.surfaceContainer
-            hasAmbientBg -> Color.Transparent
-            scrolled -> scheme.surfaceContainer
-            else -> scheme.background
+            !scrolled -> Color.Transparent
+            hasAmbientBg -> ambientScrolledBg
+            else -> scheme.surfaceContainer
         },
-        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = colorSpec,
         label = "topAppBarBg",
     )
-    val contentColor = when {
-        hasAmbientBg && !scrolled && effectiveDark -> Color.White
-        hasAmbientBg && !scrolled && !effectiveDark -> Color(0xFF14141A)
-        else -> scheme.onSurface
-    }
-    val actionIconColor = when {
-        hasAmbientBg && !scrolled && effectiveDark -> Color.White
-        hasAmbientBg && !scrolled && !effectiveDark -> Color(0xFF14141A)
-        else -> scheme.onSurfaceVariant
-    }
-    val subtleScrim = hasAmbientBg && !scrolled
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            hasAmbientBg && effectiveDark -> Color.White
+            hasAmbientBg && !effectiveDark -> Color(0xFF14141A)
+            else -> scheme.onSurface
+        },
+        animationSpec = colorSpec,
+        label = "topAppBarContent",
+    )
+    val actionIconColor by animateColorAsState(
+        targetValue = when {
+            hasAmbientBg && effectiveDark -> Color.White
+            hasAmbientBg && !effectiveDark -> Color(0xFF14141A)
+            else -> scheme.onSurfaceVariant
+        },
+        animationSpec = colorSpec,
+        label = "topAppBarAction",
+    )
+    val ambientBtnBg by animateColorAsState(
+        targetValue = if (hasAmbientBg && ambientBgColor != null) {
+            lerp(ambientBgColor, if (effectiveDark) Color.White else Color.Black, if (effectiveDark) 0.14f else 0.09f)
+        } else {
+            scheme.surfaceContainerHigh
+        },
+        animationSpec = colorSpec,
+        label = "topAppBarBtnBg",
+    )
 
     TopAppBar(
         modifier = modifier,
@@ -103,16 +127,16 @@ fun TopMobileHeader(
             actionIconContentColor = actionIconColor,
         ),
         navigationIcon = {
-            if (!isRootBar) {
+            AnimatedVisibility(
+                visible = !isRootBar,
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = effectsSpec),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = effectsSpec),
+            ) {
                 FilledTonalIconButton(
                     onClick = onBackClick,
                     shapes = IconButtonDefaults.shapes(),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = if (subtleScrim) {
-                            if (effectiveDark) Color(0x66000000) else Color(0x73FFFFFF)
-                        } else {
-                            scheme.surfaceContainerHigh
-                        },
+                        containerColor = ambientBtnBg,
                         contentColor = contentColor,
                     ),
                     modifier = Modifier.padding(start = 4.dp),
@@ -148,40 +172,51 @@ fun TopMobileHeader(
             }
         },
         actions = {
-            if (isRootBar) {
-                if (onNewPlaylistClick != null) {
-                    FilledTonalIconButton(
-                        onClick = onNewPlaylistClick,
-                        shapes = IconButtonDefaults.shapes(),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = scheme.secondaryContainer,
-                            contentColor = scheme.onSecondaryContainer,
-                        ),
+            AnimatedVisibility(
+                visible = isRootBar,
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = effectsSpec),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = effectsSpec),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AnimatedVisibility(
+                        visible = onNewPlaylistClick != null,
+                        enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = effectsSpec),
+                        exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = effectsSpec),
                     ) {
-                        Icon(
-                            imageVector = AmuseicIcons.NewPlaylist,
-                            contentDescription = "New Playlist",
-                            modifier = Modifier.size(22.dp),
-                        )
+                        FilledTonalIconButton(
+                            onClick = { onNewPlaylistClick?.invoke() },
+                            shapes = IconButtonDefaults.shapes(),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = scheme.secondaryContainer,
+                                contentColor = scheme.onSecondaryContainer,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = AmuseicIcons.NewPlaylist,
+                                contentDescription = "New Playlist",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
+                    FloatingTopBarAccountButton(
+                        avatarUrl = userAvatarUrl,
+                        containerColor = scheme.tertiaryContainer,
+                        contentColor = scheme.onTertiaryContainer,
+                        onClick = onMoreClick,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
                 }
-                FloatingTopBarAccountButton(
-                    avatarUrl = userAvatarUrl,
-                    containerColor = scheme.tertiaryContainer,
-                    contentColor = scheme.onTertiaryContainer,
-                    onClick = onMoreClick,
-                    modifier = Modifier.padding(end = 4.dp),
-                )
-            } else if (isDetailRoute) {
+            }
+            AnimatedVisibility(
+                visible = !isRootBar && isDetailRoute,
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = effectsSpec),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = effectsSpec),
+            ) {
                 FilledTonalIconButton(
                     onClick = onMoreClick,
                     shapes = IconButtonDefaults.shapes(),
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = if (subtleScrim) {
-                            if (effectiveDark) Color(0x66000000) else Color(0x73FFFFFF)
-                        } else {
-                            scheme.surfaceContainerHigh
-                        },
+                        containerColor = ambientBtnBg,
                         contentColor = actionIconColor,
                     ),
                     modifier = Modifier.padding(end = 4.dp),
@@ -192,7 +227,8 @@ fun TopMobileHeader(
                         modifier = Modifier.size(22.dp),
                     )
                 }
-            } else {
+            }
+            if (!isRootBar && !isDetailRoute) {
                 Spacer(modifier = Modifier.width(8.dp))
             }
         },

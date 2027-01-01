@@ -213,6 +213,10 @@ fun LyricsView(
     onScrollDelta: (Float) -> Unit = {},
     onDragStateChanged: (Boolean) -> Unit = {},
     bottomOverlayHeightDp: Dp = 0.dp,
+    lyricsRelaxScroll: Boolean = false,
+    lyricsLargerTextMode: String = "lyrics",
+    lyricsCompactPronunciation: Boolean = true,
+    lyricsPronounceLatinWords: Boolean = true,
 ) {
     val engine = remember { YouLyEngine() }
     val textMeasurer = rememberTextMeasurer(cacheSize = 384)
@@ -260,7 +264,6 @@ fun LyricsView(
         return anchorPosMs + max(0.0, nowWallMs - anchorWallMs) + lead
     }
 
-    // Load assembled lyrics once per track.
     LaunchedEffect(songKey, youlyPayloadJson) {
         val now = engine.monotonicMs()
         anchorPosMs = latestPositionMs.toDouble()
@@ -286,7 +289,6 @@ fun LyricsView(
         frameTickState.intValue++
     }
 
-    // Re-anchor playback clock when positionMs updates from backend.
     LaunchedEffect(positionMs, isPlaying) {
         val now = engine.monotonicMs()
         val predicted = effectivePositionMs(now)
@@ -380,7 +382,12 @@ fun LyricsView(
     ) {
         val viewportWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val viewportHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val fontSizePx = with(density) { lyricsFontSize.sp.toPx() }
+        val effectiveFontSizeSp = if ((lyricsLargerTextMode == "romanization" || lyricsLargerTextMode == "pronunciation") && showTransliteration) {
+            (lyricsFontSize * 0.88f).coerceAtLeast(16f)
+        } else {
+            lyricsFontSize.toFloat()
+        }
+        val fontSizePx = with(density) { effectiveFontSizeSp.sp.toPx() }
 
         val songLayout = remember(
             currentAssembled,
@@ -601,9 +608,9 @@ fun LyricsView(
                                     scrollingDown = offset >= 0,
                                     referenceIndex = targetListIdx,
                                     staggerAfterIndex = maxOf(targetListIdx, groupEndListIdx),
-                                    durationMs = target.scrollDurationMs,
+                                    durationMs = if (lyricsRelaxScroll) (target.scrollDurationMs * 1.4).roundToLong() else target.scrollDurationMs,
                                     linesBefore = latestLinesBefore,
-                                    zeta = target.scrollZeta,
+                                    zeta = if (lyricsRelaxScroll) (target.scrollZeta * 1.15f) else target.scrollZeta,
                                     zeroDelay = true,
                                 ),
                             )
@@ -936,8 +943,11 @@ fun LyricsView(
                             showTranslation = showTranslation,
                             showTransliteration = showTransliteration,
                             blurInactive = blurActiveNow,
-                            relaxScroll = false,
+                            relaxScroll = lyricsRelaxScroll,
                             reducedMotion = reducedMotion,
+                            largerTextMode = lyricsLargerTextMode,
+                            compactPronunciation = lyricsCompactPronunciation,
+                            pronounceLatinWords = lyricsPronounceLatinWords,
                             onSeekLine = onSeekThisLine,
                         )
                     }
@@ -1193,6 +1203,9 @@ private fun YouLyLyricLineItem(
     blurInactive: Boolean,
     relaxScroll: Boolean,
     reducedMotion: Boolean,
+    largerTextMode: String = "lyrics",
+    compactPronunciation: Boolean = true,
+    pronounceLatinWords: Boolean = true,
     onSeekLine: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1497,15 +1510,19 @@ private fun YouLyLyricLineItem(
                                 baseColor = baseColor.copy(alpha = 0.8f),
                             )
                         }
-                    } else if (!lineLayout.line.romanizedText.isNullOrBlank()) {
+                    } else if (!lineLayout.line.romanizedText.isNullOrBlank() &&
+                        (pronounceLatinWords || lineLayout.line.text.any { ch -> ch.code > 0x024F })
+                    ) {
                         val romAlpha = if (!isWordByWord) (if (isActive) 0.8f else 0.48f) else 0.8f
-                        val subFontPx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO)
+                        val romRatio = if ((largerTextMode == "romanization" || largerTextMode == "pronunciation")) 0.92f else YOULY_SECONDARY_TEXT_RATIO
+                        val subFontPx = round(fontSizePx * romRatio)
+                        val lineHeightMult = if (compactPronunciation) 1.18f else 1.35f
                         Text(
                             text = lineLayout.line.romanizedText,
                             style = TextStyle(
                                 fontFamily = fontFamily,
                                 fontSize = with(density) { subFontPx.toSp() },
-                                lineHeight = with(density) { round(subFontPx * 1.3f).toSp() },
+                                lineHeight = with(density) { round(subFontPx * lineHeightMult).toSp() },
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = if (lineLayout.romanizedRightAligned) TextAlign.End else TextAlign.Start,
                             ),

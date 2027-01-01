@@ -70,11 +70,13 @@ fun TrackActionSheet(
     onRemoveDownload: (() -> Unit)? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     onToggleFavorite: () -> Unit,
+    onSuggestLess: (() -> Unit)? = null,
     onAddToLibrary: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
     onGoToAlbum: (() -> Unit)?,
     onGoToArtist: (() -> Unit)?,
     onViewCredits: (() -> Unit)?,
+    onEditSongInfo: (() -> Unit)? = null,
     onShare: (() -> Unit)?,
 ) {
     val colors = LocalAmuseicColors.current
@@ -108,6 +110,14 @@ fun TrackActionSheet(
                 onAddToPlaylist()
             },
         )
+        if (onSuggestLess != null) {
+            add(
+                SheetActionItem(AmuseicIcons.SuggestLess, "Suggest Less") {
+                    onDismiss()
+                    onSuggestLess()
+                },
+            )
+        }
         if (onRemoveFromPlaylist != null) {
             add(
                 SheetActionItem(
@@ -154,6 +164,14 @@ fun TrackActionSheet(
                 SheetActionItem(AmuseicIcons.Info, viewCreditsLabel) {
                     onDismiss()
                     onViewCredits()
+                },
+            )
+        }
+        if (onEditSongInfo != null) {
+            add(
+                SheetActionItem(AmuseicIcons.Edit, "Edit Song Info") {
+                    onDismiss()
+                    onEditSongInfo()
                 },
             )
         }

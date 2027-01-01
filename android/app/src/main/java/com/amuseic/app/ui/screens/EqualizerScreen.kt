@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
@@ -37,6 +39,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,18 +106,34 @@ data class EqPatch(
 fun EqualizerScreen(
     settings: SettingsUi,
     onUpdateEq: (EqPatch) -> Unit,
+    onCollapseFractionChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val bands = if (settings.eqBands.size == 10) settings.eqBands else List(10) { 0f }
     var showPresetPicker by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val collapseFraction by remember(listState) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 96f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    LaunchedEffect(collapseFraction) {
+        onCollapseFractionChange(collapseFraction)
+    }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(scheme.background),
-        contentPadding = PaddingValues(top = statusBarTop + 72.dp, bottom = 164.dp, start = 16.dp, end = 16.dp),
+        contentPadding = PaddingValues(top = statusBarTop + 72.dp, bottom = navBarBottom + 184.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
@@ -185,7 +204,7 @@ fun EqualizerScreen(
                     count = 2,
                     onClick = { showPresetPicker = true },
                 ) {
-                    SettingsActionRowContent(
+                    SettingsNavRowContent(
                         icon = AmuseicIcons.Equalizer,
                         title = "Preset",
                         subtitle = settings.eqPreset,
@@ -460,10 +479,10 @@ fun EqualizerScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp),
             ) {
+                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                 Text(
-                    text = "Equalizer Preset",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
+                    text = "Equalizer preset",
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = scheme.onSurface,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
                 )

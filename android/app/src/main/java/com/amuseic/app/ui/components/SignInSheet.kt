@@ -95,8 +95,7 @@ fun SignInSheet(
         ) {
             Text(
                 text = amuseicString(R.string.ase_web_platform_shared_ax_signin),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = scheme.onSurface,
             )
 

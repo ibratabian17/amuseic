@@ -128,6 +128,8 @@ data class TrackUi(
     val artworkColors: List<String> = emptyList(),
     val artistId: String = "",
     val albumId: String = "",
+    val artistCatalogId: String = "",
+    val albumCatalogId: String = "",
     val catalogId: String = "",
     val shareUrl: String = "",
     val inLibrary: Boolean = false,
@@ -243,6 +245,12 @@ data class NowPlayingUi(
     val squareVideoUrl: String = "",
     val tallVideoUrl: String = "",
     val heroArtworkUrl: String = "",
+    val isVideo: Boolean = false,
+    val videoUrl: String = "",
+    val videoSubtitlesJson: String = "",
+    val videoAudioTracksJson: String = "",
+    val videoSeekSeq: Long = 0L,
+    val videoSeekMs: Long = 0L,
 ) {
     val progress: Float
         get() = if (track.durationMs > 0L) {
@@ -251,6 +259,52 @@ data class NowPlayingUi(
             0f
         }
 }
+
+data class CastDeviceUi(
+    val id: String,
+    val name: String,
+    val protocol: String,
+    val host: String,
+    val port: Int,
+    val model: String = "",
+)
+
+data class CastStateUi(
+    val devices: List<CastDeviceUi> = emptyList(),
+    val scanning: Boolean = false,
+    val active: Boolean = false,
+    val connecting: Boolean = false,
+    val deviceId: String = "",
+    val deviceName: String = "",
+    val protocol: String = "",
+    val volume: Float = 0.8f,
+    val error: String = "",
+)
+
+data class SingUi(
+    val available: Boolean = false,
+    val enabled: Boolean = false,
+    val downloading: Boolean = false,
+    val downloadProgress: Float = 0f,
+    val vocalLevel: Float = 0.2f,
+    val status: String = "",
+)
+
+data class SongTagsUi(
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val albumArtist: String = "",
+    val genre: String = "",
+    val composer: String = "",
+    val comment: String = "",
+    val year: Int = 0,
+    val trackNumber: Int = 0,
+    val trackCount: Int = 0,
+    val discNumber: Int = 0,
+    val discCount: Int = 0,
+    val compilation: Boolean = false,
+)
 
 data class SettingsUi(
     val audioQuality: String = "aac",
@@ -262,7 +316,9 @@ data class SettingsUi(
     val lyricsOfflineRomanization: Boolean = false,
     val lyricsPreferExternal: Boolean = false,
     val lyricsPreferredProvider: String = "auto",
-    val lyricsProviderOrder: List<String> = emptyList(),
+    val lyricsProviderOrder: List<String> = listOf("kpoe", "lrcred", "unison", "lrclib"),
+    val lyricsSourceOrder: List<String> = listOf("lyricsplus", "qq"),
+    val lyricsPreferUnisonVideo: Boolean = false,
     val lyricsCacheStrategy: String = "aggressive",
     val colorMode: String = "auto",
     val accentPreset: String = "blue",
@@ -306,10 +362,76 @@ data class SettingsUi(
     val lastfmUsername: String = "",
     val lastfmScrobblePercent: Int = 50,
     val songCacheEnabled: Boolean = true,
-    val songCacheMaxMb: Long = 2048L,
+    val songCacheMaxMb: Long = 512L,
     val lyricsShowTranslation: Boolean = false,
     val lyricsShowTransliteration: Boolean = false,
     val restrictMusicVideos: Boolean = false,
+    val startupRoute: String = "/home",
+    val notifyArtistsAndShows: Boolean = true,
+    val notifyFriends: Boolean = true,
+    val lyricsRelaxScroll: Boolean = false,
+    val lyricsLargerTextMode: String = "lyrics",
+    val lyricsCompactPronunciation: Boolean = true,
+    val lyricsPronounceLatinWords: Boolean = true,
+    val albumsSortKey: String = "title",
+    val albumsSortAsc: Boolean = true,
+    val restrictionsPinHash: String = "",
+    val restrictionsMoviesRating: String = "allow_all",
+    val restrictionsTvRating: String = "allow_all",
+    val allowExplicitContent: Boolean = true,
+    val singBackend: String = "auto",
+    val singModel: String = "",
+    val lyricsTranslationProvider: String = "google",
+    val lyricsRomanizationProvider: String = "offline",
+    val lyricsTransliterationTargetScript: String = "latin",
+    val lyricsOverrideTranslateTarget: Boolean = false,
+    val lyricsCustomTranslateTarget: String = "",
+    val lyricsCustomKpoeUrl: String = "",
+    val lyricsGeminiApiKey: String = "",
+    val lyricsGeminiModel: String = "gemini-2.5-flash",
+    val lyricsGeminiRomanizationModel: String = "gemini-2.5-flash",
+    val lyricsOpenRouterApiKey: String = "",
+    val lyricsOpenRouterModel: String = "google/gemini-2.0-flash-001",
+    val lyricsDeeplApiKey: String = "",
+    val lyricsOverrideGeminiPrompt: Boolean = false,
+    val lyricsCustomGeminiPrompt: String = "",
+    val lyricsOverrideGeminiRomanizePrompt: Boolean = false,
+    val lyricsCustomGeminiRomanizePrompt: String = "",
+    val libraryVisibleSections: List<String> = listOf(
+        "recently_added", "artists", "albums", "songs", "downloaded", "music_videos", "made_for_you",
+    ),
+    val librarySectionOrder: List<String> = listOf(
+        "recently_added", "artists", "albums", "songs", "downloaded", "music_videos", "made_for_you",
+        "composers", "genres", "compilations", "tv_and_movies",
+    ),
+    val castTvVisuals: Boolean = false,
+    val castTvPreset: String = "1080p60",
+    val castTvBitrateKbps: Int = 8000,
+    val castLocalScreen: Boolean = false,
+    val dolbyPassthrough: Boolean = false,
+    val wrapperEnabled: Boolean = false,
+    val wrapperUrl: String = "",
+    val videoCcLanguage: String = "",
+)
+
+data class LyricsSnippetUi(
+    val songId: String = "",
+    val shareUrl: String = "",
+    val lines: List<String> = emptyList(),
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val artworkUrl: String = "",
+    val loading: Boolean = false,
+    val error: String = "",
+)
+
+data class ConcertLocationUi(
+    val name: String,
+    val displayName: String,
+    val lat: Double,
+    val lon: Double,
+    val geohash: String = "",
 )
 
 data class ShareablePlaylistUi(
@@ -329,6 +451,15 @@ data class SocialProfileEditorUi(
     val hideListeningTo: Boolean = false,
     val suggestedHandles: List<String> = emptyList(),
     val shareablePlaylists: List<ShareablePlaylistUi> = emptyList(),
+)
+
+data class SocialProfileResultUi(
+    val id: String,
+    val name: String,
+    val handle: String = "",
+    val artworkUrl: String = "",
+    val isFollowing: Boolean = false,
+    val isPrivate: Boolean = false,
 )
 
 data class AmuseicUiState(
@@ -384,6 +515,56 @@ data class AmuseicUiState(
     val integrationListenbrainzStatus: String = "Disconnected",
     val lastfmPendingToken: String = "",
     val lastfmAuthUrl: String = "",
+    val showFindFriendsSheet: Boolean = false,
+    val socialSearchQuery: String = "",
+    val socialSearchResults: List<SocialProfileResultUi> = emptyList(),
+    val socialSearchLoading: Boolean = false,
+    val showNewFolderDialog: Boolean = false,
+    val showMaxPinsDialog: Boolean = false,
+    val artistBioModalTitle: String = "",
+    val artistBioModalBody: String = "",
+    val collabSheetPlaylistId: String? = null,
+    val collabSheetPlaylistName: String = "",
+    val collabInviteUrl: String = "",
+    val collabBusy: Boolean = false,
+    val collabError: String = "",
+    val restrictionsUnlocked: Boolean = false,
+    val restrictionsPinError: String = "",
+    val cast: CastStateUi = CastStateUi(),
+    val showCastSheet: Boolean = false,
+    val sing: SingUi = SingUi(),
+    val editSongTags: SongTagsUi? = null,
+    val editSongTagsTrackId: String = "",
+    val editSongTagsDaapId: Long = 0L,
+    val editSongTagsOriginalJson: String = "",
+    val editSongTagsLoading: Boolean = false,
+    val editSongTagsSaving: Boolean = false,
+    val editSongTagsError: String = "",
+    val showEditSongDialog: Boolean = false,
+    val editSongCustomLyrics: String = "",
+    val editSongCustomLyricsLoading: Boolean = false,
+    val editSongCustomLyricsSaving: Boolean = false,
+    val editSongArtworkUploading: Boolean = false,
+    val showLyricsSnippetDialog: Boolean = false,
+    val lyricsSnippet: LyricsSnippetUi = LyricsSnippetUi(),
+    val showPlaylistAddSearchSheet: Boolean = false,
+    val playlistAddSearchPlaylistId: String = "",
+    val playlistAddSearchPlaylistName: String = "",
+    val playlistAddSearchQuery: String = "",
+    val playlistAddSearchLoading: Boolean = false,
+    val playlistAddSearchResults: List<TrackUi> = emptyList(),
+    val showMoveToFolderDialog: Boolean = false,
+    val moveToFolderPlaylistId: String = "",
+    val moveToFolderPlaylistName: String = "",
+    val librarySongFilterQuery: String = "",
+    val librarySongFilterLoading: Boolean = false,
+    val librarySongFilterResults: List<TrackUi> = emptyList(),
+    val libraryArtistFilterQuery: String = "",
+    val libraryArtistFilterLoading: Boolean = false,
+    val libraryArtistFilterIds: Set<String> = emptySet(),
+    val concertLocationQuery: String = "",
+    val concertLocationLoading: Boolean = false,
+    val concertLocations: List<ConcertLocationUi> = emptyList(),
     val settings: SettingsUi = SettingsUi(),
 ) {
     val canGoBack: Boolean
@@ -411,9 +592,16 @@ data class AmuseicUiState(
 
 private val ROOT_TAB_ROUTES = setOf("/home", "/new", "/radio", "/library", "/search", "")
 
+fun isMusicVideoKind(kind: String): Boolean =
+    kind.equals("music-videos", ignoreCase = true) ||
+        kind.equals("music-video", ignoreCase = true) ||
+        kind.equals("library-music-videos", ignoreCase = true) ||
+        kind.equals("uploaded-videos", ignoreCase = true)
+
 fun isDetailRoute(path: String): Boolean {
     val clean = path.substringBefore("?").trimEnd('/')
-    if (clean == "/library/artist/all" || clean == "/library/albums" || clean == "/radio") return false
+    if (clean == "/library/artist/all" || clean == "/library/albums" || clean == "/radio" || clean == "/concerts") return false
+    if (clean.contains("/see-all/")) return false
     return clean.startsWith("/album/") ||
         clean.startsWith("/playlist/") ||
         clean.startsWith("/artist/") ||
@@ -425,14 +613,20 @@ fun isDetailRoute(path: String): Boolean {
         clean.startsWith("/genre-stations/") ||
         clean.startsWith("/curator/") ||
         clean.startsWith("/song/") ||
+        clean.startsWith("/music-video/") ||
         clean.startsWith("/credits/") ||
+        clean.startsWith("/lyrics/") ||
+        clean == "/join" ||
+        clean.startsWith("/join/") ||
         clean.startsWith("/concert/") ||
+        clean.startsWith("/concerts/") ||
         clean.startsWith("/profile/") ||
         clean.startsWith("/library/album/") ||
         clean.startsWith("/library/albums/") ||
         clean.startsWith("/library/downloaded/album/") ||
         clean.startsWith("/library/playlist/") ||
-        clean.startsWith("/library/artist/")
+        clean.startsWith("/library/artist/") ||
+        clean.startsWith("/library/music-video/")
 }
 
 fun resolveArtworkUrl(raw: String, size: Int = 512): String {
@@ -461,6 +655,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     private var searchJob: Job? = null
     private var suggestionsJob: Job? = null
     private var lastStatusNotice: String = ""
+    private var startupRouteApplied: Boolean = false
 
     private val _uiState = MutableStateFlow(
         AmuseicUiState(
@@ -476,6 +671,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
 
     private val _positionMs = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+    private var suppressVideoUntilInactive: Boolean = false
 
     init {
         val initialRaw = AmuseicEngineNative.pollEventsJson()
@@ -973,6 +1169,19 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
         navigateTo(route)
     }
 
+    fun applyConcertFilter(geoHash: String, locName: String, datePreset: String, genreId: String) {
+        val params = buildList {
+            if (geoHash.isNotBlank()) add("geo=${URLEncoder.encode(geoHash, StandardCharsets.UTF_8.name())}")
+            if (locName.isNotBlank()) add("loc=${URLEncoder.encode(locName, StandardCharsets.UTF_8.name())}")
+            if (datePreset.isNotBlank() && datePreset != "all") {
+                add("date=${URLEncoder.encode(datePreset, StandardCharsets.UTF_8.name())}")
+            }
+            if (genreId.isNotBlank()) add("genre=${URLEncoder.encode(genreId, StandardCharsets.UTF_8.name())}")
+        }
+        val route = if (params.isEmpty()) "/concerts" else "/concerts?${params.joinToString("&")}"
+        navigateTo(route)
+    }
+
     fun setSearchScope(scope: String) {
         val normalized = if (scope == "library") "library" else "apple_music"
         val prev = _uiState.value
@@ -985,8 +1194,10 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun playTrack(track: TrackUi, contextQueue: List<TrackUi> = emptyList()) {
+        suppressVideoUntilInactive = false
         val nextQueue = if (contextQueue.isNotEmpty()) contextQueue else listOf(track)
         val startIdx = nextQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val trackIsVideo = isMusicVideoKind(track.kind)
         dispatchPlayTracks(nextQueue, startIdx, shuffled = false)
         _uiState.update { state ->
             val existing = state.nowPlaying
@@ -1002,6 +1213,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     isPlaying = false,
                     isLoading = true,
                     positionMs = 0L,
+                    isExpanded = if (trackIsVideo) false else (existing?.isExpanded ?: false),
                     lyricsSongId = if (sameTrack) existing.lyricsSongId else "",
                     lyricsLoading = if (sameTrack) existing.lyricsLoading else true,
                     lyricsSynced = if (sameTrack) existing.lyricsSynced else false,
@@ -1018,15 +1230,21 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     squareVideoUrl = if (sameTrack) existing.squareVideoUrl else "",
                     tallVideoUrl = if (sameTrack) existing.tallVideoUrl else "",
                     heroArtworkUrl = if (sameTrack) existing.heroArtworkUrl else "",
+                    isVideo = trackIsVideo,
+                    videoUrl = if (sameTrack && trackIsVideo) existing.videoUrl else "",
+                    videoSubtitlesJson = if (sameTrack && trackIsVideo) existing.videoSubtitlesJson else "",
+                    videoAudioTracksJson = if (sameTrack && trackIsVideo) existing.videoAudioTracksJson else "",
                 ),
             )
         }
     }
 
     fun playAll(tracks: List<TrackUi>) {
+        suppressVideoUntilInactive = false
         val firstIdx = tracks.indexOfFirst { !it.isUnavailable }
         if (firstIdx < 0) return
         val firstPlayable = tracks[firstIdx]
+        val firstIsVideo = isMusicVideoKind(firstPlayable.kind)
         dispatchPlayTracks(tracks, firstIdx, shuffled = false)
         _uiState.update { state ->
             val existing = state.nowPlaying
@@ -1043,6 +1261,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     isLoading = true,
                     positionMs = 0L,
                     shuffleEnabled = false,
+                    isExpanded = if (firstIsVideo) false else (existing?.isExpanded ?: false),
                     lyricsSongId = if (sameTrack) existing.lyricsSongId else "",
                     lyricsLoading = if (sameTrack) existing.lyricsLoading else true,
                     lyricsSynced = if (sameTrack) existing.lyricsSynced else false,
@@ -1059,6 +1278,10 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     squareVideoUrl = if (sameTrack) existing.squareVideoUrl else "",
                     tallVideoUrl = if (sameTrack) existing.tallVideoUrl else "",
                     heroArtworkUrl = if (sameTrack) existing.heroArtworkUrl else "",
+                    isVideo = firstIsVideo,
+                    videoUrl = if (sameTrack && firstIsVideo) existing.videoUrl else "",
+                    videoSubtitlesJson = if (sameTrack && firstIsVideo) existing.videoSubtitlesJson else "",
+                    videoAudioTracksJson = if (sameTrack && firstIsVideo) existing.videoAudioTracksJson else "",
                 ),
             )
         }
@@ -1247,6 +1470,121 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
         AmuseicEngineNative.dispatchCommand(payload)
     }
 
+    fun artistRouteFor(track: TrackUi): String? {
+        val catalog = track.artistCatalogId.trim()
+        if (catalog.isNotEmpty()) return "/artist/$catalog"
+        val id = track.artistId.trim()
+        if (id.isEmpty()) return null
+        return if (id.startsWith("r.") || id.startsWith("l.")) "/library/artist/$id" else "/artist/$id"
+    }
+
+    fun albumRouteFor(track: TrackUi): String? {
+        val catalog = track.albumCatalogId.trim()
+        if (catalog.isNotEmpty()) return "/album/$catalog"
+        val id = track.albumId.trim()
+        if (id.isEmpty()) return null
+        return if (id.startsWith("l.") || id.startsWith("r.")) "/library/album/$id" else "/album/$id"
+    }
+
+    fun canNavigateToArtist(track: TrackUi): Boolean =
+        artistRouteFor(track) != null ||
+            track.catalogId.isNotBlank() ||
+            track.id.isNotBlank() ||
+            track.artist.isNotBlank()
+
+    fun canNavigateToAlbum(track: TrackUi): Boolean =
+        albumRouteFor(track) != null ||
+            track.catalogId.isNotBlank() ||
+            track.id.isNotBlank() ||
+            track.album.isNotBlank()
+
+    fun navigateToArtist(track: TrackUi) {
+        val direct = artistRouteFor(track)
+        if (direct != null) {
+            setPlayerExpanded(false)
+            navigateTo(direct)
+            return
+        }
+        val catalogId = track.catalogId.trim()
+        val trackId = track.id.trim()
+        val artistName = track.artist.trim()
+        when {
+            catalogId.isNotEmpty() -> dispatchResolveTrackRoute(catalogId, "songs", "artist", artistName)
+            trackId.isNotEmpty() -> dispatchResolveTrackRoute(trackId, track.kind.ifBlank { "songs" }, "artist", artistName)
+            artistName.isNotEmpty() -> dispatchResolveArtistRoute(artistName)
+        }
+    }
+
+    fun navigateToAlbum(track: TrackUi) {
+        val direct = albumRouteFor(track)
+        if (direct != null) {
+            setPlayerExpanded(false)
+            navigateTo(direct)
+            return
+        }
+        val catalogId = track.catalogId.trim()
+        val trackId = track.id.trim()
+        val albumName = track.album.trim()
+        when {
+            catalogId.isNotEmpty() -> dispatchResolveTrackRoute(catalogId, "songs", "album", albumName)
+            trackId.isNotEmpty() -> dispatchResolveTrackRoute(trackId, track.kind.ifBlank { "songs" }, "album", albumName)
+            albumName.isNotEmpty() -> {
+                setPlayerExpanded(false)
+                selectTab(NavTab.Search)
+                submitSearch(albumName)
+            }
+        }
+    }
+
+    private fun dispatchResolveTrackRoute(trackId: String, trackKind: String, target: String, fallbackTerm: String) {
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "resolveTrackRoute")
+                put("track_id", trackId)
+                put("track_kind", trackKind)
+                put("target", target)
+                put("fallback_term", fallbackTerm)
+            }.toString(),
+        )
+    }
+
+    private fun dispatchResolveArtistRoute(artistName: String) {
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "resolveArtistRoute")
+                put("artist_name", artistName)
+            }.toString(),
+        )
+    }
+
+    fun resolveCatalogRoute(kind: String, id: String, name: String = "") {
+        val cleanKind = kind.trim().lowercase()
+        val cleanId = id.trim()
+        if (cleanKind.isEmpty() || (cleanId.isEmpty() && name.isBlank())) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "resolveCatalogRoute")
+                put("kind", cleanKind)
+                put("id", cleanId)
+                put("name", name.trim())
+            }.toString(),
+        )
+    }
+
+    private fun handleResolvedRoute(route: String) {
+        val trimmed = route.trim()
+        if (trimmed.isEmpty()) return
+        setPlayerExpanded(false)
+        if (trimmed.startsWith("/search?term=")) {
+            val encoded = trimmed.removePrefix("/search?term=")
+            val term = runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
+            selectTab(NavTab.Search)
+            if (term.isNotBlank()) submitSearch(term)
+            return
+        }
+        navigateTo(trimmed)
+    }
+
     private fun trackToJson(track: TrackUi): JsonObject =
         track.rawJson ?: buildJsonObject {
             put("id", track.id)
@@ -1262,17 +1600,68 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             put("is_explicit", track.isExplicit)
             put("is_popular", track.isPopular)
             put("is_unavailable", track.isUnavailable)
+            if (track.artistId.isNotBlank()) put("artist_id", track.artistId)
+            if (track.albumId.isNotBlank()) put("album_id", track.albumId)
+            if (track.artistCatalogId.isNotBlank()) put("artist_catalog_id", track.artistCatalogId)
+            if (track.albumCatalogId.isNotBlank()) put("album_catalog_id", track.albumCatalogId)
+            if (track.catalogId.isNotBlank()) put("catalog_id", track.catalogId)
         }
 
     fun playContainer(kind: String, id: String, shuffled: Boolean = false) {
         if (id.isBlank()) return
+        suppressVideoUntilInactive = false
+        val normalizedKind = if (kind.equals("music-video", ignoreCase = true)) "music-videos" else kind
         val payload = buildJsonObject {
             put("type", "playContainer")
-            put("kind", kind.ifBlank { "playlists" })
+            put("kind", normalizedKind.ifBlank { "playlists" })
             put("id", id)
             put("shuffled", shuffled)
         }.toString()
         AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun playMusicVideo(item: LockupUi) {
+        val targetId = item.id.ifBlank { item.catalogId }
+        if (targetId.isBlank()) return
+        val normalizedKind = when {
+            item.kind.equals("library-music-videos", ignoreCase = true) -> "library-music-videos"
+            item.kind.equals("uploaded-videos", ignoreCase = true) -> "uploaded-videos"
+            else -> "music-videos"
+        }
+        val placeholder = TrackUi(
+            id = targetId,
+            kind = normalizedKind,
+            title = item.title,
+            artist = item.subtitle,
+            album = "",
+            artworkUrl = item.artworkUrl,
+            durationMs = 0L,
+            catalogId = item.catalogId,
+            isExplicit = item.isExplicit,
+            isFavorited = item.isFavorited,
+        )
+        suppressVideoUntilInactive = false
+        _uiState.update { state ->
+            val existing = state.nowPlaying
+            state.copy(
+                nowPlaying = (existing ?: NowPlayingUi(
+                    track = placeholder,
+                    showTranslation = state.settings.lyricsShowTranslation,
+                    showTransliteration = state.settings.lyricsShowTransliteration,
+                )).copy(
+                    track = placeholder,
+                    isPlaying = false,
+                    isLoading = true,
+                    isExpanded = false,
+                    positionMs = 0L,
+                    isVideo = true,
+                    videoUrl = "",
+                    videoSubtitlesJson = "",
+                    videoAudioTracksJson = "",
+                ),
+            )
+        }
+        playContainer(normalizedKind, targetId, shuffled = false)
     }
 
     fun playStation(stationId: String, title: String = "") {
@@ -1580,6 +1969,16 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
         if (!ok) notifyMessage("Engine not loaded")
     }
 
+    fun resetSettingsDefaults() {
+        val ok = AmuseicEngineNative.dispatchCommand("""{"type":"resetSettingsDefaults"}""")
+        if (!ok) notifyMessage("Engine not loaded")
+    }
+
+    fun verifyOfflineLease() {
+        val ok = AmuseicEngineNative.dispatchCommand("""{"type":"verifyOfflineLease"}""")
+        if (!ok) notifyMessage("Engine not loaded")
+    }
+
     fun clearHistory() {
         AmuseicEngineNative.dispatchCommand("""{"type":"clearHistory"}""")
         notifyMessage("Cleared listening history")
@@ -1661,6 +2060,798 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             put("id", id)
         }.toString()
         AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun movePin(id: String, afterId: String = "") {
+        if (id.isBlank()) return
+        val payload = buildJsonObject {
+            put("type", "movePin")
+            put("id", id)
+            put("after_id", afterId)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun updatePinAction(id: String, action: String) {
+        if (id.isBlank() || action.isBlank()) return
+        val payload = buildJsonObject {
+            put("type", "updatePinAction")
+            put("id", id)
+            put("action", action)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun dismissMaxPinsDialog() {
+        _uiState.update { it.copy(showMaxPinsDialog = false) }
+    }
+
+    fun setNewFolderDialogVisible(visible: Boolean) {
+        _uiState.update { it.copy(showNewFolderDialog = visible) }
+    }
+
+    fun openArtistBio(title: String, bio: String) {
+        if (bio.isBlank()) return
+        _uiState.update { it.copy(artistBioModalTitle = title, artistBioModalBody = bio) }
+    }
+
+    fun dismissArtistBio() {
+        _uiState.update { it.copy(artistBioModalTitle = "", artistBioModalBody = "") }
+    }
+
+    fun suggestLess(kind: String, id: String, suggestLess: Boolean = true) {
+        if (id.isBlank()) return
+        val payload = buildJsonObject {
+            put("type", "setSuggestLess")
+            put("kind", kind.ifEmpty { "songs" })
+            put("id", id)
+            put("suggest_less", suggestLess)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun createPlaylistFolder(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        _uiState.update { it.copy(showNewFolderDialog = false) }
+        val payload = buildJsonObject {
+            put("type", "createPlaylistFolder")
+            put("name", trimmed)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun movePlaylistToFolder(playlistId: String, folderId: String) {
+        if (playlistId.isBlank() || folderId.isBlank()) return
+        val payload = buildJsonObject {
+            put("type", "movePlaylistToFolder")
+            put("playlist_id", playlistId)
+            put("folder_id", folderId)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun reorderPlaylistTracks(playlistId: String, tracks: List<TrackUi>) {
+        if (playlistId.isBlank() || tracks.isEmpty()) return
+        val payload = buildJsonObject {
+            put("type", "reorderPlaylistTracks")
+            put("playlist_id", playlistId)
+            put(
+                "tracks",
+                buildJsonArray {
+                    tracks.forEach { t ->
+                        add(
+                            buildJsonObject {
+                                put("id", t.id)
+                                put("kind", t.kind.ifBlank { "songs" })
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun openCollaborationSheet(playlistId: String, playlistName: String, inviteUrl: String = "") {
+        _uiState.update {
+            it.copy(
+                collabSheetPlaylistId = playlistId,
+                collabSheetPlaylistName = playlistName,
+                collabInviteUrl = inviteUrl,
+                collabError = "",
+            )
+        }
+    }
+
+    fun closeCollaborationSheet() {
+        _uiState.update { it.copy(collabSheetPlaylistId = null, collabBusy = false, collabError = "") }
+    }
+
+    fun startPlaylistCollaboration(playlistId: String, playlistName: String, requireApproval: Boolean) {
+        if (playlistId.isBlank()) return
+        _uiState.update { it.copy(collabBusy = true, collabError = "") }
+        val payload = buildJsonObject {
+            put("type", "startPlaylistCollaboration")
+            put("playlist_id", playlistId)
+            put("playlist_name", playlistName)
+            put("require_approval", requireApproval)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun endPlaylistCollaboration(playlistId: String, playlistName: String) {
+        if (playlistId.isBlank()) return
+        _uiState.update { it.copy(collabBusy = true, collabError = "") }
+        val payload = buildJsonObject {
+            put("type", "endPlaylistCollaboration")
+            put("playlist_id", playlistId)
+            put("playlist_name", playlistName)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun joinPlaylistCollaboration(playlistId: String, inviteUrl: String) {
+        if (playlistId.isBlank() && inviteUrl.isBlank()) return
+        _uiState.update { it.copy(collabBusy = true, collabError = "") }
+        val payload = buildJsonObject {
+            put("type", "joinPlaylistCollaboration")
+            put("playlist_id", playlistId)
+            put("invite_url", inviteUrl.trim())
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun leavePlaylistCollaboration(playlistId: String) {
+        if (playlistId.isBlank()) return
+        _uiState.update { it.copy(collabBusy = true, collabError = "") }
+        val payload = buildJsonObject {
+            put("type", "leavePlaylistCollaboration")
+            put("playlist_id", playlistId)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun removePlaylistCollaborator(playlistId: String, socialProfileId: String) {
+        if (playlistId.isBlank() || socialProfileId.isBlank()) return
+        _uiState.update { it.copy(collabBusy = true, collabError = "") }
+        val payload = buildJsonObject {
+            put("type", "removePlaylistCollaborator")
+            put("playlist_id", playlistId)
+            put("social_profile_id", socialProfileId)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun approvePlaylistCollaborator(playlistId: String, socialProfileId: String, approve: Boolean) {
+        if (playlistId.isBlank() || socialProfileId.isBlank()) return
+        _uiState.update { it.copy(collabBusy = true, collabError = "") }
+        val payload = buildJsonObject {
+            put("type", "approvePlaylistCollaborator")
+            put("playlist_id", playlistId)
+            put("social_profile_id", socialProfileId)
+            put("approve", approve)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun changePlaylistInviteType(playlistId: String, playlistName: String, requireApproval: Boolean) {
+        if (playlistId.isBlank()) return
+        _uiState.update { it.copy(collabBusy = true, collabError = "") }
+        val payload = buildJsonObject {
+            put("type", "changePlaylistInviteType")
+            put("playlist_id", playlistId)
+            put("playlist_name", playlistName)
+            put("require_approval", requireApproval)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun resetPlaylistInviteLink(playlistId: String) {
+        if (playlistId.isBlank()) return
+        _uiState.update { it.copy(collabBusy = true, collabError = "") }
+        val payload = buildJsonObject {
+            put("type", "resetPlaylistInviteLink")
+            put("playlist_id", playlistId)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun reactToPlaylistTrack(playlistId: String, trackId: String, emoji: String) {
+        if (playlistId.isBlank() || trackId.isBlank() || emoji.isBlank()) return
+        val payload = buildJsonObject {
+            put("type", "reactToPlaylistTrack")
+            put("playlist_id", playlistId)
+            put("track_id", trackId)
+            put("emoji", emoji)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun setFindFriendsSheetVisible(visible: Boolean) {
+        _uiState.update {
+            it.copy(
+                showFindFriendsSheet = visible,
+                socialSearchQuery = if (!visible) "" else it.socialSearchQuery,
+                socialSearchResults = if (!visible) emptyList() else it.socialSearchResults,
+                socialSearchLoading = false,
+            )
+        }
+    }
+
+    fun searchSocialProfiles(query: String) {
+        val q = query.trim()
+        _uiState.update { it.copy(socialSearchQuery = query, socialSearchLoading = q.isNotEmpty()) }
+        val payload = buildJsonObject {
+            put("type", "searchSocialProfiles")
+            put("query", q)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun cancelFollowRequest(profileId: String) {
+        if (profileId.isBlank()) return
+        AmuseicEngineNative.dispatchCommand(buildJsonObject { put("type", "cancelFollowRequest"); put("profile_id", profileId) }.toString())
+    }
+
+    fun acceptFollowRequest(profileId: String) {
+        if (profileId.isBlank()) return
+        AmuseicEngineNative.dispatchCommand(buildJsonObject { put("type", "acceptFollowRequest"); put("profile_id", profileId) }.toString())
+    }
+
+    fun rejectFollowRequest(profileId: String) {
+        if (profileId.isBlank()) return
+        AmuseicEngineNative.dispatchCommand(buildJsonObject { put("type", "rejectFollowRequest"); put("profile_id", profileId) }.toString())
+    }
+
+    fun blockSocialProfile(profileId: String, block: Boolean) {
+        if (profileId.isBlank()) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "blockSocialProfile")
+                put("profile_id", profileId)
+                put("block", block)
+            }.toString(),
+        )
+    }
+
+    fun acceptAllFollowRequests() {
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject { put("type", "acceptAllFollowRequests") }.toString(),
+        )
+    }
+
+    fun removeFollower(profileId: String) {
+        if (profileId.isBlank()) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "removeFollower")
+                put("profile_id", profileId)
+            }.toString(),
+        )
+    }
+
+    fun removeRecommendedFriend(profileId: String) {
+        if (profileId.isBlank()) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "removeRecommendedFriend")
+                put("profile_id", profileId)
+            }.toString(),
+        )
+    }
+
+    fun setCastSheetVisible(visible: Boolean) {
+        _uiState.update { it.copy(showCastSheet = visible) }
+        if (visible && !_uiState.value.cast.scanning) {
+            scanCastDevices()
+        }
+    }
+
+    fun scanCastDevices() {
+        _uiState.update { it.copy(cast = it.cast.copy(scanning = true, error = "")) }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "scanCastDevices")
+            }.toString(),
+        )
+    }
+
+    fun connectCastDevice(deviceId: String) {
+        if (deviceId.isBlank()) return
+        _uiState.update { it.copy(cast = it.cast.copy(connecting = true, error = "")) }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "connectCastDevice")
+                put("device_id", deviceId)
+            }.toString(),
+        )
+    }
+
+    fun connectCastManual(protocol: String, host: String, port: Int, name: String) {
+        val trimmedHost = host.trim()
+        if (trimmedHost.isBlank()) return
+        _uiState.update { it.copy(cast = it.cast.copy(connecting = true, error = "")) }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "connectCastManual")
+                put("protocol", protocol)
+                put("host", trimmedHost)
+                put("port", port)
+                put("name", name.trim())
+            }.toString(),
+        )
+    }
+
+    fun disconnectCast() {
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "disconnectCast")
+            }.toString(),
+        )
+    }
+
+    fun setCastVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        _uiState.update { it.copy(cast = it.cast.copy(volume = clamped)) }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "setCastVolume")
+                put("volume", clamped.toDouble())
+            }.toString(),
+        )
+    }
+
+    fun enableSing() {
+        _uiState.update { it.copy(sing = it.sing.copy(downloading = true, status = "Downloading Sing model...")) }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "enableSing")
+            }.toString(),
+        )
+    }
+
+    fun disableSing(deleteCache: Boolean = false) {
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "disableSing")
+                put("delete_cache", deleteCache)
+            }.toString(),
+        )
+    }
+
+    fun toggleSingMode() {
+        val sing = _uiState.value.sing
+        if (!sing.available) {
+            if (!sing.downloading) enableSing()
+            return
+        }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "toggleSingMode")
+            }.toString(),
+        )
+    }
+
+    fun setSingVocalLevel(level: Float) {
+        val clamped = level.coerceIn(0f, 1f)
+        _uiState.update { it.copy(sing = it.sing.copy(vocalLevel = clamped)) }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "setSingVocalLevel")
+                put("level", clamped.toDouble())
+            }.toString(),
+        )
+    }
+
+    fun openEditSongInfo(track: TrackUi) {
+        if (track.id.isBlank()) return
+        _uiState.update {
+            it.copy(
+                showEditSongDialog = true,
+                editSongTags = null,
+                editSongTagsTrackId = track.id,
+                editSongTagsDaapId = 0L,
+                editSongTagsOriginalJson = "",
+                editSongTagsLoading = true,
+                editSongTagsSaving = false,
+                editSongTagsError = "",
+            )
+        }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "loadSongTags")
+                put("track_id", track.id)
+            }.toString(),
+        )
+    }
+
+    fun dismissEditSongInfo() {
+        _uiState.update {
+            it.copy(
+                showEditSongDialog = false,
+                editSongTags = null,
+                editSongTagsTrackId = "",
+                editSongTagsDaapId = 0L,
+                editSongTagsOriginalJson = "",
+                editSongTagsLoading = false,
+                editSongTagsSaving = false,
+                editSongTagsError = "",
+            )
+        }
+    }
+
+    fun saveSongTags(edited: SongTagsUi) {
+        val st = _uiState.value
+        if (st.editSongTagsTrackId.isBlank() || st.editSongTagsDaapId <= 0L || st.editSongTagsOriginalJson.isBlank()) {
+            return
+        }
+        val editedJson = buildJsonObject {
+            put("title", edited.title)
+            put("artist", edited.artist)
+            put("album", edited.album)
+            put("album_artist", edited.albumArtist)
+            put("genre", edited.genre)
+            put("composer", edited.composer)
+            put("comment", edited.comment)
+            put("year", edited.year.coerceIn(0, 65535))
+            put("track_number", edited.trackNumber.coerceIn(0, 65535))
+            put("track_count", edited.trackCount.coerceIn(0, 65535))
+            put("disc_number", edited.discNumber.coerceIn(0, 65535))
+            put("disc_count", edited.discCount.coerceIn(0, 65535))
+            put("compilation", edited.compilation)
+        }.toString()
+        _uiState.update { it.copy(editSongTagsSaving = true, editSongTagsError = "") }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "saveSongTags")
+                put("track_id", st.editSongTagsTrackId)
+                put("daap_id", st.editSongTagsDaapId)
+                put("original_json", st.editSongTagsOriginalJson)
+                put("edited_json", editedJson)
+            }.toString(),
+        )
+    }
+
+    fun loadSongCustomLyrics(trackId: String = _uiState.value.editSongTagsTrackId, daapId: Long = _uiState.value.editSongTagsDaapId) {
+        if (trackId.isBlank() || daapId <= 0L) return
+        _uiState.update { it.copy(editSongCustomLyricsLoading = true) }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "loadSongLyrics")
+                put("track_id", trackId)
+                put("daap_id", daapId)
+            }.toString(),
+        )
+    }
+
+    fun saveSongCustomLyrics(lyrics: String) {
+        val st = _uiState.value
+        if (st.editSongTagsTrackId.isBlank() || st.editSongTagsDaapId <= 0L) return
+        _uiState.update { it.copy(editSongCustomLyricsSaving = true, editSongTagsError = "") }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "saveSongLyrics")
+                put("track_id", st.editSongTagsTrackId)
+                put("daap_id", st.editSongTagsDaapId)
+                put("lyrics", lyrics)
+            }.toString(),
+        )
+    }
+
+    fun uploadSongArtwork(imagePath: String) {
+        val st = _uiState.value
+        if (st.editSongTagsTrackId.isBlank() || st.editSongTagsDaapId <= 0L || imagePath.isBlank()) return
+        _uiState.update { it.copy(editSongArtworkUploading = true, editSongTagsError = "") }
+        viewModelScope.launch {
+            val resolvedPath = if (imagePath.startsWith("content://") || imagePath.startsWith("file://")) {
+                copyUriToTempImageFile(Uri.parse(imagePath), "song_art")
+            } else {
+                imagePath
+            }
+            if (resolvedPath.isNullOrBlank()) {
+                _uiState.update {
+                    it.copy(
+                        editSongArtworkUploading = false,
+                        editSongTagsError = "Failed to read the selected artwork image.",
+                    )
+                }
+                return@launch
+            }
+            AmuseicEngineNative.dispatchCommand(
+                buildJsonObject {
+                    put("type", "uploadSongArtwork")
+                    put("track_id", st.editSongTagsTrackId)
+                    put("daap_id", st.editSongTagsDaapId)
+                    put("image_path", resolvedPath)
+                }.toString(),
+            )
+        }
+    }
+
+    fun closeVideo() {
+        suppressVideoUntilInactive = true
+        _uiState.update { state ->
+            state.copy(
+                nowPlaying = state.nowPlaying?.copy(
+                    isVideo = false,
+                    isLoading = false,
+                    videoUrl = "",
+                    videoSubtitlesJson = "",
+                    videoAudioTracksJson = "",
+                ),
+            )
+        }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject { put("type", "closeVideo") }.toString(),
+        )
+    }
+
+    fun reportVideoEnded() {
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject { put("type", "reportVideoEnded") }.toString(),
+        )
+    }
+
+    fun syncVideoProgress(positionMs: Long, durationMs: Long) {
+        _positionMs.value = positionMs.coerceAtLeast(0L)
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "syncVideoProgress")
+                put("position_ms", positionMs.coerceAtLeast(0L))
+                put("duration_ms", durationMs.coerceAtLeast(0L))
+            }.toString(),
+        )
+    }
+
+    fun syncVideoPlaying(playing: Boolean) {
+        _uiState.update { state ->
+            state.copy(nowPlaying = state.nowPlaying?.copy(isPlaying = playing))
+        }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "syncVideoPlaying")
+                put("playing", playing)
+            }.toString(),
+        )
+    }
+
+    fun openLyricsSnippet() {
+        val np = _uiState.value.nowPlaying ?: return
+        _uiState.update {
+            it.copy(
+                showLyricsSnippetDialog = true,
+                lyricsSnippet = LyricsSnippetUi(
+                    songId = np.track.catalogId.ifBlank { np.track.id },
+                    title = np.track.title,
+                    artist = np.track.artist,
+                    album = np.track.album,
+                    artworkUrl = np.track.artworkUrl,
+                ),
+            )
+        }
+    }
+
+    fun dismissLyricsSnippet() {
+        _uiState.update { it.copy(showLyricsSnippetDialog = false) }
+    }
+
+    fun fetchLyricsSnippet(
+        songId: String,
+        tsMs: Long,
+        teMs: Long,
+        tk: String,
+        fallbackLines: List<String>,
+        title: String,
+        artist: String,
+        album: String,
+        artworkUrl: String,
+    ) {
+        if (songId.isBlank() || fallbackLines.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                lyricsSnippet = it.lyricsSnippet.copy(
+                    songId = songId,
+                    lines = fallbackLines,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    artworkUrl = artworkUrl,
+                    loading = true,
+                    error = "",
+                ),
+            )
+        }
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "fetchLyricsSnippet")
+                put("song_id", songId)
+                put("ts_ms", tsMs)
+                put("te_ms", teMs)
+                put("tk", tk)
+                put("fallback_lines", buildJsonArray { fallbackLines.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+                put("title", title)
+                put("artist", artist)
+                put("album", album)
+                put("artwork_url", artworkUrl)
+            }.toString(),
+        )
+    }
+
+    fun openPlaylistAddSearch(playlistId: String, playlistName: String) {
+        if (playlistId.isBlank()) return
+        _uiState.update {
+            it.copy(
+                showPlaylistAddSearchSheet = true,
+                playlistAddSearchPlaylistId = playlistId,
+                playlistAddSearchPlaylistName = playlistName,
+                playlistAddSearchQuery = "",
+                playlistAddSearchLoading = false,
+                playlistAddSearchResults = emptyList(),
+            )
+        }
+    }
+
+    fun dismissPlaylistAddSearch() {
+        _uiState.update {
+            it.copy(
+                showPlaylistAddSearchSheet = false,
+                playlistAddSearchLoading = false,
+            )
+        }
+    }
+
+    fun searchPlaylistAddTracks(query: String) {
+        val trimmed = query.trim()
+        _uiState.update {
+            it.copy(
+                playlistAddSearchQuery = query,
+                playlistAddSearchLoading = trimmed.isNotEmpty(),
+                playlistAddSearchResults = if (trimmed.isEmpty()) emptyList() else it.playlistAddSearchResults,
+            )
+        }
+        if (trimmed.isEmpty()) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "searchPlaylistAddTracks")
+                put("query", trimmed)
+            }.toString(),
+        )
+    }
+
+    fun openMovePlaylistToFolder(playlistId: String, playlistName: String) {
+        if (playlistId.isBlank()) return
+        _uiState.update {
+            it.copy(
+                showMoveToFolderDialog = true,
+                moveToFolderPlaylistId = playlistId,
+                moveToFolderPlaylistName = playlistName,
+            )
+        }
+        loadRoute("/library/all-playlists")
+    }
+
+    fun dismissMovePlaylistToFolder() {
+        _uiState.update { it.copy(showMoveToFolderDialog = false) }
+    }
+
+    fun playLibrarySongsShuffled(contextTitle: String = "Songs") {
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "playLibrarySongsShuffled")
+                put("context_title", contextTitle)
+            }.toString(),
+        )
+    }
+
+    fun findLibrarySongs(query: String) {
+        val trimmed = query.trim()
+        _uiState.update {
+            it.copy(
+                librarySongFilterQuery = query,
+                librarySongFilterLoading = trimmed.isNotEmpty(),
+                librarySongFilterResults = if (trimmed.isEmpty()) emptyList() else it.librarySongFilterResults,
+            )
+        }
+        if (trimmed.isEmpty()) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "findLibrarySongs")
+                put("query", trimmed)
+            }.toString(),
+        )
+    }
+
+    fun findLibraryArtists(query: String) {
+        val trimmed = query.trim()
+        _uiState.update {
+            it.copy(
+                libraryArtistFilterQuery = query,
+                libraryArtistFilterLoading = trimmed.isNotEmpty(),
+                libraryArtistFilterIds = if (trimmed.isEmpty()) emptySet() else it.libraryArtistFilterIds,
+            )
+        }
+        if (trimmed.isEmpty()) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "findLibraryArtists")
+                put("query", trimmed)
+            }.toString(),
+        )
+    }
+
+    fun searchConcertLocations(query: String) {
+        val trimmed = query.trim()
+        _uiState.update {
+            it.copy(
+                concertLocationQuery = query,
+                concertLocationLoading = trimmed.length >= 2,
+                concertLocations = if (trimmed.length < 2) emptyList() else it.concertLocations,
+            )
+        }
+        if (trimmed.length < 2) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "searchConcertLocations")
+                put("query", trimmed)
+            }.toString(),
+        )
+    }
+
+    fun clearConcertLocations() {
+        _uiState.update {
+            it.copy(
+                concertLocationQuery = "",
+                concertLocationLoading = false,
+                concertLocations = emptyList(),
+            )
+        }
+    }
+
+    fun downloadContainer(kind: String, id: String) {
+        val cleanKind = kind.trim().lowercase()
+        val cleanId = id.trim()
+        if (cleanKind.isEmpty() || cleanId.isEmpty()) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "downloadContainer")
+                put("kind", cleanKind)
+                put("id", cleanId)
+            }.toString(),
+        )
+    }
+
+    fun removeContainerOfflineDownloads(trackIds: List<String>) {
+        val clean = trackIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isEmpty()) return
+        AmuseicEngineNative.dispatchCommand(
+            buildJsonObject {
+                put("type", "removeContainerOfflineDownloads")
+                put("track_ids", buildJsonArray { clean.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            }.toString(),
+        )
+    }
+
+    fun setRestrictionsPin(pin: String) {
+        _uiState.update { it.copy(restrictionsPinError = "") }
+        val payload = buildJsonObject {
+            put("type", "setRestrictionsPin")
+            put("pin", pin.trim())
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun verifyRestrictionsPin(pin: String) {
+        _uiState.update { it.copy(restrictionsPinError = "") }
+        val payload = buildJsonObject {
+            put("type", "verifyRestrictionsPin")
+            put("pin", pin.trim())
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun lockRestrictions() {
+        _uiState.update { it.copy(restrictionsUnlocked = false, restrictionsPinError = "") }
     }
 
     fun toggleTrackSelection(trackId: String) {
@@ -1784,6 +2975,48 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
         lyricsShowTranslation: Boolean? = null,
         lyricsShowTransliteration: Boolean? = null,
         restrictMusicVideos: Boolean? = null,
+        startupRoute: String? = null,
+        notifyArtistsAndShows: Boolean? = null,
+        notifyFriends: Boolean? = null,
+        lyricsRelaxScroll: Boolean? = null,
+        lyricsLargerTextMode: String? = null,
+        lyricsCompactPronunciation: Boolean? = null,
+        lyricsPronounceLatinWords: Boolean? = null,
+        albumsSortKey: String? = null,
+        albumsSortAsc: Boolean? = null,
+        restrictionsMoviesRating: String? = null,
+        restrictionsTvRating: String? = null,
+        allowExplicitContent: Boolean? = null,
+        singBackend: String? = null,
+        singModel: String? = null,
+        lyricsTranslationProvider: String? = null,
+        lyricsRomanizationProvider: String? = null,
+        lyricsTransliterationTargetScript: String? = null,
+        lyricsOverrideTranslateTarget: Boolean? = null,
+        lyricsCustomTranslateTarget: String? = null,
+        lyricsCustomKpoeUrl: String? = null,
+        lyricsGeminiApiKey: String? = null,
+        lyricsGeminiModel: String? = null,
+        lyricsOpenRouterApiKey: String? = null,
+        lyricsOpenRouterModel: String? = null,
+        lyricsDeeplApiKey: String? = null,
+        libraryVisibleSections: List<String>? = null,
+        librarySectionOrder: List<String>? = null,
+        castTvVisuals: Boolean? = null,
+        castTvPreset: String? = null,
+        castTvBitrateKbps: Int? = null,
+        castLocalScreen: Boolean? = null,
+        dolbyPassthrough: Boolean? = null,
+        wrapperEnabled: Boolean? = null,
+        wrapperUrl: String? = null,
+        lyricsSourceOrder: List<String>? = null,
+        lyricsPreferUnisonVideo: Boolean? = null,
+        lyricsGeminiRomanizationModel: String? = null,
+        lyricsOverrideGeminiPrompt: Boolean? = null,
+        lyricsCustomGeminiPrompt: String? = null,
+        lyricsOverrideGeminiRomanizePrompt: Boolean? = null,
+        lyricsCustomGeminiRomanizePrompt: String? = null,
+        videoCcLanguage: String? = null,
     ) {
         _uiState.update { state ->
             val s = state.settings
@@ -1844,6 +3077,48 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     lyricsShowTranslation = lyricsShowTranslation ?: s.lyricsShowTranslation,
                     lyricsShowTransliteration = lyricsShowTransliteration ?: s.lyricsShowTransliteration,
                     restrictMusicVideos = restrictMusicVideos ?: s.restrictMusicVideos,
+                    startupRoute = startupRoute ?: s.startupRoute,
+                    notifyArtistsAndShows = notifyArtistsAndShows ?: s.notifyArtistsAndShows,
+                    notifyFriends = notifyFriends ?: s.notifyFriends,
+                    lyricsRelaxScroll = lyricsRelaxScroll ?: s.lyricsRelaxScroll,
+                    lyricsLargerTextMode = lyricsLargerTextMode ?: s.lyricsLargerTextMode,
+                    lyricsCompactPronunciation = lyricsCompactPronunciation ?: s.lyricsCompactPronunciation,
+                    lyricsPronounceLatinWords = lyricsPronounceLatinWords ?: s.lyricsPronounceLatinWords,
+                    albumsSortKey = albumsSortKey ?: s.albumsSortKey,
+                    albumsSortAsc = albumsSortAsc ?: s.albumsSortAsc,
+                    restrictionsMoviesRating = restrictionsMoviesRating ?: s.restrictionsMoviesRating,
+                    restrictionsTvRating = restrictionsTvRating ?: s.restrictionsTvRating,
+                    allowExplicitContent = allowExplicitContent ?: s.allowExplicitContent,
+                    singBackend = singBackend ?: s.singBackend,
+                    singModel = singModel ?: s.singModel,
+                    lyricsTranslationProvider = lyricsTranslationProvider ?: s.lyricsTranslationProvider,
+                    lyricsRomanizationProvider = lyricsRomanizationProvider ?: s.lyricsRomanizationProvider,
+                    lyricsTransliterationTargetScript = lyricsTransliterationTargetScript ?: s.lyricsTransliterationTargetScript,
+                    lyricsOverrideTranslateTarget = lyricsOverrideTranslateTarget ?: s.lyricsOverrideTranslateTarget,
+                    lyricsCustomTranslateTarget = lyricsCustomTranslateTarget ?: s.lyricsCustomTranslateTarget,
+                    lyricsCustomKpoeUrl = lyricsCustomKpoeUrl ?: s.lyricsCustomKpoeUrl,
+                    lyricsGeminiApiKey = lyricsGeminiApiKey ?: s.lyricsGeminiApiKey,
+                    lyricsGeminiModel = lyricsGeminiModel ?: s.lyricsGeminiModel,
+                    lyricsOpenRouterApiKey = lyricsOpenRouterApiKey ?: s.lyricsOpenRouterApiKey,
+                    lyricsOpenRouterModel = lyricsOpenRouterModel ?: s.lyricsOpenRouterModel,
+                    lyricsDeeplApiKey = lyricsDeeplApiKey ?: s.lyricsDeeplApiKey,
+                    libraryVisibleSections = libraryVisibleSections ?: s.libraryVisibleSections,
+                    librarySectionOrder = librarySectionOrder ?: s.librarySectionOrder,
+                    castTvVisuals = castTvVisuals ?: s.castTvVisuals,
+                    castTvPreset = castTvPreset ?: s.castTvPreset,
+                    castTvBitrateKbps = castTvBitrateKbps ?: s.castTvBitrateKbps,
+                    castLocalScreen = castLocalScreen ?: s.castLocalScreen,
+                    dolbyPassthrough = dolbyPassthrough ?: s.dolbyPassthrough,
+                    wrapperEnabled = wrapperEnabled ?: s.wrapperEnabled,
+                    wrapperUrl = wrapperUrl ?: s.wrapperUrl,
+                    lyricsSourceOrder = lyricsSourceOrder ?: s.lyricsSourceOrder,
+                    lyricsPreferUnisonVideo = lyricsPreferUnisonVideo ?: s.lyricsPreferUnisonVideo,
+                    lyricsGeminiRomanizationModel = lyricsGeminiRomanizationModel ?: s.lyricsGeminiRomanizationModel,
+                    lyricsOverrideGeminiPrompt = lyricsOverrideGeminiPrompt ?: s.lyricsOverrideGeminiPrompt,
+                    lyricsCustomGeminiPrompt = lyricsCustomGeminiPrompt ?: s.lyricsCustomGeminiPrompt,
+                    lyricsOverrideGeminiRomanizePrompt = lyricsOverrideGeminiRomanizePrompt ?: s.lyricsOverrideGeminiRomanizePrompt,
+                    lyricsCustomGeminiRomanizePrompt = lyricsCustomGeminiRomanizePrompt ?: s.lyricsCustomGeminiRomanizePrompt,
+                    videoCcLanguage = videoCcLanguage ?: s.videoCcLanguage,
                 ),
             )
         }
@@ -1859,7 +3134,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             if (lyricsPreferExternal != null) put("lyrics_prefer_external", lyricsPreferExternal)
             if (lyricsPreferredProvider != null) put("lyrics_preferred_provider", lyricsPreferredProvider)
             if (lyricsProviderOrder != null) {
-                put("lyrics_provider_order", buildJsonArray { lyricsProviderOrder.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+                put("lyrics_provider_order", lyricsProviderOrder.joinToString(","))
             }
             if (lyricsCacheStrategy != null) put("lyrics_cache_strategy", lyricsCacheStrategy)
             if (colorMode != null) put("color_mode", colorMode)
@@ -1908,6 +3183,54 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             if (lyricsShowTranslation != null) put("lyrics_show_translation", lyricsShowTranslation)
             if (lyricsShowTransliteration != null) put("lyrics_show_transliteration", lyricsShowTransliteration)
             if (restrictMusicVideos != null) put("restrictions_restrict_music_videos", restrictMusicVideos)
+            if (startupRoute != null) put("startup_route", startupRoute)
+            if (notifyArtistsAndShows != null) put("notify_artists_and_shows", notifyArtistsAndShows)
+            if (notifyFriends != null) put("notify_friends", notifyFriends)
+            if (lyricsRelaxScroll != null) put("lyrics_relax_scroll", lyricsRelaxScroll)
+            if (lyricsLargerTextMode != null) put("lyrics_larger_text_mode", lyricsLargerTextMode)
+            if (lyricsCompactPronunciation != null) put("lyrics_compact_pronunciation", lyricsCompactPronunciation)
+            if (lyricsPronounceLatinWords != null) put("lyrics_pronounce_latin_words", lyricsPronounceLatinWords)
+            if (albumsSortKey != null) put("albums_sort_key", albumsSortKey)
+            if (albumsSortAsc != null) put("albums_sort_asc", albumsSortAsc)
+            if (restrictionsMoviesRating != null) put("restrictions_movies_rating", restrictionsMoviesRating)
+            if (restrictionsTvRating != null) put("restrictions_tv_rating", restrictionsTvRating)
+            if (allowExplicitContent != null) put("allow_explicit_content", allowExplicitContent)
+            if (singBackend != null) put("sing_backend", singBackend)
+            if (singModel != null) put("sing_model", singModel)
+            if (lyricsTranslationProvider != null) put("lyrics_translation_provider", lyricsTranslationProvider)
+            if (lyricsRomanizationProvider != null) put("lyrics_romanization_provider", lyricsRomanizationProvider)
+            if (lyricsTransliterationTargetScript != null) put("lyrics_transliteration_target_script", lyricsTransliterationTargetScript)
+            if (lyricsOverrideTranslateTarget != null) put("lyrics_override_translate_target", lyricsOverrideTranslateTarget)
+            if (lyricsCustomTranslateTarget != null) put("lyrics_custom_translate_target", lyricsCustomTranslateTarget)
+            if (lyricsCustomKpoeUrl != null) put("lyrics_custom_kpoe_url", lyricsCustomKpoeUrl)
+            if (lyricsGeminiApiKey != null) put("lyrics_gemini_api_key", lyricsGeminiApiKey)
+            if (lyricsGeminiModel != null) put("lyrics_gemini_model", lyricsGeminiModel)
+            if (lyricsOpenRouterApiKey != null) put("lyrics_open_router_api_key", lyricsOpenRouterApiKey)
+            if (lyricsOpenRouterModel != null) put("lyrics_open_router_model", lyricsOpenRouterModel)
+            if (lyricsDeeplApiKey != null) put("lyrics_deepl_api_key", lyricsDeeplApiKey)
+            if (libraryVisibleSections != null) {
+                put("library_visible_sections", buildJsonArray { libraryVisibleSections.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            }
+            if (librarySectionOrder != null) {
+                put("library_section_order", buildJsonArray { librarySectionOrder.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            }
+            if (castTvVisuals != null) put("cast_tv_visuals", castTvVisuals)
+            if (castTvPreset != null) put("cast_tv_preset", castTvPreset)
+            if (castTvBitrateKbps != null) put("cast_tv_bitrate_kbps", castTvBitrateKbps)
+            if (castLocalScreen != null) put("cast_local_screen", castLocalScreen)
+            if (dolbyPassthrough != null) put("dolby_passthrough", dolbyPassthrough)
+            if (wrapperEnabled != null) put("wrapper_enabled", wrapperEnabled)
+            if (wrapperUrl != null) put("wrapper_url", wrapperUrl)
+            if (lyricsSourceOrder != null) {
+                put("lyrics_source_order", lyricsSourceOrder.joinToString(","))
+            }
+            if (lyricsPreferUnisonVideo != null) put("lyrics_prefer_unison_video", lyricsPreferUnisonVideo)
+            if (lyricsGeminiRomanizationModel != null) put("lyrics_gemini_romanization_model", lyricsGeminiRomanizationModel)
+            if (lyricsOverrideGeminiPrompt != null) put("lyrics_override_gemini_prompt", lyricsOverrideGeminiPrompt)
+            if (lyricsCustomGeminiPrompt != null) put("lyrics_custom_gemini_prompt", lyricsCustomGeminiPrompt)
+            if (lyricsOverrideGeminiRomanizePrompt != null) put("lyrics_override_gemini_romanize_prompt", lyricsOverrideGeminiRomanizePrompt)
+            if (lyricsCustomGeminiRomanizePrompt != null) put("lyrics_custom_gemini_romanize_prompt", lyricsCustomGeminiRomanizePrompt)
+            if (videoCcLanguage != null) put("video_cc_language", videoCcLanguage)
         }.toString()
         AmuseicEngineNative.dispatchCommand(payload)
         if (storefront != null) {
@@ -2052,21 +3375,54 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleLyricsTranslation() {
-        val next = !(_uiState.value.nowPlaying?.showTranslation ?: _uiState.value.settings.lyricsShowTranslation)
+        val curPlaying = _uiState.value.nowPlaying
+        val next = !(curPlaying?.showTranslation ?: _uiState.value.settings.lyricsShowTranslation)
         _uiState.update { state ->
             val cur = state.nowPlaying
             state.copy(nowPlaying = cur?.copy(showTranslation = next))
         }
         updateSettings(lyricsShowTranslation = next)
+        if (next && curPlaying != null && !curPlaying.hasTranslations) {
+            requestLyricsTranslation()
+        }
     }
 
     fun toggleLyricsTransliteration() {
-        val next = !(_uiState.value.nowPlaying?.showTransliteration ?: _uiState.value.settings.lyricsShowTransliteration)
+        val curPlaying = _uiState.value.nowPlaying
+        val next = !(curPlaying?.showTransliteration ?: _uiState.value.settings.lyricsShowTransliteration)
         _uiState.update { state ->
             val cur = state.nowPlaying
             state.copy(nowPlaying = cur?.copy(showTransliteration = next))
         }
         updateSettings(lyricsShowTransliteration = next)
+        if (next && curPlaying != null && !curPlaying.hasTransliterations) {
+            requestLyricsTransliteration()
+        }
+    }
+
+    fun requestLyricsTranslation(forceReload: Boolean = false) {
+        val payload = buildJsonObject {
+            put("type", "requestLyricsTranslation")
+            put("force_reload", forceReload)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun requestLyricsTransliteration(forceReload: Boolean = false) {
+        val payload = buildJsonObject {
+            put("type", "requestLyricsTransliteration")
+            put("force_reload", forceReload)
+        }.toString()
+        AmuseicEngineNative.dispatchCommand(payload)
+    }
+
+    fun resetLibrarySync() {
+        val ok = AmuseicEngineNative.dispatchCommand("""{"type":"resetLibrarySync"}""")
+        if (ok) {
+            _uiState.update { state ->
+                state.copy(pages = state.pages.filterKeys { !it.startsWith("/library") && !it.startsWith("/playlist/") })
+            }
+        }
     }
 
     fun setSleepTimer(minutes: Int?) {
@@ -2279,6 +3635,8 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             artworkColors = obj.stringList("artwork_colors"),
             artistId = obj.str("artist_id"),
             albumId = obj.str("album_id"),
+            artistCatalogId = obj.str("artist_catalog_id"),
+            albumCatalogId = obj.str("album_catalog_id"),
             catalogId = obj.str("catalog_id"),
             shareUrl = obj.str("share_url"),
             inLibrary = obj.bool("in_library"),
@@ -2398,6 +3756,12 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             isExplicit = snap.bool("track_is_explicit"),
                             artistId = snap.str("track_artist_id"),
                             albumId = snap.str("track_album_id"),
+                            artistCatalogId = snap.str("track_artist_catalog_id").ifBlank {
+                                _uiState.value.nowPlaying?.takeIf { it.track.id == snap.str("track_id") }?.track?.artistCatalogId.orEmpty()
+                            },
+                            albumCatalogId = snap.str("track_album_catalog_id").ifBlank {
+                                _uiState.value.nowPlaying?.takeIf { it.track.id == snap.str("track_id") }?.track?.albumCatalogId.orEmpty()
+                            },
                             isFavorited = _uiState.value.nowPlaying?.let {
                                 if (it.track.id == snap.str("track_id")) it.track.isFavorited else false
                             } ?: false,
@@ -2408,6 +3772,24 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             ?.mapNotNull { parseTrack(it) }
                         val autoplay = snap["autoplay_enabled"]?.jsonPrimitive?.booleanOrNull ?: true
                         val queueContextTitle = snap.str("queue_context_title")
+                        val volume = snap["volume"]?.jsonPrimitive?.doubleOrNull ?: 1.0
+                        val rawIsVideo = snap.bool("is_video")
+                        val rawVideoUrl = snap.str("video_url")
+                        val rawVideoSubs = snap.str("video_subtitles_json")
+                        val rawVideoAudios = snap.str("video_audio_tracks_json")
+                        val videoSeekSeq = snap["video_seek_seq"]?.jsonPrimitive?.longOrNull ?: 0L
+                        val videoSeekMs = snap["video_seek_ms"]?.jsonPrimitive?.longOrNull ?: 0L
+                        if (suppressVideoUntilInactive && !rawIsVideo && rawVideoUrl.isBlank()) {
+                            suppressVideoUntilInactive = false
+                        }
+                        val effectiveIsVideo = if (suppressVideoUntilInactive) {
+                            false
+                        } else {
+                            rawIsVideo || rawVideoUrl.isNotBlank() || (isLoading && isMusicVideoKind(track.kind))
+                        }
+                        val effectiveVideoUrl = if (suppressVideoUntilInactive) "" else rawVideoUrl
+                        val effectiveVideoSubs = if (suppressVideoUntilInactive) "" else rawVideoSubs
+                        val effectiveVideoAudios = if (suppressVideoUntilInactive) "" else rawVideoAudios
                         _positionMs.value = posMs
                         _uiState.update { state ->
                             val existing = state.nowPlaying
@@ -2445,10 +3827,16 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                                 squareVideoUrl = if (sameTrack) existing.squareVideoUrl else "",
                                 tallVideoUrl = if (sameTrack) existing.tallVideoUrl else "",
                                 heroArtworkUrl = if (sameTrack) existing.heroArtworkUrl else "",
+                                isVideo = effectiveIsVideo,
+                                videoUrl = effectiveVideoUrl,
+                                videoSubtitlesJson = effectiveVideoSubs,
+                                videoAudioTracksJson = effectiveVideoAudios,
+                                videoSeekSeq = videoSeekSeq,
+                                videoSeekMs = videoSeekMs,
                             )
                             state.copy(
                                 nowPlaying = updated,
-                                queue = if (!parsedQueue.isNullOrEmpty()) parsedQueue else state.queue,
+                                queue = parsedQueue ?: state.queue,
                                 playbackHistory = parsedHistory ?: state.playbackHistory,
                             )
                         }
@@ -2461,6 +3849,16 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             isPlaying = isPlaying,
                             positionMs = posMs,
                             durationMs = durMs,
+                            volume = volume,
+                            trackId = track.id,
+                            trackKind = track.kind,
+                            isFavorited = track.isFavorited,
+                            isShuffled = shuffled,
+                            repeatMode = when (repeat) {
+                                RepeatMode.One -> 1
+                                RepeatMode.All -> 2
+                                RepeatMode.Off -> 0
+                            },
                         )
                     }
                     "positionTick" -> {
@@ -2642,7 +4040,18 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             ?.mapNotNull { it.jsonPrimitive.doubleOrNull?.toFloat() }
                             ?.takeIf { it.size == 10 }
                         val legacyRecent = obj.stringList("recent_searches")
-                        val providerOrder = obj.stringList("lyrics_provider_order")
+                        val providerOrder = obj["lyrics_provider_order"]?.jsonPrimitive?.contentOrNull
+                            ?.split(',')
+                            ?.map { it.trim() }
+                            ?.filter { it.isNotEmpty() }
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: obj.stringList("lyrics_provider_order").ifEmpty { listOf("kpoe", "lrcred", "unison", "lrclib") }
+                        val sourceOrder = obj["lyrics_source_order"]?.jsonPrimitive?.contentOrNull
+                            ?.split(',')
+                            ?.map { it.trim() }
+                            ?.filter { it.isNotEmpty() }
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: listOf("lyricsplus", "qq")
                         _uiState.update { state ->
                             val cur = state.settings
                             val migratedRecent = if (state.recentSearchItems.isEmpty() && legacyRecent.isNotEmpty()) {
@@ -2669,6 +4078,8 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                                     lyricsPreferExternal = obj.bool("lyrics_prefer_external"),
                                     lyricsPreferredProvider = obj.str("lyrics_preferred_provider").ifEmpty { "auto" },
                                     lyricsProviderOrder = providerOrder,
+                                    lyricsSourceOrder = sourceOrder,
+                                    lyricsPreferUnisonVideo = obj.bool("lyrics_prefer_unison_video"),
                                     lyricsCacheStrategy = obj.str("lyrics_cache_strategy").ifEmpty { "aggressive" },
                                     colorMode = obj.str("color_mode").ifEmpty { "auto" },
                                     accentPreset = obj.str("accent_preset").ifEmpty { "blue" },
@@ -2712,16 +4123,71 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                                     lastfmUsername = obj.str("lastfm_username"),
                                     lastfmScrobblePercent = obj.int("lastfm_scrobble_percent").takeIf { it in 25..95 } ?: 50,
                                     songCacheEnabled = obj["song_cache_enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
-                                    songCacheMaxMb = obj["song_cache_max_mb"]?.jsonPrimitive?.longOrNull ?: 2048L,
+                                    songCacheMaxMb = obj["song_cache_max_mb"]?.jsonPrimitive?.longOrNull ?: 512L,
                                     lyricsShowTranslation = obj.bool("lyrics_show_translation"),
                                     lyricsShowTransliteration = obj.bool("lyrics_show_transliteration"),
                                     restrictMusicVideos = obj.bool("restrictions_restrict_music_videos"),
+                                    startupRoute = obj.str("startup_route").ifEmpty { "/home" },
+                                    notifyArtistsAndShows = obj["notify_artists_and_shows"]?.jsonPrimitive?.booleanOrNull ?: true,
+                                    notifyFriends = obj["notify_friends"]?.jsonPrimitive?.booleanOrNull ?: true,
+                                    lyricsRelaxScroll = obj.bool("lyrics_relax_scroll"),
+                                    lyricsLargerTextMode = obj.str("lyrics_larger_text_mode").ifEmpty { "lyrics" },
+                                    lyricsCompactPronunciation = obj["lyrics_compact_pronunciation"]?.jsonPrimitive?.booleanOrNull ?: true,
+                                    lyricsPronounceLatinWords = obj["lyrics_pronounce_latin_words"]?.jsonPrimitive?.booleanOrNull ?: true,
+                                    albumsSortKey = obj.str("albums_sort_key").ifEmpty { "title" },
+                                    albumsSortAsc = obj["albums_sort_asc"]?.jsonPrimitive?.booleanOrNull ?: true,
+                                    restrictionsPinHash = obj.str("restrictions_pin_hash"),
+                                    restrictionsMoviesRating = obj.str("restrictions_movies_rating").ifEmpty { "allow_all" },
+                                    restrictionsTvRating = obj.str("restrictions_tv_rating").ifEmpty { "allow_all" },
+                                    allowExplicitContent = obj["allow_explicit_content"]?.jsonPrimitive?.booleanOrNull ?: true,
+                                    singBackend = obj.str("sing_backend").ifEmpty { "auto" },
+                                    singModel = obj.str("sing_model"),
+                                    lyricsTranslationProvider = obj.str("lyrics_translation_provider").ifEmpty { "google" },
+                                    lyricsRomanizationProvider = obj.str("lyrics_romanization_provider").ifEmpty { "offline" },
+                                    lyricsTransliterationTargetScript = obj.str("lyrics_transliteration_target_script").ifEmpty { "latin" },
+                                    lyricsOverrideTranslateTarget = obj.bool("lyrics_override_translate_target"),
+                                    lyricsCustomTranslateTarget = obj.str("lyrics_custom_translate_target"),
+                                    lyricsCustomKpoeUrl = obj.str("lyrics_custom_kpoe_url"),
+                                    lyricsGeminiApiKey = obj.str("lyrics_gemini_api_key"),
+                                    lyricsGeminiModel = obj.str("lyrics_gemini_model").ifEmpty { "gemini-2.5-flash" },
+                                    lyricsGeminiRomanizationModel = obj.str("lyrics_gemini_romanization_model").ifEmpty { "gemini-2.5-flash" },
+                                    lyricsOpenRouterApiKey = obj.str("lyrics_open_router_api_key"),
+                                    lyricsOpenRouterModel = obj.str("lyrics_open_router_model").ifEmpty { "google/gemini-2.0-flash-001" },
+                                    lyricsDeeplApiKey = obj.str("lyrics_deepl_api_key"),
+                                    lyricsOverrideGeminiPrompt = obj.bool("lyrics_override_gemini_prompt"),
+                                    lyricsCustomGeminiPrompt = obj.str("lyrics_custom_gemini_prompt"),
+                                    lyricsOverrideGeminiRomanizePrompt = obj.bool("lyrics_override_gemini_romanize_prompt"),
+                                    lyricsCustomGeminiRomanizePrompt = obj.str("lyrics_custom_gemini_romanize_prompt"),
+                                    libraryVisibleSections = obj.stringList("library_visible_sections"),
+                                    librarySectionOrder = obj.stringList("library_section_order"),
+                                    castTvVisuals = obj.bool("cast_tv_visuals"),
+                                    castTvPreset = obj.str("cast_tv_preset").ifEmpty { "1080p60" },
+                                    castTvBitrateKbps = obj.int("cast_tv_bitrate_kbps").takeIf { it > 0 } ?: 8000,
+                                    castLocalScreen = obj.bool("cast_local_screen"),
+                                    dolbyPassthrough = obj.bool("dolby_passthrough"),
+                                    wrapperEnabled = obj.bool("wrapper_enabled"),
+                                    wrapperUrl = obj.str("wrapper_url"),
+                                    videoCcLanguage = obj.str("video_cc_language"),
                                 ),
                                 nowPlaying = state.nowPlaying?.copy(
                                     showTranslation = obj.bool("lyrics_show_translation"),
                                     showTransliteration = obj.bool("lyrics_show_transliteration"),
                                 ),
                             )
+                        }
+                        if (!startupRouteApplied) {
+                            startupRouteApplied = true
+                            val bootRoute = obj.str("startup_route").trim()
+                            val current = _uiState.value.currentRoute
+                            if (bootRoute.isNotEmpty() && bootRoute != "/home" && (current == "/home" || current == "/")) {
+                                when (bootRoute) {
+                                    "/new" -> selectTab(NavTab.New)
+                                    "/radio" -> selectTab(NavTab.Radio)
+                                    "/search" -> selectTab(NavTab.Search)
+                                    "/library", "/library/recently-added" -> selectTab(NavTab.Library)
+                                    else -> navigateTo(bootRoute)
+                                }
+                            }
                         }
                     }
                     "offlineStatusUpdated" -> {
@@ -2768,6 +4234,28 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             )
                         }
                         _uiState.update { it.copy(pins = parsedPins) }
+                    }
+                    "localeChanged" -> {
+                        _uiState.update { state ->
+                            state.copy(
+                                pages = emptyMap(),
+                                routeErrors = emptyMap(),
+                            )
+                        }
+                        shouldReloadCurrentRoute = true
+                    }
+                    "libraryRefreshed" -> {
+                        _uiState.update { state ->
+                            state.copy(
+                                pages = state.pages.filterKeys { key ->
+                                    !key.startsWith("/library") && !key.startsWith("/playlist/")
+                                },
+                            )
+                        }
+                        val cur = _uiState.value.currentRoute
+                        if (cur.startsWith("/library") || cur.startsWith("/playlist/")) {
+                            shouldReloadCurrentRoute = true
+                        }
                     }
                     "log" -> {
                         if (obj.str("level") == "error") {
@@ -2819,6 +4307,43 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             }
                         }
                     }
+                    "socialSearchResults" -> {
+                        val rawProfiles = obj.str("profiles_json")
+                        val parsed = runCatching {
+                            val root = json.parseToJsonElement(rawProfiles)
+                            val arr = when (root) {
+                                is JsonArray -> root
+                                is JsonObject -> (root["data"] as? JsonArray)
+                                    ?: ((root["results"] as? JsonObject)?.get("social-profiles") as? JsonObject)
+                                        ?.get("data") as? JsonArray
+                                    ?: emptyList()
+                                else -> emptyList()
+                            }
+                            arr.mapNotNull { el ->
+                                val item = el as? JsonObject ?: return@mapNotNull null
+                                val attrs = (item["attributes"] as? JsonObject) ?: item
+                                val id = item.str("id").ifBlank { attrs.str("id") }
+                                val name = attrs.str("name").ifBlank { attrs.str("displayName") }
+                                if (id.isBlank() || name.isBlank()) return@mapNotNull null
+                                val artObj = attrs["artwork"] as? JsonObject
+                                val rawArt = artObj?.str("url") ?: attrs.str("artwork_url")
+                                SocialProfileResultUi(
+                                    id = id,
+                                    name = name,
+                                    handle = attrs.str("handle"),
+                                    artworkUrl = if (rawArt.isNotBlank()) resolveArtworkUrl(rawArt, 160) else "",
+                                    isFollowing = attrs.bool("isFollowing") || attrs.bool("is_following"),
+                                    isPrivate = attrs.bool("isPrivate") || attrs.bool("is_private"),
+                                )
+                            }
+                        }.getOrElse { emptyList() }
+                        _uiState.update { state ->
+                            state.copy(
+                                socialSearchResults = parsed,
+                                socialSearchLoading = false,
+                            )
+                        }
+                    }
                     "profileUpdated" -> {
                         val displayName = obj.str("display_name")
                         val handle = obj.str("handle")
@@ -2836,11 +4361,220 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             shouldReloadCurrentRoute = true
                         }
                     }
+                    "castDevices" -> {
+                        val rawDevices = obj.str("devices_json")
+                        val scanning = obj.bool("scanning")
+                        val parsed = runCatching {
+                            val arr = json.parseToJsonElement(rawDevices) as? JsonArray ?: return@runCatching emptyList()
+                            arr.mapNotNull { el ->
+                                val d = el as? JsonObject ?: return@mapNotNull null
+                                val id = d.str("id")
+                                val name = d.str("name")
+                                if (id.isBlank() || name.isBlank()) return@mapNotNull null
+                                CastDeviceUi(
+                                    id = id,
+                                    name = name,
+                                    protocol = d.str("protocol"),
+                                    host = d.str("host"),
+                                    port = d.int("port"),
+                                    model = d.str("model"),
+                                )
+                            }
+                        }.getOrElse { emptyList() }
+                        _uiState.update { state ->
+                            state.copy(
+                                cast = state.cast.copy(
+                                    devices = if (parsed.isNotEmpty() || !scanning) parsed else state.cast.devices,
+                                    scanning = scanning,
+                                ),
+                            )
+                        }
+                    }
+                    "castStatus" -> {
+                        val active = obj.bool("active")
+                        val connecting = obj.bool("connecting")
+                        val deviceId = obj.str("device_id")
+                        val deviceName = obj.str("device_name")
+                        val protocol = obj.str("protocol")
+                        val err = obj.str("error")
+                        _uiState.update { state ->
+                            state.copy(
+                                cast = state.cast.copy(
+                                    active = active,
+                                    connecting = connecting,
+                                    deviceId = deviceId,
+                                    deviceName = deviceName,
+                                    protocol = protocol,
+                                    error = err,
+                                ),
+                                statusMessage = if (err.isNotBlank()) err else state.statusMessage,
+                            )
+                        }
+                    }
+                    "singState" -> {
+                        val available = obj.bool("available")
+                        val enabled = obj.bool("enabled")
+                        val downloading = obj.bool("downloading")
+                        val progress = obj["download_progress"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 0f
+                        val vocalLevel = obj["vocal_level"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 0.2f
+                        val status = obj.str("status")
+                        _uiState.update { state ->
+                            state.copy(
+                                sing = SingUi(
+                                    available = available,
+                                    enabled = enabled,
+                                    downloading = downloading,
+                                    downloadProgress = progress.coerceIn(0f, 1f),
+                                    vocalLevel = vocalLevel.coerceIn(0f, 1f),
+                                    status = status,
+                                ),
+                            )
+                        }
+                    }
+                    "resolvedRoute" -> {
+                        val route = obj.str("route")
+                        if (route.isNotBlank()) {
+                            handleResolvedRoute(route)
+                        }
+                    }
+                    "lyricsSnippetLoaded" -> {
+                        val songId = obj.str("song_id")
+                        val rawPayload = obj.str("payload_json")
+                        val parsedObj = runCatching { json.parseToJsonElement(rawPayload).jsonObject }.getOrNull()
+                        val shareUrl = parsedObj?.str("share_url").orEmpty()
+                        val lines = parsedObj?.stringList("lines").orEmpty()
+                        val err = parsedObj?.str("error").orEmpty()
+                        _uiState.update { state ->
+                            state.copy(
+                                lyricsSnippet = state.lyricsSnippet.copy(
+                                    songId = songId.ifBlank { state.lyricsSnippet.songId },
+                                    shareUrl = shareUrl,
+                                    lines = if (lines.isNotEmpty()) lines else state.lyricsSnippet.lines,
+                                    loading = false,
+                                    error = err,
+                                ),
+                            )
+                        }
+                    }
+                    "playlistAddSearchResults" -> {
+                        val query = obj.str("query")
+                        val rawTracks = obj.str("tracks_json")
+                        val tracks = runCatching {
+                            json.parseToJsonElement(rawTracks).jsonArray.mapNotNull { parseTrack(it) }
+                        }.getOrDefault(emptyList())
+                        _uiState.update { state ->
+                            if (state.playlistAddSearchQuery.trim() != query.trim() && query.isNotBlank()) return@update state
+                            state.copy(
+                                playlistAddSearchLoading = false,
+                                playlistAddSearchResults = tracks,
+                            )
+                        }
+                    }
+                    "librarySongsFound" -> {
+                        val query = obj.str("query")
+                        val rawTracks = obj.str("tracks_json")
+                        val tracks = runCatching {
+                            json.parseToJsonElement(rawTracks).jsonArray.mapNotNull { parseTrack(it) }
+                        }.getOrDefault(emptyList())
+                        _uiState.update { state ->
+                            if (state.librarySongFilterQuery.trim() != query.trim() && query.isNotBlank()) return@update state
+                            state.copy(
+                                librarySongFilterLoading = false,
+                                librarySongFilterResults = tracks,
+                            )
+                        }
+                    }
+                    "libraryArtistsFound" -> {
+                        val query = obj.str("query")
+                        val ids = obj.stringList("artist_ids").toSet()
+                        _uiState.update { state ->
+                            if (state.libraryArtistFilterQuery.trim() != query.trim() && query.isNotBlank()) return@update state
+                            state.copy(
+                                libraryArtistFilterLoading = false,
+                                libraryArtistFilterIds = ids,
+                            )
+                        }
+                    }
+                    "concertLocationsFound" -> {
+                        val query = obj.str("query")
+                        val rawLocs = obj.str("locations_json")
+                        val locs = runCatching {
+                            json.parseToJsonElement(rawLocs).jsonArray.mapNotNull { el ->
+                                val o = el as? JsonObject ?: return@mapNotNull null
+                                val lat = o["lat"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
+                                val lon = o["lon"]?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
+                                val display = o.str("display_name").ifBlank { o.str("name") }
+                                val name = o.str("name").ifBlank { display.substringBefore(",") }
+                                val geohash = o.str("geohash")
+                                ConcertLocationUi(name = name, displayName = display, lat = lat, lon = lon, geohash = geohash)
+                            }
+                        }.getOrDefault(emptyList())
+                        _uiState.update { state ->
+                            if (state.concertLocationQuery.trim() != query.trim() && query.isNotBlank()) return@update state
+                            state.copy(
+                                concertLocationLoading = false,
+                                concertLocations = locs,
+                            )
+                        }
+                    }
+                    "songCustomLyricsLoaded" -> {
+                        val trackId = obj.str("track_id")
+                        val lyrics = obj.str("lyrics")
+                        val err = obj.str("error")
+                        _uiState.update { state ->
+                            if (state.editSongTagsTrackId != trackId && trackId.isNotBlank()) return@update state
+                            state.copy(
+                                editSongCustomLyrics = lyrics,
+                                editSongCustomLyricsLoading = false,
+                                editSongTagsError = if (err.isNotBlank()) err else state.editSongTagsError,
+                            )
+                        }
+                    }
+                    "songTagsLoaded" -> {
+                        val trackId = obj.str("track_id")
+                        val daapId = obj["daap_id"]?.jsonPrimitive?.longOrNull ?: 0L
+                        val rawTags = obj.str("tags_json")
+                        val loading = obj.bool("loading")
+                        val err = obj.str("error")
+                        val parsedTags = if (rawTags.isNotBlank()) {
+                            runCatching {
+                                val t = json.parseToJsonElement(rawTags).jsonObject
+                                SongTagsUi(
+                                    title = t.str("title"),
+                                    artist = t.str("artist"),
+                                    album = t.str("album"),
+                                    albumArtist = t.str("album_artist"),
+                                    genre = t.str("genre"),
+                                    composer = t.str("composer"),
+                                    comment = t.str("comment"),
+                                    year = t.int("year"),
+                                    trackNumber = t.int("track_number"),
+                                    trackCount = t.int("track_count"),
+                                    discNumber = t.int("disc_number"),
+                                    discCount = t.int("disc_count"),
+                                    compilation = t.bool("compilation"),
+                                )
+                            }.getOrNull()
+                        } else {
+                            null
+                        }
+                        _uiState.update { state ->
+                            if (state.editSongTagsTrackId != trackId && trackId.isNotBlank()) return@update state
+                            state.copy(
+                                editSongTags = parsedTags ?: state.editSongTags,
+                                editSongTagsDaapId = if (daapId > 0L) daapId else state.editSongTagsDaapId,
+                                editSongTagsOriginalJson = if (rawTags.isNotBlank()) rawTags else state.editSongTagsOriginalJson,
+                                editSongTagsLoading = loading,
+                                editSongTagsError = err,
+                            )
+                        }
+                    }
                     "actionResult" -> {
                         val action = obj.str("action")
                         val actionId = obj.str("id")
                         val ok = obj.bool("ok")
                         val msg = obj.str("message")
+                        val isCollabAction = action.contains("Collaboration") || action.contains("Collaborator") || action == "changePlaylistInviteType" || action == "resetPlaylistInviteLink"
                         if (!ok) {
                             _uiState.update { state ->
                                 state.copy(
@@ -2853,18 +4587,87 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                                     } else {
                                         state.profileEditorError
                                     },
+                                    showMaxPinsDialog = if (action == "pin" && msg.contains("Maximum", ignoreCase = true)) true else state.showMaxPinsDialog,
+                                    collabBusy = if (isCollabAction) false else state.collabBusy,
+                                    collabError = if (isCollabAction) msg.ifBlank { "Collaboration action failed." } else state.collabError,
+                                    restrictionsPinError = if (action == "verifyRestrictionsPin") msg.ifBlank { "Incorrect PIN" } else state.restrictionsPinError,
+                                    editSongTagsSaving = if (action == "saveSongTags") false else state.editSongTagsSaving,
+                                    editSongCustomLyricsSaving = if (action == "saveSongLyrics") false else state.editSongCustomLyricsSaving,
+                                    editSongArtworkUploading = if (action == "uploadSongArtwork") false else state.editSongArtworkUploading,
+                                    editSongTagsError = if (action == "saveSongTags" || action == "saveSongLyrics" || action == "uploadSongArtwork") msg.ifBlank { "Failed to save song info." } else state.editSongTagsError,
                                 )
                             }
                             if (action == "followProfile" || action == "unfollowProfile") {
                                 shouldReloadCurrentRoute = true
                             }
                         } else {
-                            if (msg.isNotBlank()) {
+                            if (msg.isNotBlank() && !msg.startsWith("http")) {
                                 _uiState.update { it.copy(statusMessage = msg) }
                             }
                             when (action) {
+                                "saveSongTags" -> {
+                                    _uiState.update {
+                                        it.copy(
+                                            showEditSongDialog = false,
+                                            editSongTags = null,
+                                            editSongTagsSaving = false,
+                                            editSongTagsError = "",
+                                        )
+                                    }
+                                    shouldReloadCurrentRoute = true
+                                }
+                                "saveSongLyrics" -> {
+                                    _uiState.update {
+                                        it.copy(
+                                            editSongCustomLyricsSaving = false,
+                                            editSongTagsError = "",
+                                        )
+                                    }
+                                }
+                                "uploadSongArtwork" -> {
+                                    _uiState.update {
+                                        it.copy(
+                                            editSongArtworkUploading = false,
+                                            editSongTagsError = "",
+                                        )
+                                    }
+                                    shouldReloadCurrentRoute = true
+                                }
                                 "completeLastfmAuth" -> {
                                     _uiState.update { it.copy(lastfmPendingToken = "", lastfmAuthUrl = "") }
+                                }
+                                "verifyRestrictionsPin", "setRestrictionsPin" -> {
+                                    _uiState.update { it.copy(restrictionsUnlocked = true, restrictionsPinError = "") }
+                                }
+                                "startPlaylistCollaboration", "resetPlaylistInviteLink" -> {
+                                    _uiState.update { state ->
+                                        state.copy(
+                                            collabBusy = false,
+                                            collabError = "",
+                                            collabInviteUrl = if (msg.startsWith("http")) msg else state.collabInviteUrl,
+                                            statusMessage = if (msg.startsWith("http")) "Invite link ready" else msg,
+                                        )
+                                    }
+                                    shouldReloadCurrentRoute = true
+                                }
+                                "endPlaylistCollaboration", "joinPlaylistCollaboration", "leavePlaylistCollaboration",
+                                "removePlaylistCollaborator", "approvePlaylistCollaborator", "changePlaylistInviteType" -> {
+                                    _uiState.update { it.copy(collabBusy = false, collabError = "") }
+                                    shouldReloadCurrentRoute = true
+                                }
+                                "createPlaylistFolder", "movePlaylistToFolder", "reorderPlaylistTracks" -> {
+                                    _uiState.update { state ->
+                                        state.copy(pages = state.pages.filterKeys { !it.startsWith("/library") && !it.startsWith("/playlist/") })
+                                    }
+                                    shouldReloadCurrentRoute = true
+                                }
+                                "acceptFollowRequest", "acceptAllFollowRequests", "rejectFollowRequest", "cancelFollowRequest", "blockSocialProfile", "removeFollower", "removeRecommendedFriend" -> {
+                                    _uiState.update { state ->
+                                        state.copy(pages = state.pages.filterKeys { !it.startsWith("/profile/") })
+                                    }
+                                    if (_uiState.value.currentRoute.startsWith("/profile/")) {
+                                        shouldReloadCurrentRoute = true
+                                    }
                                 }
                                 "saveSocialProfile" -> {
                                     _uiState.update { state ->

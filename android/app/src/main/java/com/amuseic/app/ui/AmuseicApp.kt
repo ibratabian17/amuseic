@@ -1,14 +1,19 @@
 package com.amuseic.app.ui
 
-import android.content.Context
-import android.content.Intent
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -32,11 +38,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,32 +53,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.amuseic.app.bridge.AmuseicUiState
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.bridge.NavTab
+import com.amuseic.app.bridge.NowPlayingUi
 import com.amuseic.app.bridge.isDetailRoute
 import com.amuseic.app.ui.components.AdaptiveNavigationRail
 import com.amuseic.app.ui.components.FloatingMiniPlayer
 import com.amuseic.app.ui.components.FloatingNavBar
-import com.amuseic.app.ui.components.MoreSheet
-import com.amuseic.app.ui.components.NewPlaylistDialog
-import com.amuseic.app.ui.components.PlaylistPickerSheet
-import com.amuseic.app.ui.components.SignInSheet
 import com.amuseic.app.ui.components.TopMobileHeader
-import com.amuseic.app.ui.components.TrackActionSheet
-import com.amuseic.app.ui.player.NowPlayingSheet
-import com.amuseic.app.ui.screens.CatalogTabScreen
-import com.amuseic.app.ui.screens.DetailScreen
-import com.amuseic.app.ui.screens.EqPatch
-import com.amuseic.app.ui.screens.EqualizerScreen
-import com.amuseic.app.ui.screens.LibraryScreen
-import com.amuseic.app.ui.screens.SearchScreen
-import com.amuseic.app.ui.screens.SettingsScreen
+import com.amuseic.app.ui.motion.AmuseicMotion
 import com.amuseic.app.ui.theme.AmuseicColorMath
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AmuseicApp(viewModel: AmuseicViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -82,7 +81,20 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
 
     var routeBackProgress by remember { mutableFloatStateOf(0f) }
     var routeBackSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    var skipNextRouteTransition by remember { mutableStateOf(false) }
     var playerBackProgress by remember { mutableFloatStateOf(0f) }
+    val coroutineScope = rememberCoroutineScope()
+    val playerExpandProgress = remember {
+        Animatable(if (state.nowPlaying?.isExpanded == true) 1f else 0f)
+    }
+    var isDraggingPlayer by remember { mutableStateOf(false) }
+    var miniPlayerRect by remember { mutableStateOf(Rect.Zero) }
+    var miniArtworkRect by remember { mutableStateOf(Rect.Zero) }
+    var fullArtworkRect by remember { mutableStateOf(Rect.Zero) }
+    var lastNowPlaying by remember { mutableStateOf<NowPlayingUi?>(null) }
+    if (state.nowPlaying != null) {
+        lastNowPlaying = state.nowPlaying
+    }
 
     val canExitSearch = state.currentTab == NavTab.Search &&
         state.currentRoute == "/search" &&
@@ -98,6 +110,7 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                 routeBackSwipeEdge = backEvent.swipeEdge
             }
             routeBackProgress = 0f
+            skipNextRouteTransition = true
             if (state.canGoBack) {
                 viewModel.goBack()
             } else if (canExitSearch) {
@@ -112,13 +125,20 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
         enabled = state.nowPlaying?.isExpanded == true,
     ) { progress: Flow<BackEventCompat> ->
         try {
+            isDraggingPlayer = true
             progress.collect { backEvent ->
                 playerBackProgress = backEvent.progress
+                playerExpandProgress.snapTo((1f - backEvent.progress * 0.45f).coerceIn(0f, 1f))
             }
             playerBackProgress = 0f
+            isDraggingPlayer = false
             viewModel.setPlayerExpanded(false)
         } catch (_: CancellationException) {
             playerBackProgress = 0f
+            isDraggingPlayer = false
+            coroutineScope.launch {
+                playerExpandProgress.animateTo(1f)
+            }
         }
     }
 
@@ -165,31 +185,93 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
     val headerCollapseFraction = routeCollapseFractions[state.currentRoute] ?: 0f
     val collapsedTitle = when (state.currentRoute.substringBefore("?").trimEnd('/')) {
         "/settings" -> "Settings"
-        "/settings/equalizer" -> "Equalizer"
-        "/settings/playback" -> "Audio & Playback"
-        "/settings/lyrics" -> "Lyrics"
         "/settings/general" -> "General"
+        "/settings/general/library-sections" -> "Library Sections"
+        "/settings/general/restrictions" -> "Content Restrictions"
+        "/settings/general/casting" -> "Casting & TV"
+        "/settings/audio", "/settings/playback" -> "Audio"
+        "/settings/audio/sing" -> "Apple Music Sing"
+        "/settings/equalizer" -> "Equalizer"
+        "/settings/lyrics" -> "Lyrics"
+        "/settings/lyrics/sources" -> "Lyrics Sources"
+        "/settings/lyrics/translation" -> "Translation"
         "/settings/appearance" -> "Appearance"
         "/settings/integrations" -> "Integrations"
-        "/settings/storage" -> "Downloads & Storage"
+        "/settings/advanced", "/settings/storage" -> "Advanced"
         "/library" -> "Library"
         "/search" -> "Search"
         else -> state.activePage?.title?.ifBlank { state.currentTab.label } ?: state.currentTab.label
     }
 
     MaterialTheme(colorScheme = activeColorScheme) {
+    val isPlayerExpanded = state.nowPlaying?.isExpanded == true
+    val hasNowPlaying = state.nowPlaying != null
+    val reducedMotion = state.settings.reducedMotion
+    val expandSpringSpec = AmuseicMotion.PlayerExpandSpringSpec
+    LaunchedEffect(isPlayerExpanded, hasNowPlaying) {
+        if (!hasNowPlaying) {
+            isDraggingPlayer = false
+            playerExpandProgress.snapTo(0f)
+        } else if (!isDraggingPlayer) {
+            val target = if (isPlayerExpanded) 1f else 0f
+            if (reducedMotion) {
+                playerExpandProgress.snapTo(target)
+            } else {
+                playerExpandProgress.animateTo(target, animationSpec = expandSpringSpec)
+            }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 136.dp),
+                modifier = Modifier.navigationBarsPadding().padding(bottom = 160.dp),
             )
         },
     ) { _ ->
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useNavRail = maxWidth >= 600.dp
+            val rootMaxWidth = maxWidth
+            val useNavRail = rootMaxWidth >= 600.dp
+            val rootWidthPx = with(density) { rootMaxWidth.toPx() }
+            val rootHeightPx = with(density) { maxHeight.toPx() }
+            val dragRangePx = (rootHeightPx * 0.78f).coerceAtLeast(1f)
+            val expandP = playerExpandProgress.value.coerceIn(0f, 1f)
+
+            fun handlePlayerDragStart() {
+                isDraggingPlayer = true
+            }
+
+            fun handlePlayerDrag(deltaY: Float) {
+                coroutineScope.launch {
+                    val next = (playerExpandProgress.value - deltaY / dragRangePx).coerceIn(0f, 1f)
+                    playerExpandProgress.snapTo(next)
+                }
+            }
+
+            fun handlePlayerDragEnd(velocityY: Float, startedExpanded: Boolean) {
+                val cur = playerExpandProgress.value
+                val shouldExpand = when {
+                    velocityY < -450f -> true
+                    velocityY > 450f -> false
+                    startedExpanded -> cur > 0.72f
+                    else -> cur > 0.24f
+                }
+                isDraggingPlayer = false
+                if (shouldExpand != isPlayerExpanded) {
+                    viewModel.setPlayerExpanded(shouldExpand)
+                }
+                coroutineScope.launch {
+                    val target = if (shouldExpand) 1f else 0f
+                    if (reducedMotion) {
+                        playerExpandProgress.snapTo(target)
+                    } else {
+                        playerExpandProgress.animateTo(target, animationSpec = expandSpringSpec)
+                    }
+                }
+            }
             Row(modifier = Modifier.fillMaxSize()) {
                 if (useNavRail) {
                     AdaptiveNavigationRail(
@@ -257,15 +339,32 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                     },
             ) {
                 val activeRoute = state.currentRoute
-                key(activeRoute) {
-                    saveableStateHolder.SaveableStateProvider(key = activeRoute) {
+                val routeSpatialSpec = AmuseicMotion.RouteScaleSpec
+                val routeEffectsSpec = AmuseicMotion.RouteFadeSpec
+
+                AnimatedContent(
+                    targetState = activeRoute,
+                    transitionSpec = {
+                        if (reducedMotion || skipNextRouteTransition) {
+                            skipNextRouteTransition = false
+                            (EnterTransition.None togetherWith ExitTransition.None) using null
+                        } else {
+                            (scaleIn(animationSpec = routeSpatialSpec, initialScale = 0.97f) +
+                                fadeIn(animationSpec = routeEffectsSpec)) togetherWith
+                                (scaleOut(animationSpec = routeSpatialSpec, targetScale = 0.97f) +
+                                    fadeOut(animationSpec = routeEffectsSpec)) using null
+                        }
+                    },
+                    label = "routeTransition",
+                ) { targetRoute ->
+                    saveableStateHolder.SaveableStateProvider(key = targetRoute) {
                         RouteScreenContent(
-                            route = activeRoute,
+                            route = targetRoute,
                             state = state,
                             viewModel = viewModel,
                             context = context,
                             onCollapseFractionChange = { frac ->
-                                routeCollapseFractions[activeRoute] = frac
+                                routeCollapseFractions[targetRoute] = frac
                             },
                         )
                     }
@@ -273,7 +372,14 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
             }
 
             val cleanActiveRoute = state.currentRoute.substringBefore("?").trimEnd('/')
-            if (!canExitSearch && cleanActiveRoute != "/search") {
+            val showTopHeader = !canExitSearch && cleanActiveRoute != "/search"
+            val headerEffectsSpec = AmuseicMotion.HeaderFadeSpec
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showTopHeader,
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = headerEffectsSpec),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = headerEffectsSpec),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
                 TopMobileHeader(
                     canGoBack = state.canGoBack,
                     onBackClick = viewModel::goBack,
@@ -301,524 +407,111 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                     collapseFraction = headerCollapseFraction,
                     hasAmbientBg = hasAmbientBg,
                     isDarkAmbient = isDarkAmbient,
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    ambientBgColor = activeDetailBg,
                 )
             }
 
+            val bottomScrimBg = activeDetailBg ?: MaterialTheme.colorScheme.background
+            val hasBottomChrome = !useNavRail || state.nowPlaying != null
+            val scrimAlpha = (1f - expandP * 1.8f).coerceIn(0f, 1f)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .then(
+                        if (hasBottomChrome) {
+                            Modifier
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to Color.Transparent,
+                                        0.24f to bottomScrimBg.copy(alpha = 0.72f * scrimAlpha),
+                                        0.55f to bottomScrimBg.copy(alpha = 0.94f * scrimAlpha),
+                                        1.0f to bottomScrimBg.copy(alpha = scrimAlpha),
+                                    ),
+                                )
+                                .padding(top = 18.dp)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .then(if (useNavRail) Modifier.navigationBarsPadding().padding(bottom = 12.dp) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val nowPlaying = state.nowPlaying
-                if (nowPlaying != null) {
-                    FloatingMiniPlayer(
-                        nowPlaying = nowPlaying,
-                        positionMsFlow = viewModel.positionMs,
-                        onExpand = { viewModel.setPlayerExpanded(true) },
-                        onTogglePlay = viewModel::togglePlay,
-                        onNext = viewModel::nextTrack,
-                        onPrevious = viewModel::previousTrack,
-                        hasAmbientBg = hasAmbientBg,
-                        isDarkAmbient = isDarkAmbient,
-                    )
+                val miniSizeSpec = AmuseicMotion.MiniPlayerSizeSpec
+                val miniEffectsSpec = AmuseicMotion.MiniPlayerFadeSpec
+                AnimatedVisibility(
+                    visible = state.nowPlaying != null,
+                    enter = if (reducedMotion) EnterTransition.None else {
+                        expandVertically(animationSpec = miniSizeSpec, expandFrom = Alignment.Bottom) +
+                            fadeIn(animationSpec = miniEffectsSpec)
+                    },
+                    exit = if (reducedMotion) ExitTransition.None else {
+                        shrinkVertically(animationSpec = miniSizeSpec, shrinkTowards = Alignment.Bottom) +
+                            fadeOut(animationSpec = miniEffectsSpec)
+                    },
+                ) {
+                    val displayNowPlaying = state.nowPlaying ?: lastNowPlaying
+                    if (displayNowPlaying != null) {
+                        FloatingMiniPlayer(
+                            nowPlaying = displayNowPlaying,
+                            positionMsFlow = viewModel.positionMs,
+                            onExpand = { viewModel.setPlayerExpanded(true) },
+                            onTogglePlay = viewModel::togglePlay,
+                            onNext = viewModel::nextTrack,
+                            onPrevious = viewModel::previousTrack,
+                            hasAmbientBg = hasAmbientBg,
+                            isDarkAmbient = isDarkAmbient,
+                            expandProgress = expandP,
+                            onBoundsChanged = { miniPlayerRect = it },
+                            onArtworkBoundsChanged = { miniArtworkRect = it },
+                            onExpandDragStart = ::handlePlayerDragStart,
+                            onExpandDrag = ::handlePlayerDrag,
+                            onExpandDragEnd = { vy -> handlePlayerDragEnd(vy, startedExpanded = false) },
+                        )
+                    }
                 }
                 if (!useNavRail) {
+                    val navShiftPx = with(density) { 96.dp.toPx() }
                     FloatingNavBar(
                         currentTab = state.currentTab,
                         onTabSelected = viewModel::selectTab,
                         hasAmbientBg = hasAmbientBg,
                         isDarkAmbient = isDarkAmbient,
+                        modifier = Modifier.graphicsLayer {
+                            translationY = expandP * navShiftPx
+                            alpha = (1f - expandP * 2.2f).coerceIn(0f, 1f)
+                        },
                     )
                 }
             }
                 }
             }
 
-            val nowPlaying = state.nowPlaying
-            AnimatedVisibility(
-                visible = nowPlaying?.isExpanded == true,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-            ) {
-                if (nowPlaying != null) {
-                    val playerDropPx = with(density) { 84.dp.toPx() }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val p = playerBackProgress.coerceIn(0f, 1f)
-                                if (p > 0.001f) {
-                                    val s = 1f - 0.08f * p
-                                    scaleX = s
-                                    scaleY = s
-                                    translationY = playerDropPx * p
-                                    shape = RoundedCornerShape((28f * p).dp)
-                                    clip = true
-                                }
-                            },
-                    ) {
-                        NowPlayingSheet(
-                            nowPlaying = nowPlaying,
-                            positionMsFlow = viewModel.positionMs,
-                            queue = state.queue,
-                            history = state.playbackHistory,
-                            lyricsFontSize = state.settings.lyricsFontSize,
-                            lyricsBlurInactive = state.settings.lyricsBlurInactive,
-                            lyricsOfflineRomanization = state.settings.lyricsOfflineRomanization,
-                            reducedMotion = state.settings.reducedMotion,
-                            animatedArt = state.settings.animatedArt,
-                            onCollapse = { viewModel.setPlayerExpanded(false) },
-                            onTogglePlay = viewModel::togglePlay,
-                            onNext = viewModel::nextTrack,
-                            onPrevious = viewModel::previousTrack,
-                            onSeek = viewModel::seekToFraction,
-                            onSeekMs = viewModel::seekMs,
-                            onToggleShuffle = viewModel::toggleShuffle,
-                            onCycleRepeat = viewModel::cycleRepeat,
-                            onToggleAutoplay = viewModel::toggleAutoplay,
-                            onToggleTranslation = viewModel::toggleLyricsTranslation,
-                            onToggleTransliteration = viewModel::toggleLyricsTransliteration,
-                            onSetSleepTimer = viewModel::setSleepTimer,
-                            onSelectMode = viewModel::setPlayerSheetMode,
-                            onPlayQueueIndex = viewModel::playQueueIndex,
-                            onRemoveQueueItem = viewModel::removeQueueItem,
-                            onMoveQueueItem = viewModel::moveQueueItem,
-                            onClearQueue = viewModel::clearQueue,
-                            onPlayHistoryTrack = { track -> viewModel.playTrack(track, state.playbackHistory) },
-                            onToggleFavorite = {
-                                viewModel.toggleFavorite(
-                                    nowPlaying.track.kind,
-                                    nowPlaying.track.id,
-                                    nowPlaying.track.isFavorited,
-                                )
-                            },
-                            onMoreClick = { viewModel.openTrackMenu(nowPlaying.track) },
-                            onArtistClick = nowPlaying.track.artistId.takeIf { it.isNotBlank() }?.let { artistId ->
-                                {
-                                    viewModel.setPlayerExpanded(false)
-                                    viewModel.navigateTo("/artist/$artistId")
-                                }
-                            },
-                            onAlbumClick = nowPlaying.track.albumId.takeIf { it.isNotBlank() }?.let { albumId ->
-                                {
-                                    viewModel.setPlayerExpanded(false)
-                                    viewModel.navigateTo("/album/$albumId")
-                                }
-                            },
-                            onOpenAudioSettings = {
-                                viewModel.setPlayerExpanded(false)
-                                viewModel.navigateTo("/settings/playback")
-                            },
-                        )
-                    }
-                }
-            }
+            PlayerOverlayHost(
+                state = state,
+                viewModel = viewModel,
+                isPlayerExpanded = isPlayerExpanded,
+                isDraggingPlayer = isDraggingPlayer,
+                expandP = expandP,
+                rootMaxWidth = rootMaxWidth,
+                rootWidthPx = rootWidthPx,
+                rootHeightPx = rootHeightPx,
+                miniPlayerRect = miniPlayerRect,
+                miniArtworkRect = miniArtworkRect,
+                fullArtworkRect = fullArtworkRect,
+                onFullArtworkBoundsChanged = { fullArtworkRect = it },
+                onCollapseDragStart = ::handlePlayerDragStart,
+                onCollapseDrag = ::handlePlayerDrag,
+                onCollapseDragEnd = { vy -> handlePlayerDragEnd(vy, startedExpanded = true) },
+            )
 
-            if (state.showMoreSheet) {
-                MoreSheet(
-                    isAuthenticated = state.isAuthenticated,
-                    userDisplayName = state.userDisplayName,
-                    userHandle = state.userHandle,
-                    userAvatarUrl = state.userAvatarUrl,
-                    syncStage = state.syncStage,
-                    onDismiss = { viewModel.setMoreSheetVisible(false) },
-                    onOpenProfileClick = { viewModel.navigateTo("/profile/me") },
-                    onSignInClick = { viewModel.setSignInSheetVisible(true) },
-                    onSignOutClick = viewModel::signOut,
-                    onOpenSettingsClick = { viewModel.navigateTo("/settings") },
-                    onRefreshClick = viewModel::refreshCurrentRoute,
-                    onSyncLibraryClick = viewModel::requestLibrarySync,
-                )
-            }
-
-            if (state.showSignInSheet) {
-                SignInSheet(
-                    busy = state.authBusy,
-                    needs2fa = state.authNeeds2fa,
-                    error = state.authError,
-                    onDismiss = { viewModel.setSignInSheetVisible(false) },
-                    onSignInAppleAccount = viewModel::signInAppleAccount,
-                    onSubmit2fa = viewModel::submitAppleAccount2fa,
-                    onCancel2fa = viewModel::cancelAppleAccount2fa,
-                    onImportUserToken = viewModel::importUserToken,
-                )
-            }
-
-            val menuTrack = state.selectedTrackMenu
-            if (menuTrack != null) {
-                val menuPlaylistId = state.selectedTrackMenuPlaylistId
-                TrackActionSheet(
-                    track = menuTrack,
-                    isDownloaded = viewModel.isTrackDownloaded(menuTrack),
-                    onDismiss = viewModel::dismissTrackMenu,
-                    onPlayNext = { viewModel.playNext(menuTrack) },
-                    onPlayLater = { viewModel.playLater(menuTrack) },
-                    onCreateStation = { viewModel.createStation(menuTrack.id, menuTrack.kind) },
-                    onAddToPlaylist = {
-                        if (state.isAuthenticated) {
-                            viewModel.openPlaylistPicker(menuTrack)
-                        } else {
-                            viewModel.setSignInSheetVisible(true)
-                        }
-                    },
-                    onDownload = { viewModel.downloadTracks(listOf(menuTrack)) },
-                    onRemoveDownload = {
-                        val ids = listOfNotNull(
-                            menuTrack.id.takeIf { it.isNotBlank() },
-                            menuTrack.catalogId.takeIf { it.isNotBlank() },
-                        ).distinct()
-                        viewModel.removeOfflineDownloads(ids)
-                    },
-                    onRemoveFromPlaylist = menuPlaylistId?.let { pid ->
-                        { viewModel.removeFromPlaylist(pid, listOf(menuTrack.id)) }
-                    },
-                    onToggleFavorite = {
-                        viewModel.toggleFavorite(menuTrack.kind, menuTrack.id, menuTrack.isFavorited)
-                    },
-                    onAddToLibrary = { viewModel.addToLibrary(menuTrack.kind, menuTrack.id) },
-                    onRemoveFromLibrary = { viewModel.removeFromLibrary(menuTrack.kind, menuTrack.id) },
-                    onGoToAlbum = menuTrack.albumId.takeIf { it.isNotBlank() }?.let { albumId ->
-                        {
-                            viewModel.setPlayerExpanded(false)
-                            viewModel.navigateTo("/album/$albumId")
-                        }
-                    },
-                    onGoToArtist = menuTrack.artistId.takeIf { it.isNotBlank() }?.let { artistId ->
-                        {
-                            viewModel.setPlayerExpanded(false)
-                            viewModel.navigateTo("/artist/$artistId")
-                        }
-                    },
-                    onViewCredits = menuTrack.id.takeIf { it.isNotBlank() }?.let { trackId ->
-                        {
-                            viewModel.setPlayerExpanded(false)
-                            viewModel.navigateTo("/credits/$trackId")
-                        }
-                    },
-                    onShare = menuTrack.shareUrl.takeIf { it.isNotBlank() }?.let { url ->
-                        { shareUrl(context, menuTrack.title, url) }
-                    },
-                )
-            }
-
-            val pickerTrack = state.playlistPickerTrack
-            if (pickerTrack != null) {
-                val playlistsPage = state.pages["/library/all-playlists"]
-                val playlists = playlistsPage?.shelves?.flatMap { it.items }.orEmpty()
-                PlaylistPickerSheet(
-                    playlists = playlists,
-                    loading = state.loadingRoutes.contains("/library/all-playlists"),
-                    onDismiss = viewModel::dismissPlaylistPicker,
-                    onNewPlaylistClick = { viewModel.setNewPlaylistDialogVisible(true) },
-                    onSelectPlaylist = { playlistId ->
-                        viewModel.addToPlaylist(playlistId, pickerTrack)
-                    },
-                )
-            }
-
-            if (state.showNewPlaylistDialog) {
-                NewPlaylistDialog(
-                    onDismiss = { viewModel.setNewPlaylistDialogVisible(false) },
-                    onCreate = viewModel::createPlaylist,
-                )
-            }
-        }
-    }
-    }
-}
-
-@Composable
-private fun RouteScreenContent(
-    route: String,
-    state: AmuseicUiState,
-    viewModel: AmuseicViewModel,
-    context: Context,
-    onCollapseFractionChange: (Float) -> Unit,
-) {
-    val cleanRoute = route.substringBefore("?").trimEnd('/')
-    when {
-        isDetailRoute(route) -> {
-            val detailPage = state.pages[route]
-            val pinned = detailPage?.resourceId?.isNotBlank() == true &&
-                state.pins.any { it.id == detailPage.resourceId }
-            val editablePlaylistId = detailPage?.takeIf {
-                it.canEdit && it.resourceId.isNotBlank() &&
-                    (cleanRoute.startsWith("/playlist/") || cleanRoute.startsWith("/library/playlist/"))
-            }?.resourceId
-            DetailScreen(
-                route = route,
-                page = detailPage,
-                loading = state.loadingRoutes.contains(route),
-                error = state.routeErrors[route],
-                currentTrackId = state.nowPlaying?.track?.id,
-                ambientPageTint = state.settings.ambientPageTint,
-                animatedArt = state.settings.animatedArt,
-                reducedMotion = state.settings.reducedMotion,
-                isPinned = pinned,
-                downloadedTrackIds = state.downloadedTrackIds,
-                selectedTrackIds = state.selectedTrackIds,
-                showDetailMenu = state.showDetailMenuSheet && state.currentRoute == route,
-                showEditPlaylistDialog = state.showEditPlaylistDialog && state.currentRoute == route,
-                showEditProfileSheet = state.showEditProfileSheet && state.currentRoute == route,
-                profileEditor = state.profileEditor,
-                profileEditorLoading = state.profileEditorLoading,
-                profileEditorSaving = state.profileEditorSaving,
-                profileEditorError = state.profileEditorError,
-                onRetry = viewModel::refreshCurrentRoute,
-                onCollapseFractionChange = onCollapseFractionChange,
-                onDismissDetailMenu = { viewModel.setDetailMenuSheetVisible(false) },
-                onOpenAppMore = { viewModel.setMoreSheetVisible(true) },
-                onOpenEditPlaylist = { viewModel.setEditPlaylistDialogVisible(true) },
-                onDismissEditPlaylist = { viewModel.setEditPlaylistDialogVisible(false) },
-                onOpenEditProfile = viewModel::openProfileEditor,
-                onDismissEditProfile = viewModel::dismissProfileEditor,
-                onSaveProfile = viewModel::saveSocialProfile,
-                onPlayAll = viewModel::playAll,
-                onPlayShuffled = viewModel::playShuffled,
-                onPlayContainer = viewModel::playContainer,
-                onArtistClick = viewModel::navigateTo,
-                onItemClick = { item ->
-                    if (item.routePath.isNotBlank()) viewModel.navigateTo(item.routePath)
-                },
-                onSeeAllClick = viewModel::navigateTo,
-                onTrackClick = viewModel::playTrack,
-                onTrackMoreClick = { track -> viewModel.openTrackMenu(track, editablePlaylistId) },
-                onToggleFavorite = viewModel::toggleFavorite,
-                onAddToLibrary = viewModel::addToLibrary,
-                onRemoveFromLibrary = viewModel::removeFromLibrary,
-                onTogglePin = viewModel::togglePin,
-                onToggleTrackSelection = viewModel::toggleTrackSelection,
-                onClearTrackSelection = viewModel::clearTrackSelection,
-                onPlayNextBatch = viewModel::playNextBatch,
-                onPlayLaterBatch = viewModel::playLaterBatch,
-                onDownloadAll = viewModel::downloadTracks,
-                onRemoveDownloads = viewModel::removeOfflineDownloads,
-                onUpdatePlaylist = viewModel::updatePlaylist,
-                onUploadPlaylistArtwork = viewModel::uploadPlaylistArtwork,
-                onSetPlaylistCoverRecipe = viewModel::setPlaylistCoverRecipe,
-                onDeletePlaylist = viewModel::deletePlaylist,
-                onRemoveFromPlaylist = viewModel::removeFromPlaylist,
-                onRefreshSuggestions = viewModel::refreshPlaylistSuggestions,
-                onAddSuggestedTrack = viewModel::addToPlaylist,
-                onFollowProfile = viewModel::followProfile,
-                onUnfollowProfile = viewModel::unfollowProfile,
-                onShare = { title, url -> shareUrl(context, title, url) },
+            AppModalsHost(
+                state = state,
+                viewModel = viewModel,
+                context = context,
             )
         }
-
-        cleanRoute == "/settings/equalizer" -> EqualizerScreen(
-            settings = state.settings,
-            onUpdateEq = { patch: EqPatch ->
-                viewModel.updateSettings(
-                    eqEnabled = patch.enabled,
-                    eqPreset = patch.preset,
-                    eqBands = patch.bands,
-                    eqPreampDb = patch.preampDb,
-                    eqAutoPreamp = patch.autoPreamp,
-                    eqLimiterEnabled = patch.limiterEnabled,
-                    eqLimiterCeilingDb = patch.limiterCeilingDb,
-                    eqBandQ = patch.bandQ,
-                    eqBalance = patch.balance,
-                    eqSubsonicHpfHz = patch.subsonicHpfHz,
-                    eqCrossfeed = patch.crossfeed,
-                    eqBassBoost = patch.bassBoost,
-                    eqBassFreqHz = patch.bassFreqHz,
-                    eqClarity = patch.clarity,
-                    eqClarityFreqHz = patch.clarityFreqHz,
-                    eqSpatializer = patch.spatializer,
-                    eqMonoDownmix = patch.monoDownmix,
-                )
-            },
-        )
-
-        cleanRoute == "/settings" || cleanRoute.startsWith("/settings/") -> {
-            val settingsCategory = cleanRoute.removePrefix("/settings").removePrefix("/").takeIf { it.isNotBlank() }
-            SettingsScreen(
-                settings = state.settings,
-                syncStage = state.syncStage,
-                category = settingsCategory,
-                onOpenCategory = { cat -> viewModel.navigateTo("/settings/$cat") },
-                integrationLastfmStatus = state.integrationLastfmStatus,
-                integrationListenbrainzStatus = state.integrationListenbrainzStatus,
-                lastfmPendingToken = state.lastfmPendingToken,
-                lastfmAuthUrl = state.lastfmAuthUrl,
-                onUpdateSettings = { audioQuality, soundCheck, gaplessPlayback, crossfadeMode, crossfadeDurationSec, lyricsExternalEnabled, lyricsOfflineRomanization ->
-                    viewModel.updateSettings(
-                        audioQuality = audioQuality,
-                        soundCheck = soundCheck,
-                        gaplessPlayback = gaplessPlayback,
-                        crossfadeMode = crossfadeMode,
-                        crossfadeDurationSec = crossfadeDurationSec,
-                        lyricsExternalEnabled = lyricsExternalEnabled,
-                        lyricsOfflineRomanization = lyricsOfflineRomanization,
-                    )
-                },
-                onLyricsPreferExternalChange = { v -> viewModel.updateSettings(lyricsPreferExternal = v) },
-                onLyricsPreferredProviderChange = { p -> viewModel.updateSettings(lyricsPreferredProvider = p) },
-                onLyricsCacheStrategyChange = { s -> viewModel.updateSettings(lyricsCacheStrategy = s) },
-                onRestrictMusicVideosChange = { v -> viewModel.updateSettings(restrictMusicVideos = v) },
-                onSyncLibraryClick = viewModel::requestLibrarySync,
-                onClearLyricsCacheClick = viewModel::clearLyricsCache,
-                onClearArtworkCacheClick = viewModel::clearAnimatedArtworkCache,
-                onClearSongCacheClick = viewModel::clearSongCache,
-                onClearAllDownloadsClick = viewModel::clearAllOfflineDownloads,
-                onColorModeChange = { mode -> viewModel.updateSettings(colorMode = mode) },
-                onAccentPresetChange = { preset -> viewModel.updateSettings(accentPreset = preset) },
-                onIncreasedContrastChange = { hc -> viewModel.updateSettings(increasedContrast = hc) },
-                onAmbientPageTintChange = viewModel::setAmbientPageTint,
-                onReducedMotionChange = { rm -> viewModel.updateSettings(reducedMotion = rm) },
-                onDynamicColorChange = viewModel::setDynamicColor,
-                onAnimatedArtChange = { v -> viewModel.updateSettings(animatedArt = v) },
-                onUseListeningHistoryChange = { v -> viewModel.updateSettings(useListeningHistory = v) },
-                onLyricsBlurInactiveChange = { v -> viewModel.updateSettings(lyricsBlurInactive = v) },
-                onLyricsFontSizeChange = { sz -> viewModel.updateSettings(lyricsFontSize = sz) },
-                onListenBrainzEnabledChange = { v -> viewModel.updateSettings(listenbrainzEnabled = v) },
-                onValidateListenBrainzToken = viewModel::validateListenbrainzToken,
-                onDisconnectListenBrainz = viewModel::disconnectListenbrainz,
-                onListenBrainzScrobblePercentChange = { p -> viewModel.updateSettings(listenbrainzScrobblePercent = p) },
-                onLastfmEnabledChange = { v -> viewModel.updateSettings(lastfmEnabled = v) },
-                onStartLastfmAuth = viewModel::startLastfmAuth,
-                onCompleteLastfmAuth = viewModel::completeLastfmAuth,
-                onDisconnectLastfm = viewModel::disconnectLastfm,
-                onLastfmScrobblePercentChange = { p -> viewModel.updateSettings(lastfmScrobblePercent = p) },
-                onSongCacheEnabledChange = { v -> viewModel.updateSettings(songCacheEnabled = v) },
-                onOpenEqualizerClick = { viewModel.navigateTo("/settings/equalizer") },
-                onDownloadQualityChange = { q -> viewModel.updateSettings(downloadAudioQuality = q) },
-                onDownloadDolbyAtmosChange = { v -> viewModel.updateSettings(downloadDolbyAtmos = v) },
-                onStorefrontChange = { sf -> viewModel.updateSettings(storefront = sf) },
-            )
-        }
-
-        cleanRoute == "/library" -> LibraryScreen(
-            page = state.pages["/library"],
-            isAuthenticated = state.isAuthenticated,
-            loading = state.loadingRoutes.contains("/library"),
-            syncStage = state.syncStage,
-            pins = state.pins,
-            onCollapseFractionChange = onCollapseFractionChange,
-            onRefresh = viewModel::refreshCurrentRoute,
-            onSignInClick = { viewModel.setSignInSheetVisible(true) },
-            onCategoryClick = viewModel::navigateTo,
-            onNewPlaylistClick = {
-                if (state.isAuthenticated) {
-                    viewModel.setNewPlaylistDialogVisible(true)
-                } else {
-                    viewModel.setSignInSheetVisible(true)
-                }
-            },
-            onItemClick = { item ->
-                if (item.routePath.isNotBlank()) viewModel.navigateTo(item.routePath)
-            },
-            onPinClick = { pin ->
-                if (pin.routePath.isNotBlank()) viewModel.navigateTo(pin.routePath)
-            },
-        )
-
-        cleanRoute == "/search" -> SearchScreen(
-            query = state.searchQuery,
-            scope = state.searchScope,
-            isSearchActive = state.isSearchActive,
-            hasActiveResults = state.activeSearchRoute != null,
-            suggestions = state.searchSuggestions,
-            recentSearchItems = state.recentSearchItems,
-            landingPage = state.pages["/search"],
-            resultsPage = state.activeSearchRoute?.let { state.pages[it] },
-            loading = state.loadingRoutes.contains(state.activeSearchRoute ?: "/search"),
-            error = state.routeErrors[state.activeSearchRoute ?: "/search"],
-            isAuthenticated = state.isAuthenticated,
-            userAvatarUrl = state.userAvatarUrl,
-            onAccountClick = { viewModel.setMoreSheetVisible(true) },
-            currentTrackId = state.nowPlaying?.track?.id,
-            onCollapseFractionChange = onCollapseFractionChange,
-            onSearchActiveChange = viewModel::setSearchActive,
-            onExitSearch = viewModel::exitSearch,
-            onQueryChange = viewModel::updateSearchQuery,
-            onSubmit = { viewModel.submitSearch() },
-            onSuggestionClick = viewModel::selectSearchSuggestion,
-            onRecentItemClick = viewModel::activateRecentSearchItem,
-            onRemoveRecentItem = viewModel::removeRecentSearchItem,
-            onClearRecentSearches = viewModel::clearRecentSearches,
-            onScopeChange = viewModel::setSearchScope,
-            onRetry = viewModel::refreshCurrentRoute,
-            onSignInClick = { viewModel.setSignInSheetVisible(true) },
-            onItemClick = { item ->
-                viewModel.recordRecentSearchLockup(item)
-                if (item.routePath.isNotBlank()) viewModel.navigateTo(item.routePath)
-            },
-            onSeeAllClick = viewModel::navigateTo,
-            onTrackClick = { track, queue ->
-                viewModel.recordRecentSearchTrack(track)
-                viewModel.playTrack(track, queue)
-            },
-            onTrackMoreClick = viewModel::openTrackMenu,
-            onPlayStation = { item ->
-                viewModel.recordRecentSearchLockup(item)
-                viewModel.playStation(item.id, item.title)
-            },
-            animatedArt = state.settings.animatedArt,
-            reducedMotion = state.settings.reducedMotion,
-        )
-
-        else -> CatalogTabScreen(
-            route = route,
-            fallbackTitle = state.currentTab.label,
-            page = state.pages[route],
-            loading = state.loadingRoutes.contains(route),
-            error = state.routeErrors[route],
-            showSignInCard = cleanRoute == "/home" && !state.isAuthenticated,
-            currentTrackId = state.nowPlaying?.track?.id,
-            syncStage = state.syncStage,
-            librarySongsHasMore = state.librarySongsHasMore,
-            librarySongsLoadingMore = state.librarySongsLoadingMore,
-            librarySongsSortKey = state.librarySongsSortKey,
-            librarySongsSortAsc = state.librarySongsSortAsc,
-            onCollapseFractionChange = onCollapseFractionChange,
-            onRetry = viewModel::refreshCurrentRoute,
-            onSignInClick = { viewModel.setSignInSheetVisible(true) },
-            onBrowseNewClick = { viewModel.selectTab(NavTab.New) },
-            onChartFilterChange = viewModel::applyChartFilter,
-            onItemClick = { item ->
-                if (item.routePath.isNotBlank()) viewModel.navigateTo(item.routePath)
-            },
-            onSeeAllClick = viewModel::navigateTo,
-            onTrackClick = viewModel::playTrack,
-            onTrackMoreClick = viewModel::openTrackMenu,
-            onPlayAll = viewModel::playAll,
-            onPlayShuffled = viewModel::playShuffled,
-            onLibrarySongsSortChange = { key, asc ->
-                viewModel.loadLibrarySongsWindow(0, key, asc)
-            },
-            onLoadMoreLibrarySongs = {
-                viewModel.loadLibrarySongsWindow(
-                    offset = state.pages[route]?.tracks?.size ?: 0,
-                    sortKey = state.librarySongsSortKey,
-                    ascending = state.librarySongsSortAsc,
-                )
-            },
-            onNewPlaylistClick = {
-                if (state.isAuthenticated) {
-                    viewModel.setNewPlaylistDialogVisible(true)
-                } else {
-                    viewModel.setSignInSheetVisible(true)
-                }
-            },
-            onPlayStation = { item ->
-                viewModel.playStation(item.id, item.title)
-            },
-            animatedArt = state.settings.animatedArt,
-            reducedMotion = state.settings.reducedMotion,
-        )
+    }
     }
 }
 
-private fun shareUrl(context: Context, title: String, url: String) {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, title)
-        putExtra(Intent.EXTRA_TEXT, url)
-    }
-    context.startActivity(Intent.createChooser(send, title))
-}
