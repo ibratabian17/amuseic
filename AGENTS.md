@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guardrails and architectural rules for AI coding agents working in **AMuseic** (Rust 2024 workspace + Qt 6 / QML desktop client).
+Guardrails and architectural rules for AI coding agents working in **AMuseic** (Rust 2024 workspace + Qt 6 / QML desktop client + Kotlin / Jetpack Compose Android client).
 
 ## 1. Workflow & Git Discipline
 
@@ -9,8 +9,8 @@ Guardrails and architectural rules for AI coding agents working in **AMuseic** (
 - **Keep docs in sync:** When changing user-facing behavior, settings, keyboard shortcuts, build prerequisites, or crate/rendering architecture, update the affected guide under `docs/` or `README.md`. Add a new doc file only when asked.
 - **Git actions need approval:** Commit, push, open a PR, merge, or rewrite history only when the user explicitly asks.
 - **Surface real errors:** Read values from user/system settings and let a missing one fail visibly. Placeholder values, hardcoded fallback defaults (e.g. `"en"` or `"us"` storefront/locale) and workarounds that mask errors hide bugs.
-- **Comments explain why:** Default to no comment. In Rust, QML, JS and C++, add one only where the code alone can't carry a non-obvious invariant or workaround: one line, two at most when the second carries a distinct fact. State the constraint itself, not the history or the because-chain behind it. Keep existing comments you aren't changing, including QML `@style`/`@slot` directives. When writing or cleaning up comments, follow [`.agents/skills/amuseic-deslop/SKILL.md`](.agents/skills/amuseic-deslop/SKILL.md).
-- **Verify cross-platform impact:** AMuseic targets macOS (`arm64`, `x86_64`), Linux (`x86_64`, `aarch64`), and Windows (`x64`, `arm64`). Gate OS-specific code with `#[cfg(target_os = ...)]` and keep shared paths/APIs portable.
+- **Comments explain why:** Default to no comment. In Rust, QML, JS, Kotlin and C++, add one only where the code alone can't carry a non-obvious invariant or workaround: one line, two at most when the second carries a distinct fact. State the constraint itself, not the history or the because-chain behind it. Keep existing comments you aren't changing, including QML `@style`/`@slot` directives. When writing or cleaning up comments, follow [`.agents/skills/amuseic-deslop/SKILL.md`](.agents/skills/amuseic-deslop/SKILL.md).
+- **Verify cross-platform impact:** AMuseic targets macOS (`arm64`, `x86_64`), Linux (`x86_64`, `aarch64`), Windows (`x64`, `arm64`), and Android (`arm64-v8a`, `x86_64`, API 26+). Gate OS-specific code with `#[cfg(target_os = ...)]` and keep shared paths/APIs portable.
 
 ## 2. Crate Boundaries
 
@@ -23,11 +23,14 @@ Workspace crates live under `crates/` (see `docs/architecture.md`):
 | `amuseic-musickit` | Account/session state, player controller, queue, preemption, offline cache/downloads | QML or rendering |
 | `amuseic-playback` | Native HLS, decoding, FairPlay/Widevine/CENC/CBCS, DSP/EQ/Sound Check, Sing Mode (ONNX/CoreML), media controls, Cast/AirPlay/DLNA | `amuseic-app` UI logic |
 | `amuseic-lyrics` | Lyrics parsing, sync, romanization, YouLyPlus & yourLyrics Qt renderers | `amuseic-api` or player queue |
-| `amuseic-apple-auth` | Apple authentication client/transport/storage & C++ FFI | `amuseic-app` UI |
-| `amuseic-auth-helper` | Separate webview executable for Apple sign-in | Main app binary |
-| `amuseic-app` | `AMuseic` binary, `cxx-qt` bridge, Qt 6/QML UI, shaders, settings, Discord/Last.fm/Wrapper integrations | Domain business logic |
+| `amuseic-engine` | Qt-free headless state, settings, player/page/lyrics orchestration, integrations | Qt / QML or Android UI types |
+| `amuseic-apple-auth` | Apple authentication client/transport/storage & C++ FFI | `amuseic-app` / Android UI |
+| `amuseic-auth-helper` | Separate desktop webview executable for Apple sign-in | Main app binary |
+| `amuseic-android` | Rust JNI bridge wrapping `amuseic-engine` for Android | Desktop / Qt types |
+| `amuseic-app` | `AMuseic` binary, `cxx-qt` bridge, Qt 6/QML UI, shaders, desktop settings & integrations | Domain business logic |
+| `android/` | Kotlin / Jetpack Compose (Material 3 Expressive) UI, Media3 ExoPlayer, OpenGL ES 3.0 shaders | Domain business logic |
 
-Put new logic in the crate that owns its domain. `amuseic-app` and QML only wire that logic to the UI.
+Put new logic in the crate that owns its domain. `amuseic-app`/QML and `android/` only wire that logic to the UI.
 
 ## 3. Rust & `cxx-qt` Bridge Rules
 

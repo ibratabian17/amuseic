@@ -5,7 +5,7 @@
 ![Linux x86_64 | aarch64](https://img.shields.io/badge/Linux-x86__64%20%7C%20aarch64-lightgrey)
 ![Windows x64 | arm64](https://img.shields.io/badge/Windows-x64%20%7C%20arm64-lightgrey)
 
-A native Apple Music desktop client built with Rust and Qt 6, with synchronized lyrics and **Sing Mode**, which reduces vocals in the playing track so you can sing along.
+A native Apple Music client for desktop (Rust + Qt 6) and Android (Rust JNI + Jetpack Compose / Material 3 Expressive), with synchronized lyrics and **Sing Mode**, which reduces vocals in the playing track so you can sing along.
 
 ![AMuseic banner](docs/amuseic-image.png)
 
@@ -89,13 +89,25 @@ sudo apt install build-essential cmake clang lld pkg-config \
 
 **Windows (x64 & arm64 — Developer PowerShell for VS 2022)**
 ```powershell
-# Requires Visual Studio 2022 (Desktop development with C++), Rust (MSVC), Qt 6.7+ MSVC, and WebView2
+# Requires Visual Studio 2022 (Desktop development with C++), CMake 3.24+, Rust (MSVC), Qt 6.7+ MSVC, and WebView2
 .\build.ps1 doctor
 .\build.ps1 build --release
 .\build.ps1 bundle --release  # outputs target\AMuseic-windows\ and target\AMuseic-windows.zip
 ```
 
-If Qt tools aren't on `PATH`, set `QMAKE=/path/to/qmake6` and `QSB_PATH=/path/to/qsb` (or `$env:QMAKE` / `$env:QSB_PATH` on Windows). See [Installation](docs/installation.md) for full per-platform instructions, `aqtinstall` commands, and bundling details.
+**Android (arm64-v8a & x86_64 — Android 8.0 / API 26+)**
+```sh
+# Requires Android SDK (ANDROID_HOME), Android NDK, JDK 17+ (or Android Studio JBR), Python 3, and cargo-ndk
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install cargo-ndk
+
+./build.sh doctor
+./build.sh android              # builds Rust JNI libs, syncs assets, and outputs debug APK
+./build.sh android --benchmark  # release Rust + R8 minified APK signed with debug key
+./build.sh android --release    # release APK (requires AMUSEIC_KEYSTORE_* env vars)
+```
+
+If Qt tools aren't on `PATH`, set `QMAKE=/path/to/qmake6` and `QSB_PATH=/path/to/qsb` (or `$env:QMAKE` / `$env:QSB_PATH` on Windows). See [Installation](docs/installation.md) for full per-platform instructions, `aqtinstall` commands, Android signing/incremental commands, and bundling details.
 
 ## Quick start
 
@@ -129,7 +141,7 @@ macOS menus add more, including `⌘1`–`⌘5` for Home/New/Radio/Library/Searc
 
 **Is Sing Mode a karaoke catalog?** No. It processes the current track to reduce vocals and doesn't guarantee complete removal.
 
-**Which platforms are supported?** macOS (arm64, x86_64), Linux (x86_64, aarch64), and Windows (x64, arm64). Build and bundle helpers are provided for macOS/Linux (`build.sh`) and Windows (`build.ps1`).
+**Which platforms are supported?** Desktop: macOS (`arm64`, `x86_64`), Linux (`x86_64`, `aarch64`), and Windows (`x64`, `arm64`). Mobile: Android 8.0+ (`arm64-v8a`, `x86_64`, built from source via `./build.sh android`). Build and bundle helpers are provided for macOS/Linux (`build.sh`) and Windows (`build.ps1`).
 
 More help: [FAQ](docs/faq.md) and [troubleshooting](docs/troubleshooting.md).
 
