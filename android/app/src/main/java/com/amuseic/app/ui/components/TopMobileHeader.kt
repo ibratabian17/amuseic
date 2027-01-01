@@ -1,61 +1,51 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
-
 package com.amuseic.app.ui.components
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
+import com.amuseic.app.ui.theme.LocalReducedMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.amuseic.app.R
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 
-internal val FloatingBarElementSize = 48.dp
-internal val FloatingBarElementShadow = 4.dp
+internal val FloatingBarElementSize = 56.dp
+internal val FloatingBarElementShadow = 0.dp
 
 /**
- * Material 3 Expressive Floating Top Bar inspired by Metrolist's FloatingTopAppBar,
- * tailored to AMuseic's palette and branding:
- * - Root tabs: a 48dp floating CircleShape title pill (with subtle brand note + emphasized title)
- *   followed by separate 48dp floating circular action buttons (New Playlist on Library, Account).
- * - Subpages / Detail screens: a 48dp floating circular Back button, a scroll-revealed floating
- *   title pill (unobstructed at rest so detail hero artwork shines), and a contextual right circle button.
+ * Material 3 Expressive Top App Bar:
+ * - Emphasized display/headline typography (headlineSmallEmphasized on root tabs, titleLargeEmphasized on subpages)
+ * - Expressive motionScheme color fill on scroll to separate from scrolling content
+ * - Native M3E morphing FilledTonalIconButton (IconButtonDefaults.shapes())
+ * - Organic MaterialShapes.Cookie9Sided account avatar badge
  */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TopMobileHeader(
     canGoBack: Boolean,
@@ -72,237 +62,166 @@ fun TopMobileHeader(
 ) {
     val colors = LocalAmuseicColors.current
     val scheme = MaterialTheme.colorScheme
+    val reducedMotion = LocalReducedMotion.current
     val effectiveDark = if (hasAmbientBg) isDarkAmbient else colors.isDark
     val clamped = collapseFraction.coerceIn(0f, 1f)
     val isRootBar = !canGoBack
-    val subpageTitleAlpha = ((clamped - 0.30f) / 0.70f).coerceIn(0f, 1f)
+    val scrolled = clamped > 0.08f
+    val subpageTitleAlpha = clamped
 
-    val pillContainer by animateColorAsState(
+    val barContainerColor by animateColorAsState(
         targetValue = when {
-            hasAmbientBg && effectiveDark -> Color(0xFF1E1E26)
-            hasAmbientBg && !effectiveDark -> Color(0xFFF3F3F8)
-            else -> scheme.surfaceContainerHigh
+            isRootBar && scrolled -> scheme.surfaceContainer
+            isRootBar -> scheme.background
+            hasAmbientBg && scrolled -> scheme.surfaceContainer
+            hasAmbientBg -> Color.Transparent
+            scrolled -> scheme.surfaceContainer
+            else -> scheme.background
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "floatingTopBarSurface",
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "topAppBarBg",
     )
-    val primaryContentColor = when {
-        hasAmbientBg && effectiveDark -> Color.White
-        hasAmbientBg && !effectiveDark -> Color(0xFF14141A)
+    val contentColor = when {
+        hasAmbientBg && !scrolled && effectiveDark -> Color.White
+        hasAmbientBg && !scrolled && !effectiveDark -> Color(0xFF14141A)
         else -> scheme.onSurface
     }
-    val secondaryContentColor = when {
-        hasAmbientBg && effectiveDark -> Color.White.copy(alpha = 0.88f)
-        hasAmbientBg && !effectiveDark -> Color(0xFF14141A).copy(alpha = 0.82f)
+    val actionIconColor = when {
+        hasAmbientBg && !scrolled && effectiveDark -> Color.White
+        hasAmbientBg && !scrolled && !effectiveDark -> Color(0xFF14141A)
         else -> scheme.onSurfaceVariant
     }
+    val subtleScrim = hasAmbientBg && !scrolled
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (isRootBar) {
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(FloatingBarElementSize),
-                shape = CircleShape,
-                color = pillContainer,
-                contentColor = primaryContentColor,
-                shadowElevation = FloatingBarElementShadow,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    TopAppBar(
+        modifier = modifier,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = barContainerColor,
+            scrolledContainerColor = barContainerColor,
+            navigationIconContentColor = contentColor,
+            titleContentColor = contentColor,
+            actionIconContentColor = actionIconColor,
+        ),
+        navigationIcon = {
+            if (!isRootBar) {
+                FilledTonalIconButton(
+                    onClick = onBackClick,
+                    shapes = IconButtonDefaults.shapes(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = if (subtleScrim) {
+                            if (effectiveDark) Color(0x66000000) else Color(0x73FFFFFF)
+                        } else {
+                            scheme.surfaceContainerHigh
+                        },
+                        contentColor = contentColor,
+                    ),
+                    modifier = Modifier.padding(start = 4.dp),
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_brand_music_note),
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = collapsedTitle,
-                        style = MaterialTheme.typography.titleLargeEmphasized,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = primaryContentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        imageVector = AmuseicIcons.Back,
+                        contentDescription = "Back",
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
-
-            if (onNewPlaylistClick != null) {
-                FloatingTopBarCircleButton(
-                    iconRes = R.drawable.ic_actions_new_playlist,
-                    contentDescription = "New Playlist",
-                    onClick = onNewPlaylistClick,
-                    containerColor = scheme.primaryContainer,
-                    contentColor = scheme.onPrimaryContainer,
+        },
+        title = {
+            if (isRootBar) {
+                Text(
+                    text = collapsedTitle,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else if (collapsedTitle.isNotBlank()) {
+                Text(
+                    text = collapsedTitle,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer { alpha = subpageTitleAlpha },
                 )
             }
-
-            FloatingTopBarAccountButton(
-                avatarUrl = userAvatarUrl,
-                containerColor = pillContainer,
-                contentColor = secondaryContentColor,
-                onClick = onMoreClick,
-            )
-        } else {
-            FloatingTopBarCircleButton(
-                iconRes = R.drawable.ic_am_chevron_left,
-                contentDescription = "Back",
-                onClick = onBackClick,
-                containerColor = pillContainer,
-                contentColor = primaryContentColor,
-            )
-
-            if (collapsedTitle.isNotBlank() && subpageTitleAlpha > 0.01f) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(FloatingBarElementSize)
-                        .graphicsLayer {
-                            alpha = subpageTitleAlpha
-                            val s = 0.94f + 0.06f * subpageTitleAlpha
-                            scaleX = s
-                            scaleY = s
-                            translationY = (1f - subpageTitleAlpha) * (-6).dp.toPx()
-                        },
-                    shape = CircleShape,
-                    color = pillContainer,
-                    contentColor = primaryContentColor,
-                    shadowElevation = FloatingBarElementShadow * subpageTitleAlpha,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+        },
+        actions = {
+            if (isRootBar) {
+                if (onNewPlaylistClick != null) {
+                    FilledTonalIconButton(
+                        onClick = onNewPlaylistClick,
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = scheme.secondaryContainer,
+                            contentColor = scheme.onSecondaryContainer,
+                        ),
                     ) {
-                        Text(
-                            text = collapsedTitle,
-                            style = MaterialTheme.typography.titleMediumEmphasized,
-                            fontWeight = FontWeight.Bold,
-                            color = primaryContentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                        Icon(
+                            imageVector = AmuseicIcons.NewPlaylist,
+                            contentDescription = "New Playlist",
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-
-            if (isDetailRoute) {
-                FloatingTopBarCircleButton(
-                    iconRes = R.drawable.ic_actions_more,
-                    contentDescription = "More",
+                FloatingTopBarAccountButton(
+                    avatarUrl = userAvatarUrl,
+                    containerColor = scheme.tertiaryContainer,
+                    contentColor = scheme.onTertiaryContainer,
                     onClick = onMoreClick,
-                    containerColor = pillContainer,
-                    contentColor = primaryContentColor,
+                    modifier = Modifier.padding(end = 4.dp),
                 )
+            } else if (isDetailRoute) {
+                FilledTonalIconButton(
+                    onClick = onMoreClick,
+                    shapes = IconButtonDefaults.shapes(),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = if (subtleScrim) {
+                            if (effectiveDark) Color(0x66000000) else Color(0x73FFFFFF)
+                        } else {
+                            scheme.surfaceContainerHigh
+                        },
+                        contentColor = actionIconColor,
+                    ),
+                    modifier = Modifier.padding(end = 4.dp),
+                ) {
+                    Icon(
+                        imageVector = AmuseicIcons.MoreVert,
+                        contentDescription = "More",
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             } else {
-                Spacer(modifier = Modifier.width(FloatingBarElementSize))
+                Spacer(modifier = Modifier.width(8.dp))
             }
-        }
-    }
+        },
+    )
 }
 
-@Composable
-internal fun FloatingTopBarCircleButton(
-    @DrawableRes iconRes: Int,
-    contentDescription: String,
-    onClick: () -> Unit,
-    containerColor: Color,
-    contentColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val corner by animateDpAsState(
-        targetValue = if (pressed) 14.dp else 24.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "floatingBtnCorner",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "floatingBtnScale",
-    )
-
-    Surface(
-        onClick = onClick,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(corner),
-        color = containerColor,
-        contentColor = contentColor,
-        shadowElevation = FloatingBarElementShadow,
-        modifier = modifier
-            .size(FloatingBarElementSize)
-            .scale(scale),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = contentDescription,
-                tint = contentColor,
-                modifier = Modifier.size(21.dp),
-            )
-        }
-    }
-}
-
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FloatingTopBarAccountButton(
     avatarUrl: String,
     containerColor: Color,
     contentColor: Color,
+    shadowElevation: androidx.compose.ui.unit.Dp = 0.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val corner by animateDpAsState(
-        targetValue = if (pressed) 14.dp else 24.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "floatingAccountCorner",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "floatingAccountScale",
-    )
-
-    Surface(
+    val avatarShape = MaterialShapes.Cookie9Sided.toShape()
+    IconButton(
         onClick = onClick,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(corner),
-        color = containerColor,
-        contentColor = contentColor,
-        shadowElevation = FloatingBarElementShadow,
-        modifier = modifier
-            .size(FloatingBarElementSize)
-            .scale(scale),
+        shapes = IconButtonDefaults.shapes(),
+        modifier = modifier.size(48.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(avatarShape)
+                .background(containerColor),
+            contentAlignment = Alignment.Center,
+        ) {
             if (avatarUrl.isNotBlank()) {
                 AsyncImage(
                     model = avatarUrl,
@@ -312,10 +231,10 @@ fun FloatingTopBarAccountButton(
                 )
             } else {
                 Icon(
-                    painter = painterResource(R.drawable.ic_nav_account),
+                    imageVector = AmuseicIcons.Account,
                     contentDescription = "Account",
                     tint = contentColor,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

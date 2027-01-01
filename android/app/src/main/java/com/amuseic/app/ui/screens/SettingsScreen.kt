@@ -29,6 +29,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -37,7 +38,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,8 +61,10 @@ import androidx.compose.ui.unit.dp
 import com.amuseic.app.R
 import com.amuseic.app.bridge.SettingsUi
 import com.amuseic.app.ui.amuseicString
+import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveConnectedButtonGroup
 import com.amuseic.app.ui.components.ExpressiveSegmentedCard
+import com.amuseic.app.ui.components.ExpressiveSwitch
 import com.amuseic.app.ui.theme.AmuseicAccentPreset
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 import kotlin.math.roundToInt
@@ -234,14 +237,14 @@ fun SettingsScreen(
                 SettingsSegmentedSection(title = "Playback") {
                     ExpressiveSegmentedCard(index = 0, count = 3, onClick = { onOpenCategory("playback") }) {
                         SettingsActionRowContent(
-                            iconRes = R.drawable.ic_player_play,
+                            icon = AmuseicIcons.Play,
                             title = amuseicString(R.string.amuseic_settings_audio_sectiontitle),
                             subtitle = audioQualityLabel(settings.audioQuality),
                         )
                     }
                     ExpressiveSegmentedCard(index = 1, count = 3, onClick = onOpenEqualizerClick) {
                         SettingsActionRowContent(
-                            iconRes = R.drawable.ic_player_waveform,
+                            icon = AmuseicIcons.Equalizer,
                             title = amuseicString(R.string.amuseic_settings_nav_equalizer),
                             subtitle = if (settings.eqEnabled) {
                                 "On · ${settings.eqPreset}"
@@ -252,7 +255,7 @@ fun SettingsScreen(
                     }
                     ExpressiveSegmentedCard(index = 2, count = 3, onClick = { onOpenCategory("lyrics") }) {
                         SettingsActionRowContent(
-                            iconRes = R.drawable.ic_player_lyrics,
+                            icon = AmuseicIcons.LyricsFilled,
                             title = amuseicString(R.string.ase_web_music_mediacomponents_lyrics_header),
                             subtitle = lyricsSubtitle,
                         )
@@ -284,21 +287,21 @@ fun SettingsScreen(
                 SettingsSegmentedSection(title = "General") {
                     ExpressiveSegmentedCard(index = 0, count = 3, onClick = { onOpenCategory("general") }) {
                         SettingsActionRowContent(
-                            iconRes = R.drawable.ic_actions_info,
+                            icon = AmuseicIcons.Tune,
                             title = "General",
                             subtitle = storefrontLabel(settings.storefront),
                         )
                     }
                     ExpressiveSegmentedCard(index = 1, count = 3, onClick = { onOpenCategory("appearance") }) {
                         SettingsActionRowContent(
-                            iconRes = R.drawable.ic_actions_sparkles,
+                            icon = AmuseicIcons.Appearance,
                             title = amuseicString(R.string.amuseic_settings_nav_appearance),
                             subtitle = "$themeLabel · $accentLabel",
                         )
                     }
                     ExpressiveSegmentedCard(index = 2, count = 3, onClick = { onOpenCategory("integrations") }) {
                         SettingsActionRowContent(
-                            iconRes = R.drawable.ic_actions_share,
+                            icon = AmuseicIcons.Share,
                             title = "Integrations",
                             subtitle = integrationsSubtitle,
                         )
@@ -315,7 +318,7 @@ fun SettingsScreen(
                 SettingsSegmentedSection(title = "Advanced") {
                     ExpressiveSegmentedCard(index = 0, count = 1, onClick = { onOpenCategory("storage") }) {
                         SettingsActionRowContent(
-                            iconRes = R.drawable.ic_library_downloads,
+                            icon = AmuseicIcons.Storage,
                             title = "Downloads & Storage",
                             subtitle = storageSubtitle,
                         )
@@ -594,7 +597,7 @@ fun SettingsScreen(
                                     onClick = { showLyricsProviderPicker = true },
                                 ) {
                                     SettingsActionRowContent(
-                                        iconRes = R.drawable.ic_player_lyrics,
+                                        icon = AmuseicIcons.LyricsFilled,
                                         title = "Preferred Provider",
                                         subtitle = providerLabel,
                                     )
@@ -708,7 +711,7 @@ fun SettingsScreen(
                                 onClick = { showStorefrontPicker = true },
                             ) {
                                 SettingsActionRowContent(
-                                    iconRes = R.drawable.ic_actions_info,
+                                    icon = AmuseicIcons.Info,
                                     title = "Country / Region",
                                     subtitle = storefrontLabel(settings.storefront),
                                 )
@@ -1154,32 +1157,32 @@ fun SettingsScreen(
                                 syncStage.lowercase() !in setOf("idle", "ready", "done", "complete", "error")
                             ExpressiveSegmentedCard(index = 1, count = 6, onClick = onSyncLibraryClick) {
                                 SettingsActionRowContent(
-                                    iconRes = R.drawable.ic_actions_refresh,
+                                    icon = AmuseicIcons.Sync,
                                     title = amuseicString(R.string.amuseic_librarysync_syncnow),
                                     subtitle = if (activelySyncing) "Syncing: $syncStage" else null,
                                 )
                             }
                             ExpressiveSegmentedCard(index = 2, count = 6, onClick = onClearLyricsCacheClick) {
                                 SettingsActionRowContent(
-                                    iconRes = R.drawable.ic_player_lyrics,
+                                    icon = AmuseicIcons.LyricsOutlined,
                                     title = amuseicString(R.string.amuseic_settings_lyrics_clear),
                                 )
                             }
                             ExpressiveSegmentedCard(index = 3, count = 6, onClick = onClearArtworkCacheClick) {
                                 SettingsActionRowContent(
-                                    iconRes = R.drawable.ic_actions_sparkles,
+                                    icon = AmuseicIcons.Sparkles,
                                     title = "Clear Animated Artwork Cache",
                                 )
                             }
                             ExpressiveSegmentedCard(index = 4, count = 6, onClick = onClearSongCacheClick) {
                                 SettingsActionRowContent(
-                                    iconRes = R.drawable.ic_actions_trash,
+                                    icon = AmuseicIcons.Delete,
                                     title = "Clear Song Cache",
                                 )
                             }
                             ExpressiveSegmentedCard(index = 5, count = 6, onClick = onClearAllDownloadsClick) {
                                 SettingsActionRowContent(
-                                    iconRes = R.drawable.ic_actions_trash,
+                                    icon = AmuseicIcons.Delete,
                                     title = "Clear All Offline Downloads",
                                 )
                             }
@@ -1261,10 +1264,10 @@ fun SettingsScreen(
                                 }
                                 if (selected) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_status_checkmark_circle),
+                                        imageVector = AmuseicIcons.CheckCircle,
                                         contentDescription = "Selected",
                                         tint = scheme.primary,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }
@@ -1336,10 +1339,10 @@ fun SettingsScreen(
                                 )
                                 if (selected) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_status_checkmark_circle),
+                                        imageVector = AmuseicIcons.CheckCircle,
                                         contentDescription = "Selected",
                                         tint = scheme.primary,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }
@@ -1391,6 +1394,7 @@ private fun ScrobblePercentSlider(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsSegmentedSection(
     title: String,
@@ -1400,8 +1404,7 @@ internal fun SettingsSegmentedSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.labelLargeEmphasized,
             color = scheme.primary,
             modifier = Modifier.padding(horizontal = 8.dp),
         )
@@ -1411,6 +1414,7 @@ internal fun SettingsSegmentedSection(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsSwitchRowContent(
     title: String,
@@ -1441,8 +1445,7 @@ internal fun SettingsSwitchRowContent(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.bodyLargeEmphasized,
                 color = scheme.onSurface,
             )
             if (!subtitle.isNullOrBlank()) {
@@ -1453,7 +1456,7 @@ internal fun SettingsSwitchRowContent(
                 )
             }
         }
-        Switch(
+        ExpressiveSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
         )
@@ -1497,7 +1500,7 @@ private fun QualityRadioRowContent(
 
 @Composable
 internal fun SettingsActionRowContent(
-    iconRes: Int,
+    icon: ImageVector,
     title: String,
     subtitle: String? = null,
 ) {
@@ -1511,16 +1514,16 @@ internal fun SettingsActionRowContent(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .clip(CircleShape)
-                .background(scheme.primaryContainer),
+                .background(scheme.secondaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(iconRes),
+                imageVector = icon,
                 contentDescription = null,
-                tint = scheme.onPrimaryContainer,
-                modifier = Modifier.size(19.dp),
+                tint = scheme.onSecondaryContainer,
+                modifier = Modifier.size(22.dp),
             )
         }
         Column(
@@ -1542,10 +1545,10 @@ internal fun SettingsActionRowContent(
             }
         }
         Icon(
-            painter = painterResource(R.drawable.ic_am_chevron_right),
+            imageVector = AmuseicIcons.ChevronRight,
             contentDescription = null,
-            tint = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.size(16.dp),
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
         )
     }
 }

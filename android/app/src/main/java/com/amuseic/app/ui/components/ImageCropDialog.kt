@@ -24,13 +24,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,7 +120,7 @@ fun ImageCropDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             color = colorScheme.surfaceContainerHigh,
             modifier = Modifier
                 .fillMaxWidth()
@@ -134,18 +137,20 @@ fun ImageCropDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
                         color = colorScheme.onSurface,
                     )
+                    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                     TextButton(
                         onClick = {
                             zoom = 1f
                             offsetX = 0f
                             offsetY = 0f
                         },
+                        shapes = ButtonDefaults.shapes(),
                         enabled = !cropping && bitmap != null && (zoom > 1.01f || offsetX != 0f || offsetY != 0f),
                     ) {
                         Text("Reset")
@@ -156,7 +161,7 @@ fun ImageCropDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(MaterialTheme.shapes.largeIncreased)
                         .background(Color(0xFF0E0E12))
                         .onSizeChanged { viewportSize = it }
                         .pointerInput(bitmap, viewportSize) {
@@ -277,16 +282,25 @@ fun ImageCropDialog(
                             color = colorScheme.onSurface,
                         )
                     }
+                    val zoomSliderState = rememberSliderState(
+                        value = ((zoom - 1f) / 3f).coerceIn(0f, 1f),
+                    )
+                    LaunchedEffect(zoom) {
+                        val target = ((zoom - 1f) / 3f).coerceIn(0f, 1f)
+                        if (zoomSliderState.value != target) {
+                            zoomSliderState.value = target
+                        }
+                    }
                     Slider(
-                        value = zoom,
-                        onValueChange = { nextZoom ->
+                        state = zoomSliderState,
+                        onValueChange = { frac ->
+                            val nextZoom = 1f + frac.coerceIn(0f, 1f) * 3f
                             val ratio = if (zoom > 0f) nextZoom / zoom else 1f
                             val (cx, cy) = clampOffsets(nextZoom, offsetX * ratio, offsetY * ratio)
                             zoom = nextZoom
                             offsetX = cx
                             offsetY = cy
                         },
-                        valueRange = 1f..4f,
                         enabled = !cropping && bitmap != null,
                     )
                 }
@@ -295,14 +309,16 @@ fun ImageCropDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                     OutlinedButton(
                         onClick = onDismiss,
                         enabled = !cropping,
-                        shape = CircleShape,
+                        shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("Cancel")
                     }
+                    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                     Button(
                         onClick = {
                             val bmp = bitmap ?: return@Button
@@ -330,17 +346,16 @@ fun ImageCropDialog(
                             }
                         },
                         enabled = !cropping && bitmap != null,
-                        shape = CircleShape,
+                        shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.weight(1f),
                     ) {
                         if (cropping) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
+                            ExpressiveLoadingIndicator(
                                 color = colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         } else {
-                            Text("Use Photo", fontWeight = FontWeight.Bold)
+                            Text("Use Photo", style = MaterialTheme.typography.labelLargeEmphasized)
                         }
                     }
                 }

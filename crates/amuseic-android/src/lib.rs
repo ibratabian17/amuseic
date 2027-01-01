@@ -2015,40 +2015,59 @@ fn spawn_load_lyrics(song_id: String) {
     });
 }
 
-fn spawn_session_restore() {
+fn restore_local_session_sync() -> bool {
     let client = Arc::clone(shared_client());
     let sk = Arc::clone(shared_storekit());
-    shared_runtime().spawn(async move {
-        if let Ok(dev) = client.developer_token(false).await {
-            sk.set_developer_token(dev).await;
-            shared_controller().record_online_checkin();
-        }
+    shared_runtime().block_on(async move {
         let status = sk.authorization_status().await;
         let ut = sk.user_token().await;
         if let Some(tok) = ut.filter(|_| status.is_authorized()) {
             let sf = sk.storefront_country_code().await;
             set_shared_storefront(&sf);
             client.set_user_token(Some(tok)).await;
-            sync_storefront_supported_languages(&client).await;
             let (eff_sf, eff_lang) = current_locale();
             shared_controller().set_locale(&eff_sf, &eff_lang).await;
             mark_session_boot_ready();
-            spawn_library_sync(false);
-            emit_auth_state(
-                false,
-                false,
-                true,
-                String::new(),
-                None,
-                eff_sf.clone(),
-                eff_lang.clone(),
-            );
-            let summary = sk.me().await.ok();
-            emit_auth_state(false, false, true, String::new(), summary, eff_sf, eff_lang);
+            emit_auth_state(false, false, true, String::new(), None, eff_sf, eff_lang);
+            true
         } else {
             mark_session_boot_ready();
             let (eff_sf, eff_lang) = current_locale();
             emit_auth_state(false, false, false, String::new(), None, eff_sf, eff_lang);
+            false
+        }
+    })
+}
+
+fn spawn_session_restore(was_authorized: bool) {
+    let client = Arc::clone(shared_client());
+    let sk = Arc::clone(shared_storekit());
+    shared_runtime().spawn(async move {
+        if was_authorized {
+            spawn_library_sync(false);
+        }
+        let Ok(dev) = client.developer_token(false).await else {
+            return;
+        };
+        if dev.trim().is_empty() {
+            return;
+        }
+        sk.set_developer_token(dev).await;
+        shared_controller().record_online_checkin();
+
+        let status = sk.authorization_status().await;
+        let ut = sk.user_token().await;
+        if ut.filter(|_| status.is_authorized()).is_some() {
+            sync_storefront_supported_languages(&client).await;
+            let (eff_sf, eff_lang) = current_locale();
+            shared_controller().set_locale(&eff_sf, &eff_lang).await;
+            let summary = sk.me().await.ok();
+            let still_auth = sk.authorization_status().await.is_authorized();
+            if still_auth {
+                emit_auth_state(false, false, true, String::new(), summary, eff_sf, eff_lang);
+            } else {
+                emit_auth_state(false, false, false, String::new(), None, eff_sf, eff_lang);
+            }
         }
     });
 }
@@ -3285,7 +3304,8 @@ pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativeIni
         emit_offline_status();
         start_event_pump();
         start_playback_pump();
-        spawn_session_restore();
+        let was_authorized = restore_local_session_sync();
+        spawn_session_restore(was_authorized);
         1
     }))
     .unwrap_or(0)

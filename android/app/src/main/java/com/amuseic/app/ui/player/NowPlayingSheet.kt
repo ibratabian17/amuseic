@@ -6,8 +6,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Build
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -28,9 +29,11 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -59,19 +62,33 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,6 +108,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -107,6 +125,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.amuseic.app.R
 import com.amuseic.app.bridge.NowPlayingUi
@@ -116,12 +136,17 @@ import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.parseHexColor
 import com.amuseic.app.ui.amuseicString
 import com.amuseic.app.ui.components.AnimatedArtworkVideo
+import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveActionPill
+import com.amuseic.app.ui.components.ExpressiveLoadingIndicator
 import com.amuseic.app.ui.components.ExpressiveSegmentedCard
+import com.amuseic.app.ui.components.ExpressiveWavySeekBar
 import com.amuseic.app.ui.player.lyrics.LyricsView
 import com.amuseic.app.ui.screens.formatDurationMs
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -264,7 +289,7 @@ private fun Modifier.appleMusicQueueMask(
         }
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NowPlayingSheet(
     nowPlaying: NowPlayingUi,
@@ -274,6 +299,7 @@ fun NowPlayingSheet(
     lyricsBlurInactive: Boolean = true,
     reducedMotion: Boolean = false,
     animatedArt: Boolean = true,
+    positionMsFlow: StateFlow<Long> = remember(nowPlaying.positionMs) { MutableStateFlow(nowPlaying.positionMs) },
     onCollapse: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
@@ -414,7 +440,7 @@ fun NowPlayingSheet(
         showOverlayControls(fast = false)
     }
 
-    // Lyrics 3000ms auto-hide timer (only when playing & idle; Queue intentionally does NOT auto-hide)
+    // 3000ms auto-hide timer for Lyrics & Queue overlay controls when playing & idle
     LaunchedEffect(
         nowPlaying.sheetMode,
         overlayControlsVisible,
@@ -423,7 +449,7 @@ fun NowPlayingSheet(
         isScrubbing,
         isListDragging,
     ) {
-        if (nowPlaying.sheetMode == PlayerSheetMode.Lyrics &&
+        if ((nowPlaying.sheetMode == PlayerSheetMode.Lyrics || nowPlaying.sheetMode == PlayerSheetMode.Queue) &&
             overlayControlsVisible &&
             nowPlaying.isPlaying &&
             !isScrubbing &&
@@ -487,14 +513,12 @@ fun NowPlayingSheet(
         label = "artSwipeX",
     )
 
-    var showHistory by remember { mutableStateOf(false) }
     var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showAudioQualitySheet by remember { mutableStateOf(false) }
 
     val badgeLabel = remember(nowPlaying.audioBadge, nowPlaying.isPreview) {
         nowPlaying.audioBadge.ifBlank { if (nowPlaying.isPreview) "PREVIEW" else "" }
     }
-    val remainingMs = (nowPlaying.track.durationMs - nowPlaying.positionMs).coerceAtLeast(0L)
 
     val verticalDragModifier = Modifier.pointerInput(Unit) {
         detectVerticalDragGestures(
@@ -570,21 +594,24 @@ fun NowPlayingSheet(
             }
         }
 
-        Box(
+        @OptIn(ExperimentalSharedTransitionApi::class)
+        SharedTransitionLayout(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
+            val sharedScope = this
             AnimatedContent(
                 targetState = nowPlaying.sheetMode,
                 transitionSpec = {
-                    fadeIn(tween(220, easing = FastOutSlowInEasing)) togetherWith
+                    fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
                         fadeOut(tween(180, easing = FastOutSlowInEasing))
                 },
                 label = "fsModeRoot",
                 modifier = Modifier.fillMaxSize(),
             ) { mode ->
+                val visScope = this@AnimatedContent
                 when (mode) {
                     PlayerSheetMode.Artwork -> {
                         Column(
@@ -626,17 +653,22 @@ fun NowPlayingSheet(
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val artShape = RoundedCornerShape(14.dp)
+                                val artShape = MaterialTheme.shapes.extraLarge
                                 if (!hasTallAnimated) {
-                                    Box(
-                                        modifier = Modifier
-                                            .widthIn(max = 360.dp)
-                                            .fillMaxWidth()
-                                            .aspectRatio(1f)
+                                    with(sharedScope) {
+                                        Box(
+                                            modifier = Modifier
+                                                .sharedBounds(
+                                                    sharedContentState = rememberSharedContentState("fsArtwork"),
+                                                    animatedVisibilityScope = visScope,
+                                                )
+                                                .widthIn(max = 360.dp)
+                                                .fillMaxWidth()
+                                                .aspectRatio(1f)
                                             .scale(artworkScale)
                                             .offset { IntOffset(animatedArtSwipeX.roundToInt(), 0) }
                                             .shadow(
-                                                elevation = 28.dp,
+                                                elevation = 24.dp,
                                                 shape = artShape,
                                                 ambientColor = Color(0x78000000),
                                                 spotColor = Color(0x78000000),
@@ -671,6 +703,7 @@ fun NowPlayingSheet(
                                         }
                                     }
                                 }
+                                }
                             }
 
                             Column(
@@ -689,7 +722,7 @@ fun NowPlayingSheet(
                                 ) {
                                     Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -697,9 +730,7 @@ fun NowPlayingSheet(
                                         ) {
                                             Text(
                                                 text = nowPlaying.track.title,
-                                                fontSize = 19.sp,
-                                                lineHeight = 23.sp,
-                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.headlineSmallEmphasized,
                                                 color = FsFgControl,
                                                 maxLines = 1,
                                                 modifier = Modifier
@@ -744,9 +775,9 @@ fun NowPlayingSheet(
                                 }
 
                                 FsSeekSection(
-                                    progress = nowPlaying.progress,
-                                    positionMs = nowPlaying.positionMs,
-                                    remainingMs = remainingMs,
+                                    positionMsFlow = positionMsFlow,
+                                    durationMs = nowPlaying.track.durationMs,
+                                    isPlaying = nowPlaying.isPlaying,
                                     isLoading = nowPlaying.isLoading,
                                     badgeLabel = badgeLabel,
                                     showAudioQualitySheet = showAudioQualitySheet,
@@ -771,13 +802,11 @@ fun NowPlayingSheet(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Icon(
-                                        painter = painterResource(
-                                            if (volumeFraction <= 0.001f) {
-                                                R.drawable.ic_player_volume_mute
-                                            } else {
-                                                R.drawable.ic_player_volume_low
-                                            },
-                                        ),
+                                        imageVector = if (volumeFraction <= 0.001f) {
+                                            AmuseicIcons.VolumeMute
+                                        } else {
+                                            AmuseicIcons.VolumeLow
+                                        },
                                         contentDescription = "Mute",
                                         tint = Color(0xB3FFFFFF),
                                         modifier = Modifier
@@ -800,7 +829,7 @@ fun NowPlayingSheet(
                                         modifier = Modifier.weight(1f),
                                     )
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_player_volume),
+                                        imageVector = AmuseicIcons.VolumeHigh,
                                         contentDescription = "Max Volume",
                                         tint = Color(0xB3FFFFFF),
                                         modifier = Modifier
@@ -848,6 +877,13 @@ fun NowPlayingSheet(
                                     onArtistClick = onArtistClick,
                                     onToggleFavorite = onToggleFavorite,
                                     onMoreClick = onMoreClick,
+                                    artworkModifier = with(sharedScope) {
+                                        Modifier.sharedBounds(
+                                            sharedContentState = rememberSharedContentState("fsArtwork"),
+                                            animatedVisibilityScope = visScope,
+                                        )
+                                    },
+                                    modifier = verticalDragModifier,
                                 )
 
                                 if (mode == PlayerSheetMode.Lyrics) {
@@ -857,6 +893,7 @@ fun NowPlayingSheet(
                                             .weight(1f)
                                             .fillMaxWidth(),
                                     ) {
+                                        val lyricsPosMs by positionMsFlow.collectAsStateWithLifecycle()
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
@@ -868,7 +905,7 @@ fun NowPlayingSheet(
                                             LyricsView(
                                                 songKey = nowPlaying.track.id,
                                                 lines = nowPlaying.lyricsLines,
-                                                positionMs = nowPlaying.positionMs,
+                                                positionMs = lyricsPosMs,
                                                 isPlaying = nowPlaying.isPlaying,
                                                 isLoading = nowPlaying.lyricsLoading,
                                                 lyricsSynced = nowPlaying.lyricsSynced,
@@ -922,255 +959,37 @@ fun NowPlayingSheet(
                                         }
                                     }
                                 } else {
-                                    val queueListState = rememberLazyListState()
-                                    val queueDragged by queueListState.interactionSource.collectIsDraggedAsState()
-                                    LaunchedEffect(queueDragged) {
-                                        isListDragging = queueDragged
-                                    }
-
-                                    val queueNestedScroll = remember {
-                                        object : NestedScrollConnection {
-                                            override fun onPreScroll(
-                                                available: Offset,
-                                                source: NestedScrollSource,
-                                            ): Offset {
-                                                if (source == NestedScrollSource.UserInput && abs(available.y) > 0.5f) {
-                                                    handleOverlayScrollDelta(-available.y)
-                                                }
-                                                return Offset.Zero
-                                            }
-
-                                            override fun onPostScroll(
-                                                consumed: Offset,
-                                                available: Offset,
-                                                source: NestedScrollSource,
-                                            ): Offset {
-                                                // Match `NewPlayerQueueViewFragment.onCreateView.3`:
-                                                // overscrolling at the bottom hides controls so the last item is unobstructed.
-                                                if (source == NestedScrollSource.UserInput &&
-                                                    available.y < -12f &&
-                                                    overlayControlsVisible
-                                                ) {
-                                                    hideOverlayControls(fast = false)
-                                                }
-                                                return Offset.Zero
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp)
-                                            .padding(top = 2.dp, bottom = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        AppleQueueActionPill(
-                                            iconRes = R.drawable.ic_player_shuffle,
-                                            contentDescription = amuseicString(R.string.ase_web_music_shuffle),
-                                            active = nowPlaying.shuffleEnabled,
-                                            onClick = onToggleShuffle,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        AppleQueueActionPill(
-                                            iconRes = if (nowPlaying.repeatMode == RepeatMode.One) {
-                                                R.drawable.ic_player_repeat_one
-                                            } else {
-                                                R.drawable.ic_player_repeat
-                                            },
-                                            contentDescription = "Repeat",
-                                            active = nowPlaying.repeatMode != RepeatMode.Off,
-                                            onClick = onCycleRepeat,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        AppleQueueActionPill(
-                                            iconRes = if (nowPlaying.autoplayEnabled) {
-                                                R.drawable.ic_player_autoplay_on
-                                            } else {
-                                                R.drawable.ic_player_autoplay
-                                            },
-                                            contentDescription = "Autoplay",
-                                            active = nowPlaying.autoplayEnabled,
-                                            onClick = onToggleAutoplay,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp)
-                                            .padding(bottom = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "Playing Next",
-                                                fontSize = if (!showHistory) 17.sp else 15.sp,
-                                                fontWeight = if (!showHistory) FontWeight.Bold else FontWeight.SemiBold,
-                                                color = if (!showHistory) FsFgPrimary else FsFgMuted,
-                                                modifier = Modifier.clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null,
-                                                    onClick = { showHistory = false },
-                                                ),
-                                            )
-                                            Text(
-                                                text = "History",
-                                                fontSize = if (showHistory) 17.sp else 15.sp,
-                                                fontWeight = if (showHistory) FontWeight.Bold else FontWeight.SemiBold,
-                                                color = if (showHistory) FsFgPrimary else FsFgMuted,
-                                                modifier = Modifier.clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null,
-                                                    onClick = { showHistory = true },
-                                                ),
-                                            )
-                                        }
-                                        if (!showHistory && queue.size > 1) {
-                                            Text(
-                                                text = "Clear",
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = FsFgPrimary,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable(onClick = onClearQueue)
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-
-                                    val displayedList = if (showHistory) history else queue
-                                    Box(
+                                    FsQueuePanel(
+                                        currentTrackId = nowPlaying.track.id,
+                                        currentTrackAlbum = nowPlaying.track.album,
+                                        queueContextTitle = nowPlaying.queueContextTitle,
+                                        shuffleEnabled = nowPlaying.shuffleEnabled,
+                                        repeatMode = nowPlaying.repeatMode,
+                                        autoplayEnabled = nowPlaying.autoplayEnabled,
+                                        queue = queue,
+                                        history = history,
+                                        controlsAlpha = controlsAlpha,
+                                        overlayControlsHeightPx = overlayControlsHeightPx,
+                                        overlayControlsHeightDp = overlayControlsHeightDp,
+                                        queueGradientHeightPx = queueGradientHeightPx,
+                                        overlayControlsVisible = overlayControlsVisible,
+                                        destructiveColor = colors.destructiveColor,
+                                        onToggleShuffle = onToggleShuffle,
+                                        onCycleRepeat = onCycleRepeat,
+                                        onToggleAutoplay = onToggleAutoplay,
+                                        onPlayQueueIndex = onPlayQueueIndex,
+                                        onMoveQueueItem = onMoveQueueItem,
+                                        onRemoveQueueItem = onRemoveQueueItem,
+                                        onClearQueue = onClearQueue,
+                                        onPlayHistoryTrack = onPlayHistoryTrack,
+                                        onListDraggingChange = { isListDragging = it },
+                                        onOverlayScrollDelta = ::handleOverlayScrollDelta,
+                                        onHideOverlayControls = { hideOverlayControls(fast = false) },
+                                        onShowOverlayControls = { showOverlayControls(fast = false) },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .fillMaxWidth()
-                                            .appleMusicQueueMask(
-                                                controlsAlpha = controlsAlpha,
-                                                controlsHeightPx = overlayControlsHeightPx,
-                                                queueGradientHeightPx = queueGradientHeightPx,
-                                            ),
-                                    ) {
-                                        LazyColumn(
-                                            state = queueListState,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .nestedScroll(queueNestedScroll),
-                                            contentPadding = PaddingValues(
-                                                start = 16.dp,
-                                                end = 16.dp,
-                                                top = 2.dp,
-                                                bottom = overlayControlsHeightDp + 16.dp,
-                                            ),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        ) {
-                                            itemsIndexed(displayedList) { index, item ->
-                                                val current = !showHistory && item.id == nowPlaying.track.id
-                                                Surface(
-                                                    onClick = {
-                                                        if (showHistory) {
-                                                            onPlayHistoryTrack(item)
-                                                        } else {
-                                                            onPlayQueueIndex(index)
-                                                        }
-                                                    },
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    color = if (current) FsSubtleBg else Color.Transparent,
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                    ) {
-                                                        AsyncImage(
-                                                            model = item.artworkUrl,
-                                                            contentDescription = item.title,
-                                                            contentScale = ContentScale.Crop,
-                                                            modifier = Modifier
-                                                                .size(46.dp)
-                                                                .clip(RoundedCornerShape(6.dp))
-                                                                .background(Color(0xFF2B2B30)),
-                                                        )
-                                                        Column(modifier = Modifier.weight(1f)) {
-                                                            Text(
-                                                                text = item.title,
-                                                                fontSize = 15.sp,
-                                                                color = Color.White,
-                                                                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                            )
-                                                            Text(
-                                                                text = item.artist,
-                                                                color = FsFgMuted,
-                                                                fontSize = 13.sp,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                            )
-                                                        }
-                                                        if (item.durationMs > 0L) {
-                                                            Text(
-                                                                text = formatDurationMs(item.durationMs),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = FsFgMuted,
-                                                            )
-                                                        }
-                                                        if (!showHistory && !current) {
-                                                            if (index > 0) {
-                                                                IconButton(
-                                                                    onClick = { onMoveQueueItem(index, index - 1) },
-                                                                    modifier = Modifier.size(26.dp),
-                                                                ) {
-                                                                    Icon(
-                                                                        painter = painterResource(R.drawable.ic_am_chevron_right),
-                                                                        contentDescription = "Move Up",
-                                                                        tint = FsFgMuted,
-                                                                        modifier = Modifier
-                                                                            .size(12.dp)
-                                                                            .rotate(-90f),
-                                                                    )
-                                                                }
-                                                            }
-                                                            if (index < displayedList.lastIndex) {
-                                                                IconButton(
-                                                                    onClick = { onMoveQueueItem(index, index + 2) },
-                                                                    modifier = Modifier.size(26.dp),
-                                                                ) {
-                                                                    Icon(
-                                                                        painter = painterResource(R.drawable.ic_am_chevron_right),
-                                                                        contentDescription = "Move Down",
-                                                                        tint = FsFgMuted,
-                                                                        modifier = Modifier
-                                                                            .size(12.dp)
-                                                                            .rotate(90f),
-                                                                    )
-                                                                }
-                                                            }
-                                                            IconButton(
-                                                                onClick = { onRemoveQueueItem(index) },
-                                                                modifier = Modifier.size(26.dp),
-                                                            ) {
-                                                                Icon(
-                                                                    painter = painterResource(R.drawable.ic_ui_close),
-                                                                    contentDescription = "Remove",
-                                                                    tint = FsFgMuted,
-                                                                    modifier = Modifier.size(13.dp),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                                            .fillMaxWidth(),
+                                    )
                                 }
                             }
 
@@ -1191,7 +1010,7 @@ fun NowPlayingSheet(
                                     if (nowPlaying.hasTranslations) {
                                         FloatingLyricsActionButton(
                                             active = nowPlaying.showTranslation,
-                                            iconRes = R.drawable.ic_status_translation,
+                                            icon = AmuseicIcons.Translation,
                                             contentDescription = "Translate",
                                             onClick = {
                                                 resetAutoHideTimer()
@@ -1202,7 +1021,7 @@ fun NowPlayingSheet(
                                     if (nowPlaying.hasTransliterations) {
                                         FloatingLyricsActionButton(
                                             active = nowPlaying.showTransliteration,
-                                            iconRes = R.drawable.ic_status_pronunciation,
+                                            icon = AmuseicIcons.Pronunciation,
                                             contentDescription = amuseicString(R.string.amuseic_settings_lyrics_romanization),
                                             onClick = {
                                                 resetAutoHideTimer()
@@ -1226,14 +1045,21 @@ fun NowPlayingSheet(
                                             }
                                         }
                                         .graphicsLayer { alpha = controlsAlpha }
+                                        .clickable(
+                                            enabled = overlayControlsVisible,
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
+                                            resetAutoHideTimer()
+                                        }
                                         .padding(horizontal = 24.dp)
-                                        .padding(top = 12.dp, bottom = 14.dp),
+                                        .padding(top = 12.dp, bottom = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     FsSeekSection(
-                                        progress = nowPlaying.progress,
-                                        positionMs = nowPlaying.positionMs,
-                                        remainingMs = remainingMs,
+                                        positionMsFlow = positionMsFlow,
+                                        durationMs = nowPlaying.track.durationMs,
+                                        isPlaying = nowPlaying.isPlaying,
                                         isLoading = nowPlaying.isLoading,
                                         badgeLabel = badgeLabel,
                                         showAudioQualitySheet = showAudioQualitySheet,
@@ -1267,6 +1093,63 @@ fun NowPlayingSheet(
                                             onNext()
                                         },
                                     )
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (volumeFraction <= 0.001f) {
+                                                AmuseicIcons.VolumeMute
+                                            } else {
+                                                AmuseicIcons.VolumeLow
+                                            },
+                                            contentDescription = "Mute",
+                                            tint = Color(0xB3FFFFFF),
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                ) {
+                                                    resetAutoHideTimer()
+                                                    if (volumeFraction > 0.001f) {
+                                                        applyMediaVolume(0f)
+                                                    } else {
+                                                        applyMediaVolume(lastNonZeroVolume)
+                                                    }
+                                                },
+                                        )
+                                        FsVolumeSlider(
+                                            volume = volumeFraction,
+                                            onDraggingChange = {
+                                                isVolDragging = it
+                                                if (it) resetAutoHideTimer()
+                                            },
+                                            onVolumeChange = {
+                                                resetAutoHideTimer()
+                                                applyMediaVolume(it)
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Icon(
+                                            imageVector = AmuseicIcons.VolumeHigh,
+                                            contentDescription = "Max Volume",
+                                            tint = Color(0xB3FFFFFF),
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                ) {
+                                                    resetAutoHideTimer()
+                                                    applyMediaVolume(1f)
+                                                },
+                                        )
+                                    }
 
                                     FsBottomModeRow(
                                         sheetMode = nowPlaying.sheetMode,
@@ -1403,10 +1286,10 @@ fun NowPlayingSheet(
                                 )
                                 if (active) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_status_checkmark_circle),
+                                        imageVector = AmuseicIcons.CheckCircle,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }
@@ -1455,9 +1338,11 @@ private fun FsCompactHeader(
     onArtistClick: (() -> Unit)?,
     onToggleFavorite: () -> Unit,
     onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    artworkModifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
             .padding(top = 6.dp, bottom = 10.dp),
@@ -1469,7 +1354,7 @@ private fun FsCompactHeader(
             model = nowPlaying.track.artworkUrl,
             contentDescription = nowPlaying.track.title,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
+            modifier = artworkModifier
                 .size(52.dp)
                 .shadow(8.dp, artShape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
                 .clip(artShape)
@@ -1513,9 +1398,9 @@ private fun FsCompactHeader(
 
 @Composable
 private fun FsSeekSection(
-    progress: Float,
-    positionMs: Long,
-    remainingMs: Long,
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    isPlaying: Boolean,
     isLoading: Boolean,
     badgeLabel: String,
     showAudioQualitySheet: Boolean,
@@ -1523,15 +1408,27 @@ private fun FsSeekSection(
     onScrubbingChange: (Boolean) -> Unit,
     onSeek: (Float) -> Unit,
 ) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
+    var pendingSeek by remember { mutableFloatStateOf(progress) }
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        FsProgressSlider(
+        ExpressiveWavySeekBar(
             progress = progress,
-            isLoading = isLoading,
-            onScrubbingChange = onScrubbingChange,
-            onSeek = onSeek,
+            isPlaying = isPlaying && !isLoading,
+            onValueChange = { frac ->
+                onScrubbingChange(true)
+                pendingSeek = frac
+            },
+            onValueChangeFinished = {
+                onSeek(pendingSeek)
+                onScrubbingChange(false)
+            },
+            activeColor = FsFgPrimary,
+            inactiveColor = FsTrackInactive,
         )
 
         Box(
@@ -1555,12 +1452,12 @@ private fun FsSeekSection(
                 val isLossless = badgeLabel.contains("Lossless", ignoreCase = true)
                 Surface(
                     onClick = onBadgeClick,
-                    shape = RoundedCornerShape(4.dp),
-                    color = if (showAudioQualitySheet) Color(0x26FFFFFF) else Color.Transparent,
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (showAudioQualitySheet) Color(0x33FFFFFF) else Color(0x18FFFFFF),
                     modifier = Modifier.align(Alignment.Center),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -1597,6 +1494,7 @@ private fun FsSeekSection(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FsThreeButtonTransportRow(
     isPlaying: Boolean,
@@ -1609,17 +1507,24 @@ private fun FsThreeButtonTransportRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FsTransportButton(
-            iconRes = R.drawable.ic_player_previous,
-            contentDescription = "Previous",
-            iconSizeDp = 32,
-            buttonSizeDp = 48,
-            iconTintOverride = FsFgPrimary,
+        FilledTonalIconButton(
             onClick = onPrevious,
-        )
+            shapes = IconButtonDefaults.shapes(),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = FsSubtleBg,
+                contentColor = FsFgPrimary,
+            ),
+            modifier = Modifier.size(width = 64.dp, height = 56.dp),
+        ) {
+            Icon(
+                imageVector = AmuseicIcons.Previous,
+                contentDescription = "Previous",
+                modifier = Modifier.size(28.dp),
+            )
+        }
 
         FsPlayHeroButton(
             isPlaying = isPlaying,
@@ -1627,17 +1532,25 @@ private fun FsThreeButtonTransportRow(
             onClick = onTogglePlay,
         )
 
-        FsTransportButton(
-            iconRes = R.drawable.ic_player_next,
-            contentDescription = "Next",
-            iconSizeDp = 32,
-            buttonSizeDp = 48,
-            iconTintOverride = FsFgPrimary,
+        FilledTonalIconButton(
             onClick = onNext,
-        )
+            shapes = IconButtonDefaults.shapes(),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = FsSubtleBg,
+                contentColor = FsFgPrimary,
+            ),
+            modifier = Modifier.size(width = 64.dp, height = 56.dp),
+        ) {
+            Icon(
+                imageVector = AmuseicIcons.Next,
+                contentDescription = "Next",
+                modifier = Modifier.size(28.dp),
+            )
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FsBottomModeRow(
     sheetMode: PlayerSheetMode,
@@ -1646,187 +1559,168 @@ private fun FsBottomModeRow(
     onSelectMode: (PlayerSheetMode) -> Unit,
     onOpenSleepTimer: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(40.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+    val toggleColors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+        containerColor = Color.Transparent,
+        contentColor = FsFgPrimary,
+        checkedContainerColor = FsActivePillBg,
+        checkedContentColor = FsActivePillFg,
+    )
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
     ) {
-        FsTransportButton(
-            iconRes = if (sheetMode == PlayerSheetMode.Lyrics) {
-                R.drawable.ic_player_lyrics_filled
-            } else {
-                R.drawable.ic_player_lyrics
-            },
-            contentDescription = amuseicString(R.string.ase_web_music_mediacomponents_lyrics_header),
-            iconSizeDp = 21,
-            buttonSizeDp = 38,
-            active = sheetMode == PlayerSheetMode.Lyrics,
-            modifier = Modifier.alpha(
-                if (hasLyrics || sheetMode == PlayerSheetMode.Lyrics) 1f else 0.45f,
+        HorizontalFloatingToolbar(
+            expanded = true,
+            colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+                toolbarContainerColor = FsCircleBg,
+                toolbarContentColor = FsFgPrimary,
             ),
-            onClick = {
-                onSelectMode(
-                    if (sheetMode == PlayerSheetMode.Lyrics) {
-                        PlayerSheetMode.Artwork
+        ) {
+            FilledTonalIconToggleButton(
+                checked = sheetMode == PlayerSheetMode.Lyrics,
+                onCheckedChange = {
+                    onSelectMode(
+                        if (sheetMode == PlayerSheetMode.Lyrics) {
+                            PlayerSheetMode.Artwork
+                        } else {
+                            PlayerSheetMode.Lyrics
+                        },
+                    )
+                },
+                shapes = IconButtonDefaults.toggleableShapes(),
+                colors = toggleColors,
+                modifier = Modifier
+                    .size(44.dp)
+                    .alpha(if (hasLyrics || sheetMode == PlayerSheetMode.Lyrics) 1f else 0.45f),
+            ) {
+                Icon(
+                    imageVector = if (sheetMode == PlayerSheetMode.Lyrics) {
+                        AmuseicIcons.LyricsFilled
                     } else {
-                        PlayerSheetMode.Lyrics
+                        AmuseicIcons.LyricsOutlined
                     },
+                    contentDescription = amuseicString(R.string.ase_web_music_mediacomponents_lyrics_header),
+                    modifier = Modifier.size(22.dp),
                 )
-            },
-        )
+            }
 
-        FsTransportButton(
-            iconRes = R.drawable.ic_player_sleep_timer,
-            contentDescription = "Sleep Timer",
-            iconSizeDp = 20,
-            buttonSizeDp = 38,
-            active = sleepTimerActive,
-            onClick = onOpenSleepTimer,
-        )
+            FilledTonalIconToggleButton(
+                checked = sleepTimerActive,
+                onCheckedChange = { onOpenSleepTimer() },
+                shapes = IconButtonDefaults.toggleableShapes(),
+                colors = toggleColors,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = AmuseicIcons.SleepTimer,
+                    contentDescription = "Sleep Timer",
+                    modifier = Modifier.size(22.dp),
+                )
+            }
 
-        FsTransportButton(
-            iconRes = if (sheetMode == PlayerSheetMode.Queue) {
-                R.drawable.ic_player_queue_filled
-            } else {
-                R.drawable.ic_player_queue
-            },
-            contentDescription = amuseicString(R.string.amuseic_settings_general_shortcutqueue),
-            iconSizeDp = 21,
-            buttonSizeDp = 38,
-            active = sheetMode == PlayerSheetMode.Queue,
-            onClick = {
-                onSelectMode(
-                    if (sheetMode == PlayerSheetMode.Queue) {
-                        PlayerSheetMode.Artwork
+            FilledTonalIconToggleButton(
+                checked = sheetMode == PlayerSheetMode.Queue,
+                onCheckedChange = {
+                    onSelectMode(
+                        if (sheetMode == PlayerSheetMode.Queue) {
+                            PlayerSheetMode.Artwork
+                        } else {
+                            PlayerSheetMode.Queue
+                        },
+                    )
+                },
+                shapes = IconButtonDefaults.toggleableShapes(),
+                colors = toggleColors,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = if (sheetMode == PlayerSheetMode.Queue) {
+                        AmuseicIcons.QueueFilled
                     } else {
-                        PlayerSheetMode.Queue
+                        AmuseicIcons.QueueOutlined
                     },
+                    contentDescription = amuseicString(R.string.amuseic_settings_general_shortcutqueue),
+                    modifier = Modifier.size(22.dp),
                 )
-            },
-        )
-    }
-}
-
-@Composable
-private fun AppleQueueActionPill(
-    @DrawableRes iconRes: Int,
-    contentDescription: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "queuePillScale",
-    )
-    val corner by animateDpAsState(
-        targetValue = if (active) 20.dp else 13.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "queuePillCorner",
-    )
-    Surface(
-        onClick = onClick,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(corner),
-        color = if (active) FsActivePillBg else FsSubtleBg,
-        contentColor = if (active) FsActivePillFg else FsFgPrimary,
-        modifier = modifier
-            .height(40.dp)
-            .scale(scale),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = contentDescription,
-                modifier = Modifier.size(20.dp),
-            )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FloatingLyricsActionButton(
     active: Boolean,
-    @DrawableRes iconRes: Int,
+    icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    Surface(
+    FilledIconButton(
         onClick = onClick,
-        shape = CircleShape,
-        color = if (active) FsActivePillBg else FsCircleBg,
-        contentColor = if (active) FsActivePillFg else FsFgPrimary,
-        modifier = Modifier.size(36.dp),
+        shapes = IconButtonDefaults.shapes(),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (active) FsActivePillBg else FsCircleBg,
+            contentColor = if (active) FsActivePillFg else FsFgPrimary,
+        ),
+        modifier = Modifier.size(42.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = contentDescription,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FsFavoriteCircleButton(
     isFavorited: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
+    FilledIconButton(
         onClick = onClick,
-        shape = CircleShape,
-        color = if (isFavorited) Color.Transparent else FsCircleBg,
-        modifier = Modifier.size(28.dp),
+        shapes = IconButtonDefaults.shapes(),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = FsCircleBg,
+            contentColor = FsFgPrimary,
+        ),
+        modifier = Modifier.size(38.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(
-                    if (isFavorited) R.drawable.ic_player_favorite_on else R.drawable.ic_actions_favorite,
-                ),
-                contentDescription = if (isFavorited) "Undo Favorite" else "Favorite",
-                tint = Color(0xE6FFFFFF),
-                modifier = Modifier.size(if (isFavorited) 28.dp else 14.dp),
-            )
-        }
+        Icon(
+            imageVector = if (isFavorited) AmuseicIcons.FavoriteFilled else AmuseicIcons.FavoriteOutlined,
+            contentDescription = if (isFavorited) "Undo Favorite" else "Favorite",
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FsMoreCircleButton(
     onClick: () -> Unit,
 ) {
-    Surface(
+    FilledIconButton(
         onClick = onClick,
-        shape = CircleShape,
-        color = FsCircleBg,
-        modifier = Modifier.size(28.dp),
+        shapes = IconButtonDefaults.shapes(),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = FsCircleBg,
+            contentColor = Color(0xE6FFFFFF),
+        ),
+        modifier = Modifier.size(38.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(R.drawable.ic_actions_more),
-                contentDescription = "More",
-                tint = Color(0xE6FFFFFF),
-                modifier = Modifier.size(14.dp),
-            )
-        }
+        Icon(
+            imageVector = AmuseicIcons.MoreHoriz,
+            contentDescription = "More",
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FsTransportButton(
-    @DrawableRes iconRes: Int,
+    icon: ImageVector,
     contentDescription: String,
     iconSizeDp: Int,
     buttonSizeDp: Int,
@@ -1835,201 +1729,73 @@ private fun FsTransportButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "fsBtnScale",
-    )
-    val bgColor = when {
-        active && pressed -> Color.White
-        active -> FsActivePillBg
-        pressed -> Color(0x33FFFFFF)
-        else -> Color.Transparent
-    }
+    val bgColor = if (active) FsActivePillBg else Color.Transparent
     val tint = iconTintOverride ?: if (active) FsActivePillFg else FsFgControl
 
-    Surface(
+    FilledIconButton(
         onClick = onClick,
-        interactionSource = interactionSource,
-        shape = CircleShape,
-        color = bgColor,
-        modifier = modifier
-            .size(buttonSizeDp.dp)
-            .scale(scale),
+        shapes = IconButtonDefaults.shapes(),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = bgColor,
+            contentColor = tint,
+        ),
+        modifier = modifier.size(buttonSizeDp.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(iconSizeDp.dp),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(iconSizeDp.dp),
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FsPlayHeroButton(
     isPlaying: Boolean,
     isLoading: Boolean,
     onClick: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "fsPlayScale",
+    val buttonWidth by animateDpAsState(
+        targetValue = if (isPlaying) 92.dp else 72.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "fsPlayWidth",
     )
     val corner by animateDpAsState(
-        targetValue = if (isPlaying) 20.dp else 32.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        targetValue = if (isPlaying) 22.dp else 36.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "fsPlayCorner",
     )
-    Surface(
+    FilledIconButton(
         onClick = onClick,
-        interactionSource = interactionSource,
-        shape = RoundedCornerShape(corner),
-        color = if (pressed) Color(0x38FFFFFF) else Color(0x1FFFFFFF),
+        shapes = IconButtonDefaults.shapes(
+            shape = RoundedCornerShape(corner),
+            pressedShape = RoundedCornerShape(16.dp),
+        ),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = FsActivePillBg,
+            contentColor = FsActivePillFg,
+        ),
         modifier = Modifier
-            .size(64.dp)
-            .scale(scale),
+            .width(buttonWidth)
+            .height(72.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    strokeWidth = 3.dp,
-                    color = Color.White,
-                    modifier = Modifier.size(30.dp),
-                )
-            } else {
-                Icon(
-                    painter = painterResource(
-                        if (isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play,
-                    ),
-                    contentDescription = if (isPlaying) "Pause" else amuseicString(R.string.ase_web_music_play),
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FsProgressSlider(
-    progress: Float,
-    isLoading: Boolean,
-    onScrubbingChange: (Boolean) -> Unit,
-    onSeek: (Float) -> Unit,
-) {
-    var dragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(progress) }
-    var widthPx by remember { mutableFloatStateOf(1f) }
-    val shownFraction = if (dragging) dragFraction else progress.coerceIn(0f, 1f)
-    val trackHeight by animateDpAsState(
-        targetValue = if (dragging) 7.dp else 5.dp,
-        animationSpec = tween(100),
-        label = "scrubberHeight",
-    )
-
-    val shimmerProgress = if (isLoading) {
-        val transition = rememberInfiniteTransition(label = "scrubberShimmer")
-        transition.animateFloat(
-            initialValue = -0.4f,
-            targetValue = 1.4f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1500, easing = LinearEasing),
-                repeatMode = AnimRepeatMode.Restart,
-            ),
-            label = "shimmerX",
-        ).value
-    } else {
-        -1f
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(18.dp)
-            .onSizeChanged { widthPx = it.width.coerceAtLeast(1).toFloat() }
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val frac = (offset.x / widthPx).coerceIn(0f, 1f)
-                    onSeek(frac)
-                }
-            }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        dragging = true
-                        onScrubbingChange(true)
-                        dragFraction = (offset.x / widthPx).coerceIn(0f, 1f)
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
-                    },
-                    onDragEnd = {
-                        onSeek(dragFraction)
-                        dragging = false
-                        onScrubbingChange(false)
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        onScrubbingChange(false)
-                    },
-                )
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(trackHeight)
-                .clip(CircleShape)
-                .background(FsTrackInactive),
-        ) {
-            if (isLoading) {
-                val centerPx = widthPx * shimmerProgress
-                val spanPx = widthPx * 0.36f
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color(0xE6FFFFFF),
-                                    Color.Transparent,
-                                ),
-                                start = Offset(centerPx - spanPx, 0f),
-                                end = Offset(centerPx + spanPx, 0f),
-                            ),
-                        ),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(shownFraction)
-                    .height(trackHeight)
-                    .clip(CircleShape)
-                    .background(FsFgControl),
+        if (isLoading) {
+            ExpressiveLoadingIndicator(
+                color = FsActivePillFg,
+                modifier = Modifier.size(32.dp),
+            )
+        } else {
+            Icon(
+                imageVector = if (isPlaying) AmuseicIcons.Pause else AmuseicIcons.Play,
+                contentDescription = if (isPlaying) "Pause" else amuseicString(R.string.ase_web_music_play),
+                modifier = Modifier.size(36.dp),
             )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FsVolumeSlider(
     volume: Float,
@@ -2037,71 +1803,612 @@ private fun FsVolumeSlider(
     onVolumeChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
-    var dragging by remember { mutableStateOf(false) }
-    var widthPx by remember { mutableFloatStateOf(1f) }
-    val thumbSizeDp = 13.dp
-    val thumbSizePx = with(density) { thumbSizeDp.toPx() }
-    val trackHeight by animateDpAsState(
-        targetValue = if (dragging) 8.dp else 6.dp,
-        animationSpec = tween(100),
-        label = "volTrackHeight",
-    )
     val clamped = volume.coerceIn(0f, 1f)
+    val sliderState = rememberSliderState(value = clamped)
+    LaunchedEffect(clamped) {
+        if (!sliderState.isDragging && abs(sliderState.value - clamped) > 0.005f) {
+            sliderState.value = clamped
+        }
+    }
+    LaunchedEffect(sliderState.isDragging) {
+        onDraggingChange(sliderState.isDragging)
+    }
+    Slider(
+        state = sliderState,
+        onValueChange = { next ->
+            onVolumeChange(next.coerceIn(0f, 1f))
+        },
+        colors = SliderDefaults.colors(
+            thumbColor = Color.White,
+            activeTrackColor = FsFgControl,
+            inactiveTrackColor = FsTrackInactive,
+        ),
+        modifier = modifier,
+    )
+}
 
-    Box(
-        modifier = modifier
-            .height(22.dp)
-            .onSizeChanged { widthPx = it.width.coerceAtLeast(1).toFloat() }
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    onVolumeChange((offset.x / widthPx).coerceIn(0f, 1f))
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun FsQueuePanel(
+    currentTrackId: String,
+    currentTrackAlbum: String,
+    queueContextTitle: String,
+    shuffleEnabled: Boolean,
+    repeatMode: RepeatMode,
+    autoplayEnabled: Boolean,
+    queue: List<TrackUi>,
+    history: List<TrackUi>,
+    controlsAlpha: Float,
+    overlayControlsHeightPx: Float,
+    overlayControlsHeightDp: androidx.compose.ui.unit.Dp,
+    queueGradientHeightPx: Float,
+    overlayControlsVisible: Boolean,
+    destructiveColor: Color,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleAutoplay: () -> Unit,
+    onPlayQueueIndex: (Int) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onRemoveQueueItem: (Int) -> Unit,
+    onClearQueue: () -> Unit,
+    onPlayHistoryTrack: (TrackUi) -> Unit,
+    onListDraggingChange: (Boolean) -> Unit,
+    onOverlayScrollDelta: (Float) -> Unit,
+    onHideOverlayControls: () -> Unit,
+    onShowOverlayControls: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val queueListState = rememberLazyListState()
+    val queueDragged by queueListState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(queueDragged) {
+        onListDraggingChange(queueDragged)
+    }
+
+    val queueNestedScroll = remember(overlayControlsVisible) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && abs(available.y) > 0.5f) {
+                    onOverlayScrollDelta(-available.y)
                 }
+                return Offset.Zero
             }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        dragging = true
-                        onDraggingChange(true)
-                        onVolumeChange((offset.x / widthPx).coerceIn(0f, 1f))
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        onVolumeChange((change.position.x / widthPx).coerceIn(0f, 1f))
-                    },
-                    onDragEnd = {
-                        dragging = false
-                        onDraggingChange(false)
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        onDraggingChange(false)
-                    },
-                )
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source == NestedScrollSource.UserInput &&
+                    available.y < -12f &&
+                    overlayControlsVisible
+                ) {
+                    onHideOverlayControls()
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    val continueEntries = remember(queue) {
+        queue.mapIndexedNotNull { idx, item -> if (!item.isAutoplay) idx to item else null }
+    }
+    val autoplayEntries = remember(queue) {
+        queue.mapIndexedNotNull { idx, item -> if (item.isAutoplay) idx to item else null }
+    }
+    val showAutoplaySection = autoplayEnabled || autoplayEntries.isNotEmpty()
+    val showContinueSection = continueEntries.isNotEmpty() || !showAutoplaySection
+
+    val historyCount = if (history.isNotEmpty()) 1 + history.size else 0
+    val continueHeaderIndex = historyCount
+
+    LaunchedEffect(history.size) {
+        if (history.isNotEmpty()) {
+            queueListState.scrollToItem(continueHeaderIndex)
+        }
+    }
+
+    var draggedQueueIndex by remember { mutableIntStateOf(-1) }
+    var dragDeltaY by remember { mutableFloatStateOf(0f) }
+    var dropTargetQueueIndex by remember { mutableIntStateOf(-1) }
+    var swipedQueueIndex by remember { mutableIntStateOf(-1) }
+    var swipeOffsetX by remember { mutableFloatStateOf(0f) }
+    val queueRowHeightPx = with(density) { 60.dp.toPx() }
+    val swipeDismissPx = with(density) { 96.dp.toPx() }
+
+    Column(modifier = modifier) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(trackHeight)
-                .clip(CircleShape)
-                .background(FsTrackInactive),
+                .padding(horizontal = 16.dp)
+                .padding(top = 2.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(clamped)
-                    .height(trackHeight)
-                    .clip(CircleShape)
-                    .background(FsFgControl),
+            val queueToggleColors = ToggleButtonDefaults.colors(
+                containerColor = FsSubtleBg,
+                contentColor = FsFgPrimary,
+                checkedContainerColor = FsActivePillBg,
+                checkedContentColor = FsActivePillFg,
             )
+            ToggleButton(
+                checked = shuffleEnabled,
+                onCheckedChange = { onToggleShuffle() },
+                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                colors = queueToggleColors,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
+            ) {
+                Icon(
+                    imageVector = AmuseicIcons.Shuffle,
+                    contentDescription = amuseicString(R.string.ase_web_music_shuffle),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            ToggleButton(
+                checked = repeatMode != RepeatMode.Off,
+                onCheckedChange = { onCycleRepeat() },
+                shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
+                colors = queueToggleColors,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
+            ) {
+                Icon(
+                    imageVector = if (repeatMode == RepeatMode.One) {
+                        AmuseicIcons.RepeatOne
+                    } else {
+                        AmuseicIcons.Repeat
+                    },
+                    contentDescription = "Repeat",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            ToggleButton(
+                checked = autoplayEnabled,
+                onCheckedChange = { onToggleAutoplay() },
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                colors = queueToggleColors,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
+            ) {
+                Icon(
+                    imageVector = AmuseicIcons.Autoplay,
+                    contentDescription = "Autoplay",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
-        val thumbX = (widthPx * clamped - thumbSizePx * 0.5f).coerceIn(0f, (widthPx - thumbSizePx).coerceAtLeast(0f))
+
         Box(
             modifier = Modifier
-                .offset { IntOffset(thumbX.roundToInt(), 0) }
-                .size(thumbSizeDp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (dragging) 1.0f else 0.85f)),
-        )
+                .weight(1f)
+                .fillMaxWidth()
+                .appleMusicQueueMask(
+                    controlsAlpha = controlsAlpha,
+                    controlsHeightPx = overlayControlsHeightPx,
+                    queueGradientHeightPx = queueGradientHeightPx,
+                ),
+        ) {
+            LazyColumn(
+                state = queueListState,
+                userScrollEnabled = draggedQueueIndex < 0,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(queueNestedScroll),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = overlayControlsHeightDp + 16.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (history.isNotEmpty()) {
+                    item(key = "queue_history_header") {
+                        Text(
+                            text = amuseicString(R.string.amuseic_upnext_history),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = FsFgPrimary,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                        )
+                    }
+                    itemsIndexed(
+                        items = history,
+                        key = { idx, item -> "hist_${idx}_${item.id}" },
+                    ) { _, item ->
+                        FsQueueTrackRow(
+                            item = item,
+                            isCurrent = false,
+                            titleColor = FsFgPrimary.copy(alpha = 0.85f),
+                            onClick = { onPlayHistoryTrack(item) },
+                        )
+                    }
+                }
+
+                if (showContinueSection) {
+                    item(key = "queue_continue_header") {
+                        val ctxTitle = queueContextTitle.trim()
+                        val curAlbum = currentTrackAlbum.trim()
+                        val continueSub = when {
+                            ctxTitle.isNotEmpty() ->
+                                amuseicString(R.string.amuseic_upnext_fromalbum)
+                                    .replace("@@name@@", ctxTitle)
+                            curAlbum.isNotEmpty() &&
+                                (continueEntries.isEmpty() || continueEntries.all { it.second.album.trim() == curAlbum }) ->
+                                amuseicString(R.string.amuseic_upnext_fromalbum)
+                                    .replace("@@name@@", curAlbum)
+                            else -> ""
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 4.dp,
+                                    end = 4.dp,
+                                    top = if (history.isNotEmpty()) 14.dp else 4.dp,
+                                    bottom = 6.dp,
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = amuseicString(R.string.amuseic_upnext_continueplaying),
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = FsFgPrimary,
+                                )
+                                if (continueSub.isNotEmpty()) {
+                                    Text(
+                                        text = continueSub,
+                                        fontSize = 13.sp,
+                                        color = FsFgMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (continueEntries.size > 1) {
+                                Text(
+                                    text = amuseicString(R.string.ase_web_music_upnext_clear),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = FsFgPrimary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onClearQueue)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (continueEntries.isEmpty()) {
+                        item(key = "queue_empty_msg") {
+                            Text(
+                                text = amuseicString(R.string.ase_web_music_upnext_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = FsFgMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 14.dp),
+                            )
+                        }
+                    }
+                }
+
+                itemsIndexed(
+                    items = continueEntries,
+                    key = { _, (qIdx, item) -> "q_${qIdx}_${item.id}" },
+                ) { _, (index, item) ->
+                    val current = item.id == currentTrackId
+                    val isDragged = draggedQueueIndex == index
+                    val isSwiping = swipedQueueIndex == index && swipeOffsetX < -1f
+                    val isDropTarget = draggedQueueIndex >= 0 &&
+                        dropTargetQueueIndex == index &&
+                        draggedQueueIndex != index
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(if (isDragged) 2f else 0f),
+                    ) {
+                        if (isDropTarget && dropTargetQueueIndex < draggedQueueIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .padding(horizontal = 4.dp)
+                                    .background(FsFgPrimary, CircleShape),
+                            )
+                        }
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (isSwiping) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .background(destructiveColor.copy(alpha = 0.85f))
+                                        .padding(horizontal = 18.dp),
+                                    contentAlignment = Alignment.CenterEnd,
+                                ) {
+                                    Icon(
+                                        imageVector = AmuseicIcons.Delete,
+                                        contentDescription = "Remove",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            FsQueueTrackRow(
+                                item = item,
+                                isCurrent = current,
+                                isDragged = isDragged,
+                                titleColor = Color.White,
+                                onClick = { onPlayQueueIndex(index) },
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        if (isDragged) {
+                                            translationY = dragDeltaY
+                                            scaleX = 1.02f
+                                            scaleY = 1.02f
+                                        } else if (isSwiping) {
+                                            translationX = swipeOffsetX
+                                        }
+                                    }
+                                    .then(
+                                        if (!current) {
+                                            Modifier
+                                                .pointerInput(index, queue.size) {
+                                                    detectDragGesturesAfterLongPress(
+                                                        onDragStart = {
+                                                            draggedQueueIndex = index
+                                                            dragDeltaY = 0f
+                                                            dropTargetQueueIndex = index
+                                                        },
+                                                        onDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            dragDeltaY += dragAmount.y
+                                                            val offsetRows = (dragDeltaY / queueRowHeightPx).roundToInt()
+                                                            dropTargetQueueIndex = (index + offsetRows).coerceIn(0, queue.lastIndex)
+                                                        },
+                                                        onDragEnd = {
+                                                            val from = draggedQueueIndex
+                                                            val to = dropTargetQueueIndex
+                                                            draggedQueueIndex = -1
+                                                            dragDeltaY = 0f
+                                                            dropTargetQueueIndex = -1
+                                                            if (from in queue.indices && to in queue.indices && from != to) {
+                                                                val slot = if (to > from) to + 1 else to
+                                                                onMoveQueueItem(from, slot)
+                                                            }
+                                                        },
+                                                        onDragCancel = {
+                                                            draggedQueueIndex = -1
+                                                            dragDeltaY = 0f
+                                                            dropTargetQueueIndex = -1
+                                                        },
+                                                    )
+                                                }
+                                                .pointerInput(index) {
+                                                    detectHorizontalDragGestures(
+                                                    onDragStart = {
+                                                        swipedQueueIndex = index
+                                                        swipeOffsetX = 0f
+                                                    },
+                                                    onHorizontalDrag = { change, dragAmount ->
+                                                        if (dragAmount < 0f || swipeOffsetX < 0f) {
+                                                            change.consume()
+                                                            swipeOffsetX = (swipeOffsetX + dragAmount).coerceAtMost(0f)
+                                                        }
+                                                    },
+                                                    onDragEnd = {
+                                                        if (swipeOffsetX <= -swipeDismissPx) {
+                                                            onRemoveQueueItem(index)
+                                                        }
+                                                        swipedQueueIndex = -1
+                                                        swipeOffsetX = 0f
+                                                    },
+                                                    onDragCancel = {
+                                                        swipedQueueIndex = -1
+                                                        swipeOffsetX = 0f
+                                                    },
+                                                )
+                                                }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                                trailingHandle = if (!current) {
+                                    {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = 40.dp, height = 48.dp)
+                                                .pointerInput(index, queue.size) {
+                                                    awaitEachGesture {
+                                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                                        draggedQueueIndex = index
+                                                        dragDeltaY = 0f
+                                                        dropTargetQueueIndex = index
+                                                        drag(down.id) { change ->
+                                                            change.consume()
+                                                            dragDeltaY += change.position.y - change.previousPosition.y
+                                                            val offsetRows = (dragDeltaY / queueRowHeightPx).roundToInt()
+                                                            dropTargetQueueIndex = (index + offsetRows).coerceIn(0, queue.lastIndex)
+                                                        }
+                                                        val from = draggedQueueIndex
+                                                        val to = dropTargetQueueIndex
+                                                        draggedQueueIndex = -1
+                                                        dragDeltaY = 0f
+                                                        dropTargetQueueIndex = -1
+                                                        if (from in queue.indices && to in queue.indices && from != to) {
+                                                            val slot = if (to > from) to + 1 else to
+                                                            onMoveQueueItem(from, slot)
+                                                        }
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = AmuseicIcons.DragHandle,
+                                                contentDescription = "Reorder",
+                                                tint = FsFgMuted,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                        if (isDropTarget && dropTargetQueueIndex > draggedQueueIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .padding(horizontal = 4.dp)
+                                    .background(FsFgPrimary, CircleShape),
+                            )
+                        }
+                    }
+                }
+
+                if (showAutoplaySection) {
+                    item(key = "queue_autoplay_header") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = amuseicString(R.string.ase_web_music_upnext_autoplay_heading),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = FsFgPrimary,
+                            )
+                            Text(
+                                text = amuseicString(R.string.ase_web_music_upnext_autoplay_description),
+                                fontSize = 13.sp,
+                                color = FsFgMuted,
+                            )
+                        }
+                    }
+                    itemsIndexed(
+                        items = autoplayEntries,
+                        key = { _, (qIdx, item) -> "auto_${qIdx}_${item.id}" },
+                    ) { _, (index, item) ->
+                        FsQueueTrackRow(
+                            item = item,
+                            isCurrent = false,
+                            titleColor = Color.White,
+                            onClick = { onPlayQueueIndex(index) },
+                        )
+                    }
+                }
+
+                if (history.isNotEmpty()) {
+                    item(key = "queue_tail_spacer") {
+                        Spacer(modifier = Modifier.height(220.dp))
+                    }
+                }
+            }
+
+            if (!overlayControlsVisible) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(APPLE_LYRICS_TAP_TARGET_FRACTION)
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                val up = waitForUpOrCancellation()
+                                if (up != null) {
+                                    onShowOverlayControls()
+                                }
+                            }
+                        },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FsQueueTrackRow(
+    item: TrackUi,
+    isCurrent: Boolean,
+    titleColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isDragged: Boolean = false,
+    trailingHandle: (@Composable () -> Unit)? = null,
+) {
+    val subtitleText = when {
+        item.artist.isNotBlank() && item.album.isNotBlank() -> "${item.artist} — ${item.album}"
+        item.artist.isNotBlank() -> item.artist
+        else -> item.album
+    }
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = when {
+            isDragged -> Color(0x40FFFFFF)
+            isCurrent -> FsSubtleBg
+            else -> Color.Transparent
+        },
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(start = 4.dp, end = if (trailingHandle != null) 0.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AsyncImage(
+                model = item.artworkUrl,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF2B2B30)),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    fontSize = 15.sp,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitleText.isNotBlank()) {
+                    Text(
+                        text = subtitleText,
+                        color = FsFgMuted,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (item.durationMs > 0L) {
+                Text(
+                    text = formatDurationMs(item.durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FsFgMuted,
+                )
+            }
+            if (trailingHandle != null) {
+                trailingHandle()
+            }
+        }
     }
 }

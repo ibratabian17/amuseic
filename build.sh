@@ -48,7 +48,7 @@ Commands:
   test        Run Rust unit tests (amuseic-app only when Qt 6 is found)
   check       Run cargo check (and qmllint if installed)
   bundle        Build a distributable app bundle (macOS .app, Linux AppDir/AppImage, Windows zip)
-  android       Build Android Rust JNI libraries and APK (debug by default, or --release)
+  android       Build Android Rust JNI libraries and APK (debug by default, --benchmark, or --release)
   android-rust  Build Android Rust JNI libraries (.so) only
   android-assets Sync desktop locales and SVG icons into Android generated resources
   android-apk   Build Android APK via Gradle without rebuilding Rust JNI libraries
@@ -56,14 +56,19 @@ Commands:
   help          Show this help message
 
 Options:
-  --release   Build with --release optimizations
+  --release   Build with --release optimizations (Android requires release keystore)
+  --benchmark Build with --release optimizations + R8 minification, signed with debug key
   --debug     Build with debug profile (default)
   -h, --help  Show this help message
 
 Environment:
-  QMAKE                Override path to Qt 6 qmake6 / qmake (auto-detected if unset)
-  QSB_PATH             Override path to Qt Shader Baker qsb (auto-detected if unset)
-  MACOS_SIGN_IDENTITY  macOS codesign identity (auto-detects "AMuseic", else ad-hoc)
+  QMAKE                   Override path to Qt 6 qmake6 / qmake (auto-detected if unset)
+  QSB_PATH                Override path to Qt Shader Baker qsb (auto-detected if unset)
+  MACOS_SIGN_IDENTITY     macOS codesign identity (auto-detects "AMuseic", else ad-hoc)
+  AMUSEIC_KEYSTORE_PATH   Android release keystore path (required for android --release)
+  AMUSEIC_KEYSTORE_PASSWORD Android release keystore password
+  AMUSEIC_KEY_ALIAS       Android release key alias
+  AMUSEIC_KEY_PASSWORD    Android release key password
 
 Examples:
   ./build.sh doctor
@@ -89,6 +94,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --release)
             PROFILE="release"
+            shift
+            ;;
+        --benchmark)
+            PROFILE="benchmark"
             shift
             ;;
         --debug)
@@ -281,7 +290,7 @@ require_qt() {
 }
 
 cargo_profile_flag() {
-    if [[ "${PROFILE}" == "release" ]]; then
+    if [[ "${PROFILE}" == "release" || "${PROFILE}" == "benchmark" ]]; then
         echo "--release"
     fi
 }
@@ -557,6 +566,9 @@ cmd_android_apk() {
     if [[ "${PROFILE}" == "release" ]]; then
         task="assembleRelease"
         apk_path="${ROOT_DIR}/android/app/build/outputs/apk/release/app-release.apk"
+    elif [[ "${PROFILE}" == "benchmark" ]]; then
+        task="assembleBenchmark"
+        apk_path="${ROOT_DIR}/android/app/build/outputs/apk/benchmark/app-benchmark.apk"
     fi
     if [[ -x "${ROOT_DIR}/android/gradlew" ]]; then
         info "Running Gradle ${task} (ANDROID_HOME=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}})..."

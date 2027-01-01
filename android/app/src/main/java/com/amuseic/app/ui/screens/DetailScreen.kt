@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,8 +41,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -49,7 +53,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -57,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,12 +68,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -88,7 +96,9 @@ import com.amuseic.app.bridge.SocialProfileEditorUi
 import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.ui.amuseicString
 import com.amuseic.app.ui.components.AnimatedArtworkVideo
+import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveActionPill
+import com.amuseic.app.ui.components.ExpressiveSwitch
 import com.amuseic.app.ui.components.ExpressiveLoadingIndicator
 import com.amuseic.app.ui.components.ExpressiveMorphIconButton
 import com.amuseic.app.ui.components.ExpressiveSegmentedCard
@@ -191,14 +201,20 @@ fun DetailScreen(
 
     val listState = rememberLazyListState()
     val density = LocalDensity.current
-    val collapseRangePx = with(density) { 230.dp.toPx() }
+    val statusBarPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val topBarBottomPx = statusBarPx + with(density) { 64.dp.toPx() }
+    val fadeBandPx = with(density) { 32.dp.toPx() }
+    var heroTitleBottomPx by remember(route) { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
 
-    val collapseFraction by remember(listState, collapseRangePx) {
+    val collapseFraction by remember(listState, topBarBottomPx, fadeBandPx) {
         derivedStateOf {
             if (listState.firstVisibleItemIndex > 0) {
                 1f
+            } else if (!heroTitleBottomPx.isFinite()) {
+                0f
             } else {
-                (listState.firstVisibleItemScrollOffset / collapseRangePx).coerceIn(0f, 1f)
+                // Only reveal the top bar & its title once the hero title tucks under the top bar.
+                ((topBarBottomPx - heroTitleBottomPx) / fadeBandPx).coerceIn(0f, 1f)
             }
         }
     }
@@ -438,6 +454,9 @@ fun DetailScreen(
                                         color = primaryText,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                            heroTitleBottomPx = coords.positionInRoot().y + coords.size.height
+                                        },
                                     )
                                     if (data.subtitle.isNotBlank()) {
                                         Text(
@@ -464,7 +483,11 @@ fun DetailScreen(
                 }
 
                 useTallHero -> {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clipToBounds(),
+                    ) {
                         AsyncImage(
                             model = data.heroArtworkUrl.ifBlank { data.artworkUrl },
                             contentDescription = data.title,
@@ -511,6 +534,9 @@ fun DetailScreen(
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.onGloballyPositioned { coords ->
+                                    heroTitleBottomPx = coords.positionInRoot().y + coords.size.height
+                                },
                             )
                             if (data.subtitle.isNotBlank()) {
                                 Text(
@@ -614,6 +640,9 @@ fun DetailScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                heroTitleBottomPx = coords.positionInRoot().y + coords.size.height
+                            },
                         ) {
                             Text(
                                 text = data.title,
@@ -627,7 +656,7 @@ fun DetailScreen(
                             )
                             if (isProfileRoute && data.isVerifiedProfile) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_status_checkmark_circle),
+                                    imageVector = AmuseicIcons.CheckCircle,
                                     contentDescription = "Verified",
                                     tint = colors.accent,
                                     modifier = Modifier.size(20.dp),
@@ -688,20 +717,21 @@ fun DetailScreen(
 
                     if (isStationRoute && data.tracks.isEmpty() && data.resourceId.isNotBlank()) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             ExpressiveActionPill(
                                 label = amuseicString(R.string.ase_web_music_play),
-                                iconRes = R.drawable.ic_player_play,
+                                icon = AmuseicIcons.Play,
                                 onClick = { onPlayContainer("stations", data.resourceId, false) },
                                 containerColor = playBg,
                                 contentColor = playFg,
                                 height = 52.dp,
-                                modifier = Modifier.width(196.dp),
+                                modifier = Modifier.weight(1f),
                             )
                             ExpressiveMorphIconButton(
-                                iconRes = if (data.isFavorited) R.drawable.ic_actions_favorite_filled else R.drawable.ic_actions_favorite,
+                                icon = if (data.isFavorited) AmuseicIcons.FavoriteFilled else AmuseicIcons.FavoriteOutlined,
                                 contentDescription = if (data.isFavorited) "Undo Favorite" else "Favorite",
                                 onClick = { onToggleFavorite(effKind, data.resourceId, data.isFavorited) },
                                 active = data.isFavorited,
@@ -715,12 +745,13 @@ fun DetailScreen(
                         }
                     } else if (isArtistRoute && canPlayCollection) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (data.editorialNotes.isNotBlank()) {
                                 ExpressiveMorphIconButton(
-                                    iconRes = R.drawable.ic_actions_info,
+                                    icon = AmuseicIcons.Info,
                                     contentDescription = "About Artist",
                                     onClick = { showBioSheet = true },
                                     size = 52.dp,
@@ -731,7 +762,7 @@ fun DetailScreen(
                             }
                             ExpressiveActionPill(
                                 label = amuseicString(R.string.ase_web_music_play),
-                                iconRes = R.drawable.ic_player_play,
+                                icon = AmuseicIcons.Play,
                                 onClick = {
                                     if (data.tracks.isNotEmpty()) {
                                         onPlayAll(data.tracks)
@@ -742,11 +773,11 @@ fun DetailScreen(
                                 containerColor = playBg,
                                 contentColor = playFg,
                                 height = 52.dp,
-                                modifier = Modifier.width(168.dp),
+                                modifier = Modifier.weight(1f),
                             )
                             if (data.resourceId.isNotBlank()) {
                                 ExpressiveMorphIconButton(
-                                    iconRes = if (data.isFavorited) R.drawable.ic_actions_favorite_filled else R.drawable.ic_actions_favorite,
+                                    icon = if (data.isFavorited) AmuseicIcons.FavoriteFilled else AmuseicIcons.FavoriteOutlined,
                                     contentDescription = if (data.isFavorited) "Undo Favorite" else "Favorite",
                                     onClick = { onToggleFavorite(effKind, data.resourceId, data.isFavorited) },
                                     active = data.isFavorited,
@@ -761,28 +792,13 @@ fun DetailScreen(
                         }
                     } else if (canPlayCollection) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ExpressiveMorphIconButton(
-                                iconRes = R.drawable.ic_player_shuffle,
-                                contentDescription = amuseicString(R.string.ase_web_music_shuffle),
-                                onClick = {
-                                    if (data.tracks.isNotEmpty()) {
-                                        onPlayShuffled(data.tracks)
-                                    } else {
-                                        onPlayContainer(effKind, data.resourceId, true)
-                                    }
-                                },
-                                size = 52.dp,
-                                iconSize = 21.dp,
-                                containerColor = controlFill,
-                                contentColor = primaryText,
-                            )
-
                             ExpressiveActionPill(
                                 label = amuseicString(R.string.ase_web_music_play),
-                                iconRes = R.drawable.ic_player_play,
+                                icon = AmuseicIcons.Play,
                                 onClick = {
                                     if (data.tracks.isNotEmpty()) {
                                         onPlayAll(data.tracks)
@@ -793,13 +809,46 @@ fun DetailScreen(
                                 containerColor = playBg,
                                 contentColor = playFg,
                                 height = 52.dp,
-                                modifier = Modifier.width(168.dp),
+                                modifier = Modifier.weight(1f),
                             )
+
+                            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                            FilledTonalButton(
+                                onClick = {
+                                    if (data.tracks.isNotEmpty()) {
+                                        onPlayShuffled(data.tracks)
+                                    } else {
+                                        onPlayContainer(effKind, data.resourceId, true)
+                                    }
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = colorScheme.secondaryContainer,
+                                    contentColor = colorScheme.onSecondaryContainer,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp),
+                            ) {
+                                Icon(
+                                    imageVector = AmuseicIcons.Shuffle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = amuseicString(R.string.ase_web_music_shuffle),
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
 
                             when {
                                 !data.inLibrary && data.resourceId.isNotBlank() && !isArtistRoute && !isStationRoute -> {
                                     ExpressiveMorphIconButton(
-                                        iconRes = R.drawable.ic_actions_add,
+                                        icon = AmuseicIcons.Add,
                                         contentDescription = "Add to Library",
                                         onClick = { onAddToLibrary(effKind, data.resourceId) },
                                         size = 52.dp,
@@ -810,7 +859,7 @@ fun DetailScreen(
                                 }
                                 allTracksDownloaded -> {
                                     ExpressiveMorphIconButton(
-                                        iconRes = R.drawable.ic_status_checkmark_circle,
+                                        icon = AmuseicIcons.Downloaded,
                                         contentDescription = "Downloaded",
                                         onClick = { onRemoveDownloads(data.tracks.map { it.id }) },
                                         active = true,
@@ -823,7 +872,7 @@ fun DetailScreen(
                                 }
                                 data.tracks.isNotEmpty() -> {
                                     ExpressiveMorphIconButton(
-                                        iconRes = R.drawable.ic_actions_download,
+                                        icon = AmuseicIcons.Download,
                                         contentDescription = "Download",
                                         onClick = { onDownloadAll(data.tracks) },
                                         size = 52.dp,
@@ -834,7 +883,7 @@ fun DetailScreen(
                                 }
                                 data.resourceId.isNotBlank() -> {
                                     ExpressiveMorphIconButton(
-                                        iconRes = if (data.isFavorited) R.drawable.ic_actions_favorite_filled else R.drawable.ic_actions_favorite,
+                                        icon = if (data.isFavorited) AmuseicIcons.FavoriteFilled else AmuseicIcons.FavoriteOutlined,
                                         contentDescription = if (data.isFavorited) "Undo Favorite" else "Favorite",
                                         onClick = { onToggleFavorite(effKind, data.resourceId, data.isFavorited) },
                                         active = data.isFavorited,
@@ -1024,29 +1073,25 @@ fun DetailScreen(
             item(key = "tracks") {
                 if (selectionMode) {
                     val selectedTracks = displayedTracks.filter { selectedTrackIds.contains(it.id) }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = colorScheme.primaryContainer,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = HorizontalGutter, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                        HorizontalFloatingToolbar(
+                            expanded = true,
+                            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
                         ) {
                             Text(
                                 text = "${selectedTracks.size} selected",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                modifier = Modifier.padding(horizontal = 8.dp),
                             )
                             TextButton(
                                 enabled = selectedTracks.isNotEmpty(),
+                                shapes = ButtonDefaults.shapes(),
                                 onClick = {
                                     onPlayNextBatch(selectedTracks)
                                     selectionMode = false
@@ -1055,6 +1100,7 @@ fun DetailScreen(
                             ) { Text("Next") }
                             TextButton(
                                 enabled = selectedTracks.isNotEmpty(),
+                                shapes = ButtonDefaults.shapes(),
                                 onClick = {
                                     onPlayLaterBatch(selectedTracks)
                                     selectionMode = false
@@ -1064,6 +1110,7 @@ fun DetailScreen(
                             if (isEditablePlaylist) {
                                 TextButton(
                                     enabled = selectedTracks.isNotEmpty(),
+                                    shapes = ButtonDefaults.shapes(),
                                     onClick = {
                                         onRemoveFromPlaylist(data.resourceId, selectedTracks.map { it.id })
                                         selectionMode = false
@@ -1075,6 +1122,7 @@ fun DetailScreen(
                             } else {
                                 TextButton(
                                     enabled = selectedTracks.isNotEmpty(),
+                                    shapes = ButtonDefaults.shapes(),
                                     onClick = {
                                         onDownloadAll(selectedTracks)
                                         selectionMode = false
@@ -1083,6 +1131,7 @@ fun DetailScreen(
                                 ) { Text("Save") }
                             }
                             TextButton(
+                                shapes = ButtonDefaults.shapes(),
                                 onClick = {
                                     selectionMode = false
                                     onClearTrackSelection()
@@ -1110,9 +1159,7 @@ fun DetailScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (selectionMode) {
                                 Icon(
-                                    painter = painterResource(
-                                        if (isSelected) R.drawable.ic_status_checkmark_circle else R.drawable.ic_actions_add,
-                                    ),
+                                    imageVector = if (isSelected) AmuseicIcons.CheckCircle else AmuseicIcons.Add,
                                     contentDescription = null,
                                     tint = if (isSelected) colors.accent else secondaryText,
                                     modifier = Modifier
@@ -1174,7 +1221,7 @@ fun DetailScreen(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_am_chevron_right),
+                                            imageVector = AmuseicIcons.ChevronRight,
                                             contentDescription = null,
                                             tint = primaryText,
                                             modifier = Modifier.size(14.dp),
@@ -1301,7 +1348,7 @@ fun DetailScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_am_chevron_right),
+                                    imageVector = AmuseicIcons.ChevronRight,
                                     contentDescription = null,
                                     tint = primaryText,
                                     modifier = Modifier.size(14.dp),
@@ -1408,22 +1455,24 @@ fun DetailScreen(
     if (showDeletePlaylistConfirm && isEditablePlaylist) {
         AlertDialog(
             onDismissRequest = { showDeletePlaylistConfirm = false },
-            shape = RoundedCornerShape(28.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             containerColor = colorScheme.surfaceContainerHigh,
             title = {
+                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                 Text(
                     text = "Delete Playlist?",
-                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
                 )
             },
             text = {
                 Text(
                     text = "\"${data.title}\" will be removed from your Apple Music library.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.systemSecondary,
+                    color = colorScheme.onSurfaceVariant,
                 )
             },
             confirmButton = {
+                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                 Button(
                     onClick = {
                         showDeletePlaylistConfirm = false
@@ -1433,13 +1482,17 @@ fun DetailScreen(
                         containerColor = colors.destructiveColor,
                         contentColor = Color.White,
                     ),
-                    shape = CircleShape,
+                    shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
+                    Text("Delete", style = MaterialTheme.typography.labelLargeEmphasized)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeletePlaylistConfirm = false }) {
+                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                TextButton(
+                    onClick = { showDeletePlaylistConfirm = false },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
                     Text(amuseicString(R.string.ase_web_music_cancel))
                 }
             },
@@ -1535,7 +1588,7 @@ private fun PlaylistSearchBar(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_nav_search),
+                    imageVector = AmuseicIcons.SearchOutlined,
                     contentDescription = null,
                     tint = secondaryText,
                     modifier = Modifier.size(18.dp),
@@ -1562,7 +1615,7 @@ private fun PlaylistSearchBar(
                 }
                 if (query.isNotEmpty()) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_ui_close),
+                        imageVector = AmuseicIcons.Close,
                         contentDescription = "Clear",
                         tint = secondaryText,
                         modifier = Modifier
@@ -1638,7 +1691,7 @@ private fun SuggestedSongsCard(
                     )
                 }
                 ExpressiveMorphIconButton(
-                    iconRes = R.drawable.ic_actions_refresh,
+                    icon = AmuseicIcons.Refresh,
                     contentDescription = "Refresh suggestions",
                     onClick = onRefresh,
                     size = 38.dp,
@@ -1687,7 +1740,7 @@ private fun SuggestedSongsCard(
                         }
                     }
                     ExpressiveMorphIconButton(
-                        iconRes = R.drawable.ic_actions_add,
+                        icon = AmuseicIcons.Add,
                         contentDescription = "Add to playlist",
                         onClick = { onAddTrack(track) },
                         size = 36.dp,
@@ -1702,7 +1755,7 @@ private fun SuggestedSongsCard(
 }
 
 private data class DetailSheetActionItem(
-    @DrawableRes val iconRes: Int,
+    val icon: ImageVector,
     val title: String,
     val tintOverride: Color? = null,
     val onClick: () -> Unit,
@@ -1748,7 +1801,7 @@ private fun DetailActionSheet(
         if (isOwnProfile) {
             add(
                 DetailSheetActionItem(
-                    iconRes = R.drawable.ic_actions_edit,
+                    icon = AmuseicIcons.Edit,
                     title = "Edit Profile",
                     onClick = { onDismiss(); onEditProfile() },
                 ),
@@ -1757,7 +1810,7 @@ private fun DetailActionSheet(
         if (page.resourceId.isNotBlank()) {
             add(
                 DetailSheetActionItem(
-                    iconRes = if (page.isFavorited) R.drawable.ic_actions_favorite_filled else R.drawable.ic_actions_favorite,
+                    icon = if (page.isFavorited) AmuseicIcons.FavoriteFilled else AmuseicIcons.FavoriteOutlined,
                     title = if (page.isFavorited) "Undo Favorite" else "Favorite",
                     tintOverride = if (page.isFavorited) colors.favoriteColor else null,
                     onClick = { onDismiss(); onToggleFavorite() },
@@ -1766,7 +1819,7 @@ private fun DetailActionSheet(
             if (!isEditablePlaylist) {
                 add(
                     DetailSheetActionItem(
-                        iconRes = if (page.inLibrary) R.drawable.ic_actions_trash else R.drawable.ic_actions_add_music,
+                        icon = if (page.inLibrary) AmuseicIcons.Delete else AmuseicIcons.AddToLibrary,
                         title = if (page.inLibrary) "Remove from Library" else "Add to Library",
                         tintOverride = if (page.inLibrary) colors.destructiveColor else null,
                         onClick = { onDismiss(); if (page.inLibrary) onRemoveFromLibrary() else onAddToLibrary() },
@@ -1775,7 +1828,7 @@ private fun DetailActionSheet(
             }
             add(
                 DetailSheetActionItem(
-                    iconRes = if (isPinned) R.drawable.ic_actions_unpin else R.drawable.ic_actions_pin,
+                    icon = if (isPinned) AmuseicIcons.PinOutlined else AmuseicIcons.PinFilled,
                     title = if (isPinned) "Unpin" else "Pin to Library",
                     onClick = { onDismiss(); onTogglePin() },
                 ),
@@ -1785,7 +1838,7 @@ private fun DetailActionSheet(
             if (allTracksDownloaded) {
                 add(
                     DetailSheetActionItem(
-                        iconRes = R.drawable.ic_actions_trash,
+                        icon = AmuseicIcons.Delete,
                         title = "Remove Downloads",
                         tintOverride = colors.destructiveColor,
                         onClick = { onDismiss(); onRemoveDownloads() },
@@ -1794,7 +1847,7 @@ private fun DetailActionSheet(
             } else {
                 add(
                     DetailSheetActionItem(
-                        iconRes = R.drawable.ic_actions_download,
+                        icon = AmuseicIcons.Download,
                         title = "Download",
                         onClick = { onDismiss(); onDownloadAll() },
                     ),
@@ -1804,7 +1857,7 @@ private fun DetailActionSheet(
         if (isEditablePlaylist) {
             add(
                 DetailSheetActionItem(
-                    iconRes = R.drawable.ic_actions_info,
+                    icon = AmuseicIcons.Edit,
                     title = "Edit Playlist",
                     onClick = { onDismiss(); onEditPlaylist() },
                 ),
@@ -1813,7 +1866,7 @@ private fun DetailActionSheet(
         if (page.tracks.isNotEmpty()) {
             add(
                 DetailSheetActionItem(
-                    iconRes = R.drawable.ic_actions_select_all,
+                    icon = AmuseicIcons.SelectAll,
                     title = if (selectionMode) "Done Selecting" else "Select Tracks",
                     onClick = { onDismiss(); onToggleSelectionMode() },
                 ),
@@ -1827,7 +1880,7 @@ private fun DetailActionSheet(
             }
             add(
                 DetailSheetActionItem(
-                    iconRes = R.drawable.ic_actions_refresh,
+                    icon = AmuseicIcons.Sort,
                     title = "Sort Order: $sortSuffix",
                     onClick = { onCyclePlaylistSort() },
                 ),
@@ -1836,7 +1889,7 @@ private fun DetailActionSheet(
         if (onShowInCatalog != null) {
             add(
                 DetailSheetActionItem(
-                    iconRes = R.drawable.ic_library_albums,
+                    icon = AmuseicIcons.Albums,
                     title = if (isAlbumRoute) "Show Complete Album" else "Show in Apple Music",
                     onClick = { onDismiss(); onShowInCatalog() },
                 ),
@@ -1845,7 +1898,7 @@ private fun DetailActionSheet(
         if (onShare != null) {
             add(
                 DetailSheetActionItem(
-                    iconRes = R.drawable.ic_actions_share,
+                    icon = AmuseicIcons.Share,
                     title = "Share",
                     onClick = { onDismiss(); onShare() },
                 ),
@@ -1854,7 +1907,7 @@ private fun DetailActionSheet(
         if (isEditablePlaylist) {
             add(
                 DetailSheetActionItem(
-                    iconRes = R.drawable.ic_actions_trash,
+                    icon = AmuseicIcons.Delete,
                     title = "Delete Playlist",
                     tintOverride = colors.destructiveColor,
                     onClick = { onDismiss(); onRequestDeletePlaylist() },
@@ -1863,7 +1916,7 @@ private fun DetailActionSheet(
         }
         add(
             DetailSheetActionItem(
-                iconRes = R.drawable.ic_actions_sparkles,
+                icon = AmuseicIcons.Settings,
                 title = "Settings & Account",
                 onClick = { onDismiss(); onOpenAppMore() },
             ),
@@ -1938,9 +1991,9 @@ private fun DetailActionSheet(
                     val badgeBg = if (action.tintOverride != null) {
                         action.tintOverride.copy(alpha = 0.16f)
                     } else {
-                        colorScheme.primaryContainer
+                        colorScheme.secondaryContainer
                     }
-                    val badgeFg = action.tintOverride ?: colorScheme.onPrimaryContainer
+                    val badgeFg = action.tintOverride ?: colorScheme.onSecondaryContainer
                     ExpressiveSegmentedCard(
                         index = idx,
                         count = actions.size,
@@ -1957,14 +2010,14 @@ private fun DetailActionSheet(
                             Surface(
                                 shape = CircleShape,
                                 color = badgeBg,
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(40.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        painter = painterResource(action.iconRes),
+                                        imageVector = action.icon,
                                         contentDescription = null,
                                         tint = badgeFg,
-                                        modifier = Modifier.size(19.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }
@@ -2067,7 +2120,7 @@ private fun EditPlaylistDialog(
                             )
                         } else {
                             Icon(
-                                painter = painterResource(R.drawable.ic_library_playlists),
+                                imageVector = AmuseicIcons.Playlists,
                                 contentDescription = null,
                                 tint = colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(44.dp),
@@ -2144,7 +2197,7 @@ private fun EditPlaylistDialog(
                                         )
                                     } else {
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_actions_photo),
+                                            imageVector = AmuseicIcons.Photo,
                                             contentDescription = "Photo",
                                             tint = colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(22.dp),
@@ -2198,7 +2251,7 @@ private fun EditPlaylistDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Switch(
+                        ExpressiveSwitch(
                             checked = isPublic,
                             onCheckedChange = { isPublic = it },
                         )
@@ -2371,7 +2424,7 @@ private fun EditProfileSheet(
                             )
                         } else {
                             Icon(
-                                painter = painterResource(R.drawable.ic_nav_account),
+                                imageVector = AmuseicIcons.Account,
                                 contentDescription = null,
                                 tint = colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(34.dp),
@@ -2494,7 +2547,7 @@ private fun EditProfileSheet(
                                     color = colors.systemSecondary,
                                 )
                             }
-                            Switch(
+                            ExpressiveSwitch(
                                 checked = isPrivate,
                                 onCheckedChange = { isPrivate = it },
                                 enabled = !saving,
@@ -2520,7 +2573,7 @@ private fun EditProfileSheet(
                                     color = colors.systemSecondary,
                                 )
                             }
-                            Switch(
+                            ExpressiveSwitch(
                                 checked = hideListeningTo,
                                 onCheckedChange = { hideListeningTo = it },
                                 enabled = !saving,
@@ -2578,7 +2631,7 @@ private fun EditProfileSheet(
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Icon(
-                                                    painter = painterResource(R.drawable.ic_library_playlists),
+                                                    imageVector = AmuseicIcons.Playlists,
                                                     contentDescription = null,
                                                     tint = colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(20.dp),
@@ -2654,10 +2707,9 @@ private fun EditProfileSheet(
                         .height(50.dp),
                 ) {
                     if (saving) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
+                        ExpressiveLoadingIndicator(
                             color = colorScheme.onPrimary,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     } else {
                         Text("Save Changes", fontWeight = FontWeight.Bold)

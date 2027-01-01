@@ -1,15 +1,14 @@
 package com.amuseic.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import com.amuseic.app.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,23 +39,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.amuseic.app.R
 import com.amuseic.app.bridge.NowPlayingUi
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalReducedMotion
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
+/**
+ * Material 3 Expressive Docked Mini Player:
+ * - largeIncreased (20dp) top corners on surfaceContainerHigh sitting flush above ShortNavigationBar
+ * - titleSmallEmphasized track title + LinearWavyProgressIndicator
+ * - Expressive shape-morphing FilledIconButton play/pause + IconButtonDefaults.shapes() next button
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FloatingMiniPlayer(
@@ -61,251 +68,256 @@ fun FloatingMiniPlayer(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    positionMsFlow: StateFlow<Long> = remember(nowPlaying.positionMs) { MutableStateFlow(nowPlaying.positionMs) },
     hasAmbientBg: Boolean = false,
     isDarkAmbient: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAmuseicColors.current
     val scheme = MaterialTheme.colorScheme
-    val effectiveDark = if (hasAmbientBg) isDarkAmbient else colors.isDark
+    val reducedMotion = LocalReducedMotion.current
 
-    val containerBg = when {
-        hasAmbientBg && effectiveDark -> Color(0xFF25252F)
-        hasAmbientBg && !effectiveDark -> Color(0xFFEFEFF6)
-        else -> scheme.surfaceContainerHighest
-    }
-    val primaryText = when {
-        hasAmbientBg && effectiveDark -> Color.White
-        hasAmbientBg && !effectiveDark -> Color(0xFF121218)
-        else -> scheme.onSurface
-    }
-    val secondaryText = when {
-        hasAmbientBg && effectiveDark -> Color(0xB8E6E6F0)
-        hasAmbientBg && !effectiveDark -> Color(0xA63C3C48)
-        else -> scheme.onSurfaceVariant
-    }
+    val containerBg by animateColorAsState(
+        targetValue = scheme.surfaceContainerHigh,
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "miniPlayerBg",
+    )
+    val primaryText = scheme.onSurface
+    val secondaryText = scheme.onSurfaceVariant
 
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var isDraggingY by remember { mutableStateOf(false) }
     val animatedOffsetX by animateFloatAsState(
         targetValue = if (isDragging) dragOffsetX else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "miniSwipeX",
     )
-    val animatedProgress by animateFloatAsState(
-        targetValue = nowPlaying.progress.coerceIn(0f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "miniProgress",
+    val animatedOffsetY by animateFloatAsState(
+        targetValue = if (isDraggingY) dragOffsetY else 0f,
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "miniSwipeY",
     )
 
-    val playInteraction = remember { MutableInteractionSource() }
-    val playPressed by playInteraction.collectIsPressedAsState()
     val playCorner by animateDpAsState(
-        targetValue = when {
-            playPressed -> 11.dp
-            nowPlaying.isPlaying -> 14.dp
-            else -> 22.dp
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        targetValue = if (nowPlaying.isPlaying) 12.dp else 20.dp,
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "miniPlayCorner",
     )
-    val playScale by animateFloatAsState(
-        targetValue = if (playPressed) 0.88f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "miniPlayScale",
-    )
     val playBg by animateColorAsState(
-        targetValue = if (nowPlaying.isPlaying) scheme.primary else scheme.primaryContainer,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        targetValue = if (nowPlaying.isPlaying) scheme.primary else scheme.secondaryContainer,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "miniPlayBg",
     )
     val playFg by animateColorAsState(
-        targetValue = if (nowPlaying.isPlaying) scheme.onPrimary else scheme.onPrimaryContainer,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        targetValue = if (nowPlaying.isPlaying) scheme.onPrimary else scheme.onSecondaryContainer,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "miniPlayFg",
     )
 
-    val containerShape = RoundedCornerShape(24.dp)
-
-    Box(
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = containerBg,
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp),
-    ) {
-        Surface(
-            shape = containerShape,
-            color = containerBg,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(66.dp)
-                .shadow(
-                    elevation = if (effectiveDark) 16.dp else 9.dp,
-                    shape = containerShape,
-                    ambientColor = Color.Black.copy(alpha = 0.26f),
-                    spotColor = Color.Black.copy(alpha = 0.26f),
+            .padding(horizontal = 16.dp)
+            .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
+            .height(66.dp)
+            .pointerInput(nowPlaying.track.id) {
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        isDraggingY = true
+                        dragOffsetY = 0f
+                    },
+                    onVerticalDrag = { _, dragAmount ->
+                        dragOffsetY = (dragOffsetY + dragAmount * 0.55f).coerceIn(-64f, 0f)
+                    },
+                    onDragEnd = {
+                        if (dragOffsetY <= -28f) {
+                            onExpand()
+                        }
+                        dragOffsetY = 0f
+                        isDraggingY = false
+                    },
+                    onDragCancel = {
+                        dragOffsetY = 0f
+                        isDraggingY = false
+                    },
                 )
-                .pointerInput(nowPlaying.track.id) {
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            isDragging = true
-                            dragOffsetX = 0f
-                        },
-                        onHorizontalDrag = { _, dragAmount ->
-                            dragOffsetX = (dragOffsetX + dragAmount * 0.65f).coerceIn(-72f, 72f)
-                        },
-                        onDragEnd = {
-                            when {
-                                dragOffsetX <= -44f -> onNext()
-                                dragOffsetX >= 44f -> onPrevious()
-                            }
-                            dragOffsetX = 0f
-                            isDragging = false
-                        },
-                        onDragCancel = {
-                            dragOffsetX = 0f
-                            isDragging = false
-                        },
-                    )
-                }
-                .clickable(onClick = onExpand),
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            }
+            .pointerInput(nowPlaying.track.id) {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        isDragging = true
+                        dragOffsetX = 0f
+                    },
+                    onHorizontalDrag = { _, dragAmount ->
+                        dragOffsetX = (dragOffsetX + dragAmount * 0.65f).coerceIn(-72f, 72f)
+                    },
+                    onDragEnd = {
+                        when {
+                            dragOffsetX <= -44f -> onNext()
+                            dragOffsetX >= 44f -> onPrevious()
+                        }
+                        dragOffsetX = 0f
+                        isDragging = false
+                    },
+                    onDragCancel = {
+                        dragOffsetX = 0f
+                        isDragging = false
+                    },
+                )
+            }
+            .clickable(onClickLabel = "Expand player", onClick = onExpand),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 12.dp, end = 6.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(start = 10.dp, end = 10.dp, bottom = 3.dp),
+                        .weight(1f)
+                        .offset { IntOffset(animatedOffsetX.roundToInt(), 0) },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .offset { IntOffset(animatedOffsetX.roundToInt(), 0) },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .size(46.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(colors.playerMissingArtworkBg),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        val artShape = RoundedCornerShape(14.dp)
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(artShape)
-                                .background(colors.playerMissingArtworkBg),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (nowPlaying.track.artworkUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = nowPlaying.track.artworkUrl,
-                                    contentDescription = nowPlaying.track.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_library_songs),
-                                    contentDescription = null,
-                                    tint = colors.playerMissingArtworkIcon,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                        if (nowPlaying.track.artworkUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = nowPlaying.track.artworkUrl,
+                                contentDescription = nowPlaying.track.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AmuseicIcons.Songs,
+                                contentDescription = null,
+                                tint = colors.playerMissingArtworkIcon,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
+                    }
 
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp),
-                        ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Text(
+                            text = nowPlaying.track.title,
+                            color = primaryText,
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (nowPlaying.track.artist.isNotBlank()) {
                             Text(
-                                text = nowPlaying.track.title,
-                                color = primaryText,
-                                fontSize = 15.sp,
-                                lineHeight = 19.sp,
-                                fontWeight = FontWeight.Bold,
+                                text = nowPlaying.track.artist,
+                                color = secondaryText,
+                                style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (nowPlaying.track.artist.isNotBlank()) {
-                                Text(
-                                    text = nowPlaying.track.artist,
-                                    color = secondaryText,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     }
-
-                    Surface(
-                        onClick = onTogglePlay,
-                        interactionSource = playInteraction,
-                        shape = RoundedCornerShape(playCorner),
-                        color = playBg,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .scale(playScale),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (nowPlaying.isLoading) {
-                                ExpressiveLoadingIndicator(
-                                    color = playFg,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(
-                                        if (nowPlaying.isPlaying) {
-                                            R.drawable.ic_player_pause
-                                        } else {
-                                            R.drawable.ic_player_play
-                                        },
-                                    ),
-                                    contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
-                                    tint = playFg,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    ExpressiveMorphIconButton(
-                        iconRes = R.drawable.ic_player_next,
-                        contentDescription = "Next",
-                        onClick = onNext,
-                        size = 40.dp,
-                        iconSize = 19.dp,
-                        containerColor = if (hasAmbientBg) {
-                            if (effectiveDark) Color(0xFF353544) else Color(0xFFE0E0EC)
-                        } else {
-                            scheme.surfaceContainerHigh
-                        },
-                        contentColor = primaryText,
-                    )
                 }
 
-                if (animatedProgress > 0.001f) {
-                    LinearWavyProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 1.dp)
-                            .height(5.dp),
-                        color = scheme.primary,
-                        trackColor = if (effectiveDark) Color(0x24FFFFFF) else Color(0x18000000),
+                FilledIconButton(
+                    onClick = onTogglePlay,
+                    shapes = IconButtonDefaults.shapes(
+                        shape = RoundedCornerShape(playCorner),
+                        pressedShape = MaterialTheme.shapes.small,
+                    ),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = playBg,
+                        contentColor = playFg,
+                    ),
+                    modifier = Modifier.size(42.dp),
+                ) {
+                    if (nowPlaying.isLoading) {
+                        ExpressiveLoadingIndicator(
+                            color = playFg,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (nowPlaying.isPlaying) {
+                                AmuseicIcons.Pause
+                            } else {
+                                AmuseicIcons.Play
+                            },
+                            contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = onNext,
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        imageVector = AmuseicIcons.Next,
+                        contentDescription = "Next",
+                        tint = primaryText,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
+
+            MiniPlayerProgressBar(
+                positionMsFlow = positionMsFlow,
+                durationMs = nowPlaying.track.durationMs,
+                isPlaying = nowPlaying.isPlaying,
+                reducedMotion = reducedMotion,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(4.dp),
+            )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MiniPlayerProgressBar(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    isPlaying: Boolean,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val posMs by positionMsFlow.collectAsStateWithLifecycle()
+    val rawProgress = if (durationMs > 0L) (posMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.slowEffectsSpec(),
+        label = "miniProgress",
+    )
+    if (animatedProgress > 0.001f) {
+        LinearWavyProgressIndicator(
+            progress = { animatedProgress },
+            modifier = modifier,
+            color = scheme.primary,
+            trackColor = scheme.surfaceContainerHighest,
+            amplitude = { if (reducedMotion || !isPlaying) 0f else 1f },
+        )
     }
 }

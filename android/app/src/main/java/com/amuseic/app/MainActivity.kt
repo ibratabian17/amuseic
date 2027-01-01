@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
                 accentPreset = state.settings.accentPreset,
                 increasedContrast = state.settings.increasedContrast,
                 dynamicColor = state.settings.dynamicColor,
+                reducedMotion = state.settings.reducedMotion,
             ) {
                 AmuseicApp(viewModel = viewModel)
             }

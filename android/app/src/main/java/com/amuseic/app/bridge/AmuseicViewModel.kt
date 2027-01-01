@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import java.io.File
 import androidx.lifecycle.AndroidViewModel
@@ -109,6 +110,7 @@ data class ShelfUi(
     val seeAllRoute: String = "",
 )
 
+@Immutable
 data class TrackUi(
     val id: String,
     val kind: String,
@@ -130,6 +132,7 @@ data class TrackUi(
     val shareUrl: String = "",
     val inLibrary: Boolean = false,
     val isFavorited: Boolean = false,
+    val isAutoplay: Boolean = false,
     val dateAddedUnix: Long = 0L,
     val composerName: String = "",
     val lyricsSnippet: String = "",
@@ -206,6 +209,7 @@ enum class RepeatMode { Off, All, One }
 
 enum class PlayerSheetMode { Artwork, Lyrics, Queue }
 
+@Immutable
 data class NowPlayingUi(
     val track: TrackUi,
     val isPlaying: Boolean = false,
@@ -217,6 +221,7 @@ data class NowPlayingUi(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.Off,
     val autoplayEnabled: Boolean = true,
+    val queueContextTitle: String = "",
     val isExpanded: Boolean = false,
     val sheetMode: PlayerSheetMode = PlayerSheetMode.Artwork,
     val lyricsSongId: String = "",
@@ -478,7 +483,14 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     )
     val uiState: StateFlow<AmuseicUiState> = _uiState.asStateFlow()
 
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
     init {
+        val initialRaw = AmuseicEngineNative.pollEventsJson()
+        if (initialRaw.length > 2) {
+            applyEventsJson(initialRaw)
+        }
         startEventPolling()
         observeSleepTimer()
         AmuseicEngineNative.dispatchCommand("""{"type":"syncPlaybackSnapshot"}""")
@@ -2259,6 +2271,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             shareUrl = obj.str("share_url"),
             inLibrary = obj.bool("in_library"),
             isFavorited = obj.bool("is_favorited"),
+            isAutoplay = obj.bool("is_autoplay"),
             dateAddedUnix = obj["date_added_unix"]?.jsonPrimitive?.longOrNull ?: 0L,
             composerName = obj.str("composer_name"),
             lyricsSnippet = obj.str("lyrics_snippet"),
@@ -2382,6 +2395,8 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                         val parsedHistory = (snap["history"] as? JsonArray)
                             ?.mapNotNull { parseTrack(it) }
                         val autoplay = snap["autoplay_enabled"]?.jsonPrimitive?.booleanOrNull ?: true
+                        val queueContextTitle = snap.str("queue_context_title")
+                        _positionMs.value = posMs
                         _uiState.update { state ->
                             val existing = state.nowPlaying
                             val sameTrack = existing?.track?.id == track.id
@@ -2396,6 +2411,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                                 shuffleEnabled = shuffled,
                                 repeatMode = repeat,
                                 autoplayEnabled = autoplay,
+                                queueContextTitle = queueContextTitle,
                                 sleepTimerMinutes = AmuseicPlaybackService.sleepTimerMinutes.value,
                                 lyricsSongId = if (sameTrack) existing.lyricsSongId else "",
                                 lyricsLoading = if (sameTrack) existing.lyricsLoading else true,
@@ -2429,14 +2445,17 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     "positionTick" -> {
                         val posMs = obj["position_ms"]?.jsonPrimitive?.longOrNull ?: continue
                         val durMs = obj["duration_ms"]?.jsonPrimitive?.longOrNull ?: 0L
-                        _uiState.update { state ->
-                            val cur = state.nowPlaying ?: return@update state
-                            val nextTrack = if (durMs > 0L && cur.track.durationMs != durMs) {
-                                cur.track.copy(durationMs = durMs)
-                            } else {
-                                cur.track
+                        _positionMs.value = posMs
+                        val curTrackDur = _uiState.value.nowPlaying?.track?.durationMs ?: 0L
+                        if (durMs > 0L && curTrackDur != durMs) {
+                            _uiState.update { state ->
+                                val cur = state.nowPlaying ?: return@update state
+                                state.copy(
+                                    nowPlaying = cur.copy(
+                                        track = cur.track.copy(durationMs = durMs),
+                                    ),
+                                )
                             }
-                            state.copy(nowPlaying = cur.copy(track = nextTrack, positionMs = posMs))
                         }
                     }
                     "trackEditorialMedia" -> {

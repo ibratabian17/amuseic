@@ -18,10 +18,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -118,7 +121,7 @@ fun SignInSheet(
                         keyboardType = KeyboardType.Email,
                         imeAction = ImeAction.Next,
                     ),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -134,7 +137,11 @@ fun SignInSheet(
                         PasswordVisualTransformation()
                     },
                     trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }) {
+                        @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                        IconButton(
+                            onClick = { showPassword = !showPassword },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
                             Icon(
                                 imageVector = if (showPassword) {
                                     Icons.Outlined.VisibilityOff
@@ -156,7 +163,7 @@ fun SignInSheet(
                             }
                         },
                     ),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -190,23 +197,26 @@ fun SignInSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                             OutlinedButton(
                                 onClick = {
                                     otpCode = ""
                                     onCancel2fa()
                                 },
-                                shape = CircleShape,
+                                shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(amuseicString(R.string.ase_web_music_cancel))
                             }
+                            @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                             FilledTonalButton(
                                 onClick = { onSubmit2fa(otpCode) },
                                 enabled = otpCode.isNotBlank(),
-                                shape = CircleShape,
+                                shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Verify", fontWeight = FontWeight.Bold)
+                                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+                                Text("Verify", style = MaterialTheme.typography.labelLargeEmphasized)
                             }
                         }
                     }
@@ -219,7 +229,7 @@ fun SignInSheet(
                     minLines = 2,
                     maxLines = 4,
                     enabled = !busy,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -228,7 +238,7 @@ fun SignInSheet(
                     label = { Text("Storefront (optional, e.g. us, id)") },
                     singleLine = true,
                     enabled = !busy,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

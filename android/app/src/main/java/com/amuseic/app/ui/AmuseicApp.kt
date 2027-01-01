@@ -12,12 +12,16 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -44,6 +48,7 @@ import com.amuseic.app.bridge.AmuseicUiState
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.bridge.NavTab
 import com.amuseic.app.bridge.isDetailRoute
+import com.amuseic.app.ui.components.AdaptiveNavigationRail
 import com.amuseic.app.ui.components.FloatingMiniPlayer
 import com.amuseic.app.ui.components.FloatingNavBar
 import com.amuseic.app.ui.components.MoreSheet
@@ -144,6 +149,19 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
     val isDarkAmbient = remember(activeDetailBg, colors.isDark) {
         if (activeDetailBg != null) AmuseicColorMath.adaptedIsDark(activeDetailBg) else colors.isDark
     }
+    val baseColorScheme = MaterialTheme.colorScheme
+    val activeColorScheme = remember(activeDetailBg, state.activePage?.keyColor, isDarkAmbient, baseColorScheme) {
+        if (activeDetailBg != null) {
+            AmuseicColorMath.ambientColorScheme(
+                pageBg = activeDetailBg,
+                keyColorHex = state.activePage?.keyColor.orEmpty(),
+                isDark = isDarkAmbient,
+                baseScheme = baseColorScheme,
+            )
+        } else {
+            baseColorScheme
+        }
+    }
     val headerCollapseFraction = routeCollapseFractions[state.currentRoute] ?: 0f
     val collapsedTitle = when (state.currentRoute.substringBefore("?").trimEnd('/')) {
         "/settings" -> "Settings"
@@ -159,17 +177,27 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
         else -> state.activePage?.title?.ifBlank { state.currentTab.label } ?: state.currentTab.label
     }
 
+    MaterialTheme(colorScheme = activeColorScheme) {
     Scaffold(
-        containerColor = colors.pageBg,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 152.dp),
+                modifier = Modifier.padding(bottom = 136.dp),
             )
         },
     ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useNavRail = maxWidth >= 600.dp
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (useNavRail) {
+                    AdaptiveNavigationRail(
+                        currentTab = state.currentTab,
+                        onTabSelected = viewModel::selectTab,
+                    )
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
             LaunchedEffect(state.isAuthenticated) {
                 if (state.isAuthenticated) {
                     viewModel.loadPins()
@@ -180,7 +208,8 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
             val prevRoute = state.previousRoute
             val isPeekingPrevious = routeBackProgress > 0.001f && prevRoute != null && prevRoute != state.currentRoute
 
-            if (isPeekingPrevious && prevRoute != null) {
+            if (isPeekingPrevious) {
+                val peekRoute = prevRoute
                 val parallaxPx = with(density) { 24.dp.toPx() }
                 val edgeSign = if (routeBackSwipeEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
                 Box(
@@ -195,10 +224,10 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                             alpha = 0.82f + 0.18f * p
                         },
                 ) {
-                    key(prevRoute) {
-                        saveableStateHolder.SaveableStateProvider(key = prevRoute) {
+                    key(peekRoute) {
+                        saveableStateHolder.SaveableStateProvider(key = peekRoute) {
                             RouteScreenContent(
-                                route = prevRoute,
+                                route = peekRoute,
                                 state = state,
                                 viewModel = viewModel,
                                 context = context,
@@ -280,13 +309,14 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
+                    .then(if (useNavRail) Modifier.navigationBarsPadding().padding(bottom = 12.dp) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val nowPlaying = state.nowPlaying
                 if (nowPlaying != null) {
                     FloatingMiniPlayer(
                         nowPlaying = nowPlaying,
+                        positionMsFlow = viewModel.positionMs,
                         onExpand = { viewModel.setPlayerExpanded(true) },
                         onTogglePlay = viewModel::togglePlay,
                         onNext = viewModel::nextTrack,
@@ -295,12 +325,16 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                         isDarkAmbient = isDarkAmbient,
                     )
                 }
-                FloatingNavBar(
-                    currentTab = state.currentTab,
-                    onTabSelected = viewModel::selectTab,
-                    hasAmbientBg = hasAmbientBg,
-                    isDarkAmbient = isDarkAmbient,
-                )
+                if (!useNavRail) {
+                    FloatingNavBar(
+                        currentTab = state.currentTab,
+                        onTabSelected = viewModel::selectTab,
+                        hasAmbientBg = hasAmbientBg,
+                        isDarkAmbient = isDarkAmbient,
+                    )
+                }
+            }
+                }
             }
 
             val nowPlaying = state.nowPlaying
@@ -328,6 +362,7 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                     ) {
                         NowPlayingSheet(
                             nowPlaying = nowPlaying,
+                            positionMsFlow = viewModel.positionMs,
                             queue = state.queue,
                             history = state.playbackHistory,
                             lyricsFontSize = state.settings.lyricsFontSize,
@@ -490,6 +525,7 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                 )
             }
         }
+    }
     }
 }
 

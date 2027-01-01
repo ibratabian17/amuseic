@@ -3,6 +3,7 @@ package com.amuseic.app.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
@@ -233,6 +234,8 @@ val LocalAmuseicColors = staticCompositionLocalOf {
     )
 }
 
+val LocalReducedMotion = staticCompositionLocalOf { false }
+
 @OptIn(ExperimentalTextApi::class)
 val InterFontFamily: FontFamily = FontFamily(
     Font(
@@ -273,103 +276,231 @@ val InterFontFamily: FontFamily = FontFamily(
     ),
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 val AmuseicTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 57.sp,
+        lineHeight = 64.sp,
+        letterSpacing = (-0.25).sp,
+    ),
+    displayMedium = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 45.sp,
+        lineHeight = 52.sp,
+        letterSpacing = 0.sp,
+    ),
     displaySmall = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.Normal,
         fontSize = 36.sp,
-        lineHeight = 42.sp,
-        letterSpacing = (-0.9).sp,
+        lineHeight = 44.sp,
+        letterSpacing = 0.sp,
     ),
     headlineLarge = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 33.sp,
-        lineHeight = 39.sp,
-        letterSpacing = (-0.8).sp,
+        fontWeight = FontWeight.Normal,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        letterSpacing = 0.sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 26.sp,
-        lineHeight = 31.sp,
-        letterSpacing = (-0.5).sp,
+        fontWeight = FontWeight.Normal,
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
+        letterSpacing = 0.sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.35).sp,
+        fontWeight = FontWeight.Normal,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        letterSpacing = 0.sp,
     ),
     titleLarge = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 21.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.3).sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = 0.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 23.sp,
-        letterSpacing = (-0.15).sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.15.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 21.sp,
-        letterSpacing = (-0.1).sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 22.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.5.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 19.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.25.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.05.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.5.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = InterFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.35.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.5.sp,
+    ),
+    // Material 3 Expressive Emphasized Type Scale
+    displayLargeEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 57.sp,
+        lineHeight = 64.sp,
+        letterSpacing = (-0.4).sp,
+    ),
+    displayMediumEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 45.sp,
+        lineHeight = 52.sp,
+        letterSpacing = (-0.3).sp,
+    ),
+    displaySmallEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
+        letterSpacing = (-0.2).sp,
+    ),
+    headlineLargeEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.2).sp,
+    ),
+    headlineMediumEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.15).sp,
+    ),
+    headlineSmallEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.1).sp,
+    ),
+    titleLargeEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = 0.sp,
+    ),
+    titleMediumEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    titleSmallEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    bodyLargeEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.25.sp,
+    ),
+    bodyMediumEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.2.sp,
+    ),
+    bodySmallEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.3.sp,
+    ),
+    labelLargeEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    labelMediumEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp,
+    ),
+    labelSmallEmphasized = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp,
     ),
 )
 
+// Official Material 3 Expressive Shape Scale (8 corner tokens: 4..48dp)
 private val AmuseicShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    largeIncreased = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp),
+    extraLargeIncreased = RoundedCornerShape(32.dp),
+    extraExtraLarge = RoundedCornerShape(48.dp),
 )
 
 // Exact OKLCH ambient page background adaptation ported from `Theme.qml`.
@@ -458,6 +589,94 @@ object AmuseicColorMath {
     }
 
     fun adaptedIsDark(color: Color): Boolean = linearLuminance(color) < 0.43
+
+    fun ambientColorScheme(
+        pageBg: Color,
+        keyColorHex: String,
+        isDark: Boolean,
+        baseScheme: ColorScheme,
+    ): ColorScheme {
+        val rawAccent = parseHexColor(keyColorHex, Color.Transparent)
+            .takeIf { it != Color.Transparent }
+        val accentLch = srgbToOklch(rawAccent ?: pageBg)
+        val bgLch = srgbToOklch(pageBg)
+
+        // Use the page/artwork palette as a Material 3 tonal seed (hue + controlled chroma)
+        // rather than pasting raw background/accent colors directly onto M3 roles.
+        val seedHue = if (accentLch[1] >= 0.03) accentLch[2] else bgLch[2]
+        val neutralHue = if (bgLch[1] >= 0.015) bgLch[2] else seedHue
+        val accentChroma = accentLch[1].coerceIn(0.06, 0.16)
+        val secondaryHue = seedHue
+        val tertiaryHue = seedHue + 0.7853981633974483 // +45 deg analogous M3 tertiary
+
+        fun tone(l: Double, c: Double, h: Double): Color = oklchToSrgb(l, c, h)
+
+        return if (isDark) {
+            val bg = tone(0.14, 0.014, neutralHue)
+            baseScheme.copy(
+                primary = tone(0.79, accentChroma, seedHue),
+                onPrimary = tone(0.22, (accentChroma * 0.7).coerceAtLeast(0.04), seedHue),
+                primaryContainer = tone(0.33, (accentChroma * 0.85).coerceAtLeast(0.05), seedHue),
+                onPrimaryContainer = tone(0.92, (accentChroma * 0.45).coerceAtLeast(0.03), seedHue),
+                secondary = tone(0.78, 0.055, secondaryHue),
+                onSecondary = tone(0.23, 0.04, secondaryHue),
+                secondaryContainer = tone(0.29, 0.045, secondaryHue),
+                onSecondaryContainer = tone(0.91, 0.03, secondaryHue),
+                tertiary = tone(0.80, (accentChroma * 0.85).coerceIn(0.06, 0.13), tertiaryHue),
+                onTertiary = tone(0.23, 0.05, tertiaryHue),
+                tertiaryContainer = tone(0.33, 0.08, tertiaryHue),
+                onTertiaryContainer = tone(0.92, 0.04, tertiaryHue),
+                background = bg,
+                onBackground = tone(0.93, 0.010, neutralHue),
+                surface = bg,
+                onSurface = tone(0.93, 0.010, neutralHue),
+                surfaceVariant = tone(0.25, 0.020, neutralHue),
+                onSurfaceVariant = tone(0.78, 0.022, neutralHue),
+                surfaceContainerLowest = tone(0.10, 0.012, neutralHue),
+                surfaceContainerLow = tone(0.17, 0.015, neutralHue),
+                surfaceContainer = tone(0.20, 0.017, neutralHue),
+                surfaceContainerHigh = tone(0.24, 0.019, neutralHue),
+                surfaceContainerHighest = tone(0.28, 0.021, neutralHue),
+                outline = tone(0.56, 0.022, neutralHue),
+                outlineVariant = tone(0.32, 0.018, neutralHue),
+                inverseSurface = tone(0.92, 0.010, neutralHue),
+                inverseOnSurface = tone(0.18, 0.012, neutralHue),
+                inversePrimary = tone(0.45, accentChroma, seedHue),
+            )
+        } else {
+            val bg = tone(0.98, 0.008, neutralHue)
+            baseScheme.copy(
+                primary = tone(0.44, accentChroma.coerceAtLeast(0.10), seedHue),
+                onPrimary = Color.White,
+                primaryContainer = tone(0.90, (accentChroma * 0.55).coerceAtLeast(0.04), seedHue),
+                onPrimaryContainer = tone(0.22, (accentChroma * 0.85).coerceAtLeast(0.06), seedHue),
+                secondary = tone(0.45, 0.055, secondaryHue),
+                onSecondary = Color.White,
+                secondaryContainer = tone(0.90, 0.038, secondaryHue),
+                onSecondaryContainer = tone(0.22, 0.045, secondaryHue),
+                tertiary = tone(0.46, (accentChroma * 0.85).coerceIn(0.07, 0.13), tertiaryHue),
+                onTertiary = Color.White,
+                tertiaryContainer = tone(0.90, 0.055, tertiaryHue),
+                onTertiaryContainer = tone(0.23, 0.065, tertiaryHue),
+                background = bg,
+                onBackground = tone(0.16, 0.014, neutralHue),
+                surface = bg,
+                onSurface = tone(0.16, 0.014, neutralHue),
+                surfaceVariant = tone(0.90, 0.018, neutralHue),
+                onSurfaceVariant = tone(0.38, 0.022, neutralHue),
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = tone(0.96, 0.010, neutralHue),
+                surfaceContainer = tone(0.94, 0.012, neutralHue),
+                surfaceContainerHigh = tone(0.91, 0.015, neutralHue),
+                surfaceContainerHighest = tone(0.88, 0.017, neutralHue),
+                outline = tone(0.52, 0.020, neutralHue),
+                outlineVariant = tone(0.80, 0.015, neutralHue),
+                inverseSurface = tone(0.20, 0.014, neutralHue),
+                inverseOnSurface = tone(0.94, 0.010, neutralHue),
+                inversePrimary = tone(0.80, accentChroma, seedHue),
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -467,6 +686,7 @@ fun AmuseicTheme(
     accentPreset: String = "blue",
     increasedContrast: Boolean = false,
     dynamicColor: Boolean = false,
+    reducedMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -517,6 +737,10 @@ fun AmuseicTheme(
                 surfaceContainerHighest = amuseicColors.surfaceHighest,
                 outline = amuseicColors.glassMaterialInnerStroke,
                 outlineVariant = amuseicColors.navigationBorderColor,
+                scrim = Color(0x99000000),
+                inverseSurface = Color(0xFFE6E6EE),
+                inverseOnSurface = Color(0xFF1A1A22),
+                inversePrimary = amuseicColors.accent,
                 error = amuseicColors.destructiveColor,
                 onError = Color.White,
             )
@@ -547,17 +771,24 @@ fun AmuseicTheme(
                 surfaceContainerHighest = amuseicColors.surfaceHighest,
                 outline = amuseicColors.glassMaterialInnerStroke,
                 outlineVariant = amuseicColors.navigationBorderColor,
+                scrim = Color(0x73000000),
+                inverseSurface = Color(0xFF1C1C24),
+                inverseOnSurface = Color(0xFFF4F4F8),
+                inversePrimary = lerp(amuseicColors.accent, Color.White, 0.35f),
                 error = amuseicColors.destructiveColor,
                 onError = Color.White,
             )
         }
     }
 
-    CompositionLocalProvider(LocalAmuseicColors provides amuseicColors) {
+    CompositionLocalProvider(
+        LocalAmuseicColors provides amuseicColors,
+        LocalReducedMotion provides reducedMotion,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             typography = AmuseicTypography,
-            motionScheme = MotionScheme.expressive(),
+            motionScheme = if (reducedMotion) MotionScheme.standard() else MotionScheme.expressive(),
             shapes = AmuseicShapes,
             content = content,
         )

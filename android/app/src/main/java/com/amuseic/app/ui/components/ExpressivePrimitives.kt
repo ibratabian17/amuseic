@@ -1,6 +1,5 @@
 package com.amuseic.app.ui.components
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -10,33 +9,41 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import com.amuseic.app.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -45,8 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -54,26 +59,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Android 16 Material 3 Expressive segmented list item shape:
- * Outer corners are deeply rounded (24dp), adjacent inner corners are crisp (6dp),
- * separated by 3dp vertical gaps with zero divider lines.
+ * Material 3 Expressive segmented list item shape:
+ * Outer corners use largeIncreased (20dp), adjacent inner corners are crisp (4dp),
+ * separated by small gaps with zero hairline dividers.
  */
 fun expressiveSegmentedShape(
     index: Int,
     count: Int,
-    outerRadius: Dp = 24.dp,
-    innerRadius: Dp = 6.dp,
+    outerRadius: Dp = 20.dp,
+    innerRadius: Dp = 4.dp,
 ): RoundedCornerShape {
     if (count <= 1) return RoundedCornerShape(outerRadius)
     return when (index) {
@@ -94,24 +104,30 @@ fun expressiveSegmentedShape(
 }
 
 /**
- * Tonal segmented card used for settings, menus, action sheets, and library category rows.
+ * Material 3 Expressive tonal segmented card with press corner morphing
+ * driven by MaterialTheme.motionScheme.fastSpatialSpec().
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveSegmentedCard(
     index: Int,
     count: Int,
     onClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
-    outerRadius: Dp = 24.dp,
-    innerRadius: Dp = 6.dp,
+    outerRadius: Dp = 20.dp,
+    innerRadius: Dp = 4.dp,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val shape = expressiveSegmentedShape(index, count, outerRadius, innerRadius)
+    val segShapes = ListItemDefaults.segmentedShapes(index = index, count = count)
     if (onClick != null) {
+        val reducedMotion = LocalReducedMotion.current
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
         Surface(
             onClick = onClick,
-            shape = shape,
+            interactionSource = interaction,
+            shape = if (pressed && !reducedMotion) segShapes.pressedShape else segShapes.shape,
             color = containerColor,
             modifier = modifier.fillMaxWidth(),
         ) {
@@ -119,7 +135,7 @@ fun ExpressiveSegmentedCard(
         }
     } else {
         Surface(
-            shape = shape,
+            shape = segShapes.shape,
             color = containerColor,
             modifier = modifier.fillMaxWidth(),
         ) {
@@ -129,10 +145,10 @@ fun ExpressiveSegmentedCard(
 }
 
 /**
- * Android 16 Material 3 Expressive Connected Button Group:
- * Outer ends are pill-rounded (24dp), inner seams are 8dp with 3dp gaps,
- * and the selected item morphs into a full CircleShape pill with vibrant primaryContainer fill.
+ * Official Material 3 Expressive Connected Button Group using Compose Material3 1.5
+ * ToggleButton + ButtonGroupDefaults connected shapes and Role.RadioButton semantics.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> ExpressiveConnectedButtonGroup(
     options: List<Pair<T, String>>,
@@ -140,171 +156,119 @@ fun <T> ExpressiveConnectedButtonGroup(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     unselectedColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    selectedColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    selectedColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    height: Dp = 44.dp,
+    height: Dp = 40.dp,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEachIndexed { index, (value, label) ->
             val isSelected = value == selected
-            val interaction = remember { MutableInteractionSource() }
-            val pressed by interaction.collectIsPressedAsState()
-
-            val outerR = height / 2
-            val innerR = 8.dp
-            val startR by animateDpAsState(
-                targetValue = if (isSelected || index == 0) outerR else innerR,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium,
+            val shapes = when {
+                options.size == 1 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                index == options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            }
+            ToggleButton(
+                checked = isSelected,
+                onCheckedChange = { onSelect(value) },
+                shapes = shapes,
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = unselectedColor,
+                    contentColor = unselectedContentColor,
+                    checkedContainerColor = selectedColor,
+                    checkedContentColor = selectedContentColor,
                 ),
-                label = "connStartR",
-            )
-            val endR by animateDpAsState(
-                targetValue = if (isSelected || index == options.lastIndex) outerR else innerR,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-                label = "connEndR",
-            )
-            val bg by animateColorAsState(
-                targetValue = if (isSelected) selectedColor else unselectedColor,
-                animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                label = "connBg",
-            )
-            val fg by animateColorAsState(
-                targetValue = if (isSelected) selectedContentColor else unselectedContentColor,
-                animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                label = "connFg",
-            )
-            val scale by animateFloatAsState(
-                targetValue = if (pressed) 0.95f else 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-                label = "connScale",
-            )
-
-            val shape = RoundedCornerShape(
-                topStart = startR,
-                bottomStart = startR,
-                topEnd = endR,
-                bottomEnd = endR,
-            )
-
-            Surface(
-                onClick = { onSelect(value) },
-                interactionSource = interaction,
-                shape = shape,
-                color = bg,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .weight(if (isSelected) 1.08f else 1f)
                     .height(height)
-                    .scale(scale),
+                    .semantics { role = Role.RadioButton },
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                ) {
-                    Text(
-                        text = label,
-                        color = fg,
-                        fontSize = 13.5.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (isSelected) {
+                    Icon(
+                        imageVector = AmuseicIcons.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
                     )
+                    Spacer(modifier = Modifier.size(ToggleButtonDefaults.IconSpacing))
                 }
+                Text(
+                    text = label,
+                    style = if (isSelected) {
+                        MaterialTheme.typography.labelLargeEmphasized
+                    } else {
+                        MaterialTheme.typography.labelLarge
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
 }
 
 /**
- * Shape-morphing tonal icon button (CircleShape <-> 14dp squircle on press or active toggle).
+ * Official Material 3 Expressive shape-morphing icon button backed by FilledIconButton
+ * with IconButtonDefaults.shapes() and expressive motionScheme colors.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveMorphIconButton(
-    @DrawableRes iconRes: Int,
+    icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     active: Boolean = false,
     size: Dp = 44.dp,
-    iconSize: Dp = 20.dp,
+    iconSize: Dp = 22.dp,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     activeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     activeContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-
-    val corner by animateDpAsState(
-        targetValue = when {
-            pressed -> 12.dp
-            active -> 15.dp
-            else -> size / 2
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "morphIconCorner",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "morphIconScale",
-    )
     val bg by animateColorAsState(
         targetValue = if (active) activeContainerColor else containerColor,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "morphIconBg",
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "morphIconVecBg",
     )
     val fg by animateColorAsState(
         targetValue = if (active) activeContentColor else contentColor,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "morphIconFg",
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "morphIconVecFg",
     )
 
-    Surface(
+    FilledIconButton(
         onClick = onClick,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(corner),
-        color = bg,
-        modifier = modifier
-            .size(size)
-            .scale(scale),
+        shapes = IconButtonDefaults.shapes(),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = bg,
+            contentColor = fg,
+        ),
+        modifier = modifier.size(size),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = contentDescription,
-                tint = fg,
-                modifier = Modifier.size(iconSize),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(iconSize),
+        )
     }
 }
 
 /**
- * Bold Material 3 Expressive pill CTA button that morphs from CircleShape to 16dp squircle on press.
+ * Official Material 3 Expressive pill CTA button backed by Button(shapes = ButtonDefaults.shapes())
+ * with native press shape-morphing and labelLargeEmphasized typography.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveActionPill(
     label: String,
-    @DrawableRes iconRes: Int? = null,
+    icon: ImageVector? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.primary,
@@ -312,60 +276,64 @@ fun ExpressiveActionPill(
     height: Dp = 52.dp,
     enabled: Boolean = true,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-
-    val corner by animateDpAsState(
-        targetValue = if (pressed) 16.dp else height / 2,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "actionPillCorner",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "actionPillScale",
-    )
-
-    Surface(
+    Button(
         onClick = onClick,
         enabled = enabled,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(corner),
-        color = if (enabled) containerColor else containerColor.copy(alpha = 0.45f),
-        modifier = modifier
-            .height(height)
-            .scale(scale),
+        shapes = ButtonDefaults.shapes(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            disabledContainerColor = containerColor.copy(alpha = 0.45f),
+            disabledContentColor = contentColor.copy(alpha = 0.65f),
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+        modifier = modifier.height(height),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            if (iconRes != null) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            Text(
-                text = label,
-                color = contentColor,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
             )
+            Spacer(modifier = Modifier.width(8.dp))
         }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLargeEmphasized,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
+}
+
+/**
+ * Material 3 Expressive Switch with a checkmark icon inside the thumb when checked
+ * (per m3.material.io/components/switch guidelines).
+ */
+@Composable
+fun ExpressiveSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        thumbContent = if (checked) {
+            {
+                Icon(
+                    imageVector = AmuseicIcons.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                )
+            }
+        } else {
+            null
+        },
+    )
 }
 
 /**
@@ -394,7 +362,7 @@ fun ExpressiveLoadingIndicator(
 }
 
 /**
- * Android 16 Material 3 Expressive / Metrolist-inspired interactive wavy seekbar for NowPlayingSheet.
+ * Material 3 Expressive interactive wavy seekbar for NowPlayingSheet.
  * Draws a live sinusoidal wave along the elapsed track while playing, smoothly flattening to a
  * straight line when paused or while the user scrubs, paired with an expressive vertical pill thumb.
  */
@@ -411,39 +379,63 @@ fun ExpressiveWavySeekBar(
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
     val displayFraction = if (isDragging) dragFraction else progress.coerceIn(0f, 1f)
+    val reducedMotion = LocalReducedMotion.current
 
     val waveAmplitude by animateFloatAsState(
-        targetValue = if (isPlaying && !isDragging) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessLow,
-        ),
+        targetValue = if (isPlaying && !isDragging && !reducedMotion) 1f else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessLow,
+            )
+        },
         label = "wavyAmp",
     )
     val thumbHeightScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.28f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
+        targetValue = if (isDragging && !reducedMotion) 1.28f else 1f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            )
+        },
         label = "wavyThumbScale",
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "wavyPhase")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "wavyPhaseVal",
-    )
+    val phase = if (reducedMotion || !isPlaying || isDragging) {
+        0f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "wavyPhase")
+        val animatedPhase by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "wavyPhaseVal",
+        )
+        animatedPhase
+    }
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(34.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Playback position"
+                progressBarRangeInfo = ProgressBarRangeInfo(displayFraction, 0f..1f)
+                setProgress { targetValue ->
+                    val clamped = targetValue.coerceIn(0f, 1f)
+                    onValueChange(clamped)
+                    onValueChangeFinished()
+                    true
+                }
+            }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)

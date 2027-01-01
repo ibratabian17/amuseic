@@ -1,17 +1,11 @@
 package com.amuseic.app.ui.components
 
-import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,28 +18,31 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.amuseic.app.R
 import com.amuseic.app.bridge.TrackUi
@@ -53,13 +50,13 @@ import com.amuseic.app.ui.amuseicString
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 
 private data class SheetActionItem(
-    @DrawableRes val iconRes: Int,
+    val icon: ImageVector,
     val title: String,
     val tintOverride: Color? = null,
     val onClick: () -> Unit,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TrackActionSheet(
     track: TrackUi,
@@ -92,21 +89,21 @@ fun TrackActionSheet(
 
     val queueAndLibraryActions = buildList {
         add(
-            SheetActionItem(R.drawable.ic_actions_play_later, "Play Later") {
+            SheetActionItem(AmuseicIcons.PlayLater, "Play Later") {
                 onDismiss()
                 onPlayLater()
             },
         )
         if (onCreateStation != null) {
             add(
-                SheetActionItem(R.drawable.ic_nav_radio, "Create Station") {
+                SheetActionItem(AmuseicIcons.RadioFilled, "Create Station") {
                     onDismiss()
                     onCreateStation()
                 },
             )
         }
         add(
-            SheetActionItem(R.drawable.ic_actions_add_to_playlist, addToPlaylistLabel) {
+            SheetActionItem(AmuseicIcons.AddToPlaylist, addToPlaylistLabel) {
                 onDismiss()
                 onAddToPlaylist()
             },
@@ -114,7 +111,7 @@ fun TrackActionSheet(
         if (onRemoveFromPlaylist != null) {
             add(
                 SheetActionItem(
-                    R.drawable.ic_actions_trash,
+                    AmuseicIcons.Delete,
                     "Remove from Playlist",
                     colors.destructiveColor,
                 ) {
@@ -125,7 +122,7 @@ fun TrackActionSheet(
         }
         add(
             SheetActionItem(
-                iconRes = if (track.inLibrary) R.drawable.ic_actions_trash else R.drawable.ic_actions_add_music,
+                icon = if (track.inLibrary) AmuseicIcons.Delete else AmuseicIcons.AddToLibrary,
                 title = if (track.inLibrary) "Remove from Library" else "Add to Library",
                 tintOverride = if (track.inLibrary) colors.destructiveColor else null,
             ) {
@@ -138,7 +135,7 @@ fun TrackActionSheet(
     val navActions = buildList {
         if (onGoToAlbum != null) {
             add(
-                SheetActionItem(R.drawable.ic_library_albums, "Go to Album") {
+                SheetActionItem(AmuseicIcons.Albums, "Go to Album") {
                     onDismiss()
                     onGoToAlbum()
                 },
@@ -146,7 +143,7 @@ fun TrackActionSheet(
         }
         if (onGoToArtist != null) {
             add(
-                SheetActionItem(R.drawable.ic_actions_show_artist, "Go to Artist") {
+                SheetActionItem(AmuseicIcons.Artists, "Go to Artist") {
                     onDismiss()
                     onGoToArtist()
                 },
@@ -154,7 +151,7 @@ fun TrackActionSheet(
         }
         if (onViewCredits != null) {
             add(
-                SheetActionItem(R.drawable.ic_actions_info, viewCreditsLabel) {
+                SheetActionItem(AmuseicIcons.Info, viewCreditsLabel) {
                     onDismiss()
                     onViewCredits()
                 },
@@ -184,7 +181,7 @@ fun TrackActionSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 color = scheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -211,7 +208,7 @@ fun TrackActionSheet(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(MaterialTheme.shapes.large)
                             .background(colors.playerMissingArtworkBg),
                     )
                     Column(
@@ -220,9 +217,7 @@ fun TrackActionSheet(
                     ) {
                         Text(
                             text = track.title,
-                            fontSize = 17.sp,
-                            lineHeight = 21.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                             color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -230,9 +225,7 @@ fun TrackActionSheet(
                         if (track.artist.isNotBlank()) {
                             Text(
                                 text = track.artist,
-                                fontSize = 14.5.sp,
-                                lineHeight = 19.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMediumEmphasized,
                                 color = scheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -241,8 +234,7 @@ fun TrackActionSheet(
                         if (track.album.isNotBlank()) {
                             Text(
                                 text = track.album,
-                                fontSize = 13.sp,
-                                lineHeight = 17.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -258,10 +250,10 @@ fun TrackActionSheet(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_am_chevron_right),
+                                imageVector = AmuseicIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -270,10 +262,10 @@ fun TrackActionSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
             ) {
                 QuickActionTile(
-                    iconRes = R.drawable.ic_actions_play_next,
+                    icon = AmuseicIcons.PlayNext,
                     label = "Play Next",
                     onClick = {
                         onDismiss()
@@ -281,31 +273,31 @@ fun TrackActionSheet(
                     },
                     modifier = Modifier.weight(1f),
                 )
-                QuickActionTile(
-                    iconRes = if (track.isFavorited) {
-                        R.drawable.ic_actions_favorite_filled
+                QuickActionToggleTile(
+                    icon = if (track.isFavorited) {
+                        AmuseicIcons.FavoriteFilled
                     } else {
-                        R.drawable.ic_actions_favorite
+                        AmuseicIcons.FavoriteOutlined
                     },
                     label = if (track.isFavorited) "Favorited" else "Favorite",
-                    active = track.isFavorited,
+                    checked = track.isFavorited,
                     activeTint = colors.favoriteColor,
-                    onClick = {
+                    onCheckedChange = {
                         onDismiss()
                         onToggleFavorite()
                     },
                     modifier = Modifier.weight(1f),
                 )
-                QuickActionTile(
-                    iconRes = if (isDownloaded && onRemoveDownload != null) {
-                        R.drawable.ic_status_checkmark_circle
+                QuickActionToggleTile(
+                    icon = if (isDownloaded && onRemoveDownload != null) {
+                        AmuseicIcons.Downloaded
                     } else {
-                        R.drawable.ic_actions_download
+                        AmuseicIcons.Download
                     },
                     label = if (isDownloaded) "Saved" else "Download",
-                    active = isDownloaded,
+                    checked = isDownloaded,
                     activeTint = scheme.primary,
-                    onClick = {
+                    onCheckedChange = {
                         onDismiss()
                         if (isDownloaded && onRemoveDownload != null) {
                             onRemoveDownload()
@@ -317,7 +309,7 @@ fun TrackActionSheet(
                 )
                 if (onShare != null) {
                     QuickActionTile(
-                        iconRes = R.drawable.ic_actions_share,
+                        icon = AmuseicIcons.Share,
                         label = "Share",
                         onClick = {
                             onDismiss()
@@ -330,16 +322,43 @@ fun TrackActionSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 queueAndLibraryActions.forEachIndexed { idx, item ->
-                    ExpressiveSegmentedCard(
-                        index = idx,
-                        count = queueAndLibraryActions.size,
+                    val contentColor = item.tintOverride ?: scheme.onSurface
+                    val badgeBg = if (item.tintOverride != null) {
+                        item.tintOverride.copy(alpha = 0.16f)
+                    } else {
+                        scheme.secondaryContainer
+                    }
+                    val badgeFg = item.tintOverride ?: scheme.onSecondaryContainer
+                    SegmentedListItem(
                         onClick = item.onClick,
-                        containerColor = scheme.surfaceContainer,
+                        shapes = ListItemDefaults.segmentedShapes(
+                            index = idx,
+                            count = queueAndLibraryActions.size,
+                        ),
+                        colors = ListItemDefaults.segmentedColors(
+                            containerColor = scheme.surfaceContainer,
+                            contentColor = contentColor,
+                        ),
+                        leadingContent = {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(badgeBg),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = null,
+                                    tint = badgeFg,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        },
                     ) {
-                        ExpressiveSheetRowContent(
-                            iconRes = item.iconRes,
-                            title = item.title,
-                            tintOverride = item.tintOverride,
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.bodyLargeEmphasized,
                         )
                     }
                 }
@@ -348,16 +367,43 @@ fun TrackActionSheet(
             if (navActions.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     navActions.forEachIndexed { idx, item ->
-                        ExpressiveSegmentedCard(
-                            index = idx,
-                            count = navActions.size,
+                        val contentColor = item.tintOverride ?: scheme.onSurface
+                        val badgeBg = if (item.tintOverride != null) {
+                            item.tintOverride.copy(alpha = 0.16f)
+                        } else {
+                            scheme.secondaryContainer
+                        }
+                        val badgeFg = item.tintOverride ?: scheme.onSecondaryContainer
+                        SegmentedListItem(
                             onClick = item.onClick,
-                            containerColor = scheme.surfaceContainer,
+                            shapes = ListItemDefaults.segmentedShapes(
+                                index = idx,
+                                count = navActions.size,
+                            ),
+                            colors = ListItemDefaults.segmentedColors(
+                                containerColor = scheme.surfaceContainer,
+                                contentColor = contentColor,
+                            ),
+                            leadingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(badgeBg),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = null,
+                                        tint = badgeFg,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            },
                         ) {
-                            ExpressiveSheetRowContent(
-                                iconRes = item.iconRes,
-                                title = item.title,
-                                tintOverride = item.tintOverride,
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.bodyLargeEmphasized,
                             )
                         }
                     }
@@ -367,125 +413,89 @@ fun TrackActionSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun QuickActionTile(
-    @DrawableRes iconRes: Int,
+    icon: ImageVector,
     label: String,
-    active: Boolean = false,
-    activeTint: Color? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "quickActionScale",
-    )
-    val corner by animateDpAsState(
-        targetValue = when {
-            pressed -> 13.dp
-            active -> 24.dp
-            else -> 20.dp
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "quickActionCorner",
-    )
-    val resolvedTint = when {
-        active && activeTint != null -> activeTint
-        active -> scheme.onPrimaryContainer
-        else -> scheme.onSurface
-    }
-    val tileBg = when {
-        active && activeTint != null -> activeTint.copy(alpha = 0.20f)
-        active -> scheme.primaryContainer
-        else -> scheme.surfaceContainerHigh
-    }
-
-    Surface(
-        onClick = onClick,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(corner),
-        color = tileBg,
-        modifier = modifier
-            .height(74.dp)
-            .scale(scale),
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                tint = resolvedTint,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = label,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = resolvedTint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ExpressiveSheetRowContent(
-    @DrawableRes iconRes: Int,
-    title: String,
-    tintOverride: Color? = null,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val contentColor = tintOverride ?: scheme.onSurface
-    val badgeBg = if (tintOverride != null) {
-        tintOverride.copy(alpha = 0.16f)
-    } else {
-        scheme.primaryContainer
-    }
-    val badgeFg = tintOverride ?: scheme.onPrimaryContainer
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(
+        FilledTonalIconButton(
+            onClick = onClick,
+            shapes = IconButtonDefaults.shapes(),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = scheme.surfaceContainerHigh,
+                contentColor = scheme.onSurface,
+            ),
             modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(badgeBg),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .height(52.dp),
         ) {
             Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = badgeFg,
-                modifier = Modifier.size(18.dp),
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(24.dp),
             )
         }
         Text(
-            text = title,
-            fontSize = 15.5.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = contentColor,
-            modifier = Modifier.weight(1f),
+            text = label,
+            style = MaterialTheme.typography.labelMediumEmphasized,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun QuickActionToggleTile(
+    icon: ImageVector,
+    label: String,
+    checked: Boolean,
+    activeTint: Color,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        FilledTonalIconToggleButton(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            shapes = IconButtonDefaults.toggleableShapes(),
+            colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+                containerColor = scheme.surfaceContainerHigh,
+                contentColor = scheme.onSurface,
+                checkedContainerColor = activeTint.copy(alpha = 0.20f),
+                checkedContentColor = activeTint,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMediumEmphasized,
+            color = if (checked) activeTint else scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -1,6 +1,5 @@
 package com.amuseic.app.ui.components
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -25,8 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -35,7 +35,7 @@ import com.amuseic.app.bridge.AmuseicEngineNative
 import com.amuseic.app.ui.amuseicString
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MoreSheet(
     isAuthenticated: Boolean,
@@ -114,14 +114,14 @@ fun MoreSheet(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(if (isAuthenticated) scheme.primaryContainer else scheme.primary),
+                                    .background(if (isAuthenticated) scheme.secondaryContainer else scheme.primary),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_nav_account),
+                                    imageVector = AmuseicIcons.Account,
                                     contentDescription = null,
-                                    tint = if (isAuthenticated) scheme.onPrimaryContainer else scheme.onPrimary,
-                                    modifier = Modifier.size(22.dp),
+                                    tint = if (isAuthenticated) scheme.onSecondaryContainer else scheme.onPrimary,
+                                    modifier = Modifier.size(24.dp),
                                 )
                             }
                         }
@@ -132,8 +132,7 @@ fun MoreSheet(
                                 } else {
                                     amuseicString(R.string.ase_web_platform_shared_ax_signin)
                                 },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleSmallEmphasized,
                                 color = if (isAuthenticated) scheme.onSurface else scheme.onPrimaryContainer,
                             )
                             val sub = if (isAuthenticated) {
@@ -153,10 +152,10 @@ fun MoreSheet(
                         }
                         if (isAuthenticated) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_am_chevron_right),
+                                imageVector = AmuseicIcons.ChevronRight,
                                 contentDescription = "View Profile",
                                 tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }
@@ -173,7 +172,7 @@ fun MoreSheet(
                         containerColor = scheme.surfaceContainer,
                     ) {
                         MoreSheetRow(
-                            iconRes = R.drawable.ic_player_exit,
+                            icon = AmuseicIcons.SignOut,
                             title = "Sign Out",
                             tintOverride = colors.destructiveColor,
                         )
@@ -194,7 +193,7 @@ fun MoreSheet(
                     containerColor = scheme.surfaceContainer,
                 ) {
                     MoreSheetRow(
-                        iconRes = R.drawable.ic_nav_settings,
+                        icon = AmuseicIcons.Settings,
                         title = "Settings",
                     )
                 }
@@ -208,7 +207,7 @@ fun MoreSheet(
                     containerColor = scheme.surfaceContainer,
                 ) {
                     MoreSheetRow(
-                        iconRes = R.drawable.ic_actions_refresh,
+                        icon = AmuseicIcons.Refresh,
                         title = amuseicString(R.string.ase_web_music_library_playlists_suggested_refresh),
                     )
                 }
@@ -222,7 +221,7 @@ fun MoreSheet(
                     containerColor = scheme.surfaceContainer,
                 ) {
                     MoreSheetRow(
-                        iconRes = R.drawable.ic_actions_refresh,
+                        icon = AmuseicIcons.Sync,
                         title = amuseicString(R.string.amuseic_librarysync_syncnow),
                         subtitle = if (activelySyncing) "Syncing: $syncStage" else null,
                     )
@@ -241,7 +240,7 @@ fun MoreSheet(
 
 @Composable
 private fun MoreSheetRow(
-    @DrawableRes iconRes: Int,
+    icon: ImageVector,
     title: String,
     subtitle: String? = null,
     tintOverride: Color? = null,
@@ -251,29 +250,29 @@ private fun MoreSheetRow(
     val badgeBg = if (tintOverride != null) {
         tintOverride.copy(alpha = 0.16f)
     } else {
-        scheme.primaryContainer
+        scheme.secondaryContainer
     }
-    val badgeFg = tintOverride ?: scheme.onPrimaryContainer
+    val badgeFg = tintOverride ?: scheme.onSecondaryContainer
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(iconRes),
+                imageVector = icon,
                 contentDescription = null,
                 tint = badgeFg,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -291,5 +290,11 @@ private fun MoreSheetRow(
                 )
             }
         }
+        Icon(
+            imageVector = AmuseicIcons.ChevronRight,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

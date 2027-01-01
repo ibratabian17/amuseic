@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -29,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,7 +38,7 @@ import com.amuseic.app.R
 import com.amuseic.app.bridge.LockupUi
 import com.amuseic.app.ui.amuseicString
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlaylistPickerSheet(
     playlists: List<LockupUi>,
@@ -72,8 +72,7 @@ fun PlaylistPickerSheet(
         ) {
             Text(
                 text = amuseicString(R.string.ase_web_music_contextualmenu_addtoplaylist),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = scheme.onSurface,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
             )
@@ -85,7 +84,7 @@ fun PlaylistPickerSheet(
                     onDismiss()
                     onNewPlaylistClick()
                 },
-                shape = RoundedCornerShape(22.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 color = scheme.primaryContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -102,16 +101,15 @@ fun PlaylistPickerSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_actions_new_playlist),
+                            imageVector = AmuseicIcons.NewPlaylist,
                             contentDescription = null,
                             tint = scheme.onPrimary,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                     Text(
                         text = amuseicString(R.string.ase_web_music_contextualmenu_newplaylist),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmallEmphasized,
                         color = scheme.onPrimaryContainer,
                     )
                 }
@@ -162,7 +160,7 @@ fun PlaylistPickerSheet(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .size(46.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(MaterialTheme.shapes.medium)
                                         .background(scheme.surfaceContainerHigh),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
@@ -184,6 +182,12 @@ fun PlaylistPickerSheet(
                                         )
                                     }
                                 }
+                                Icon(
+                                    imageVector = AmuseicIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         }
                     }

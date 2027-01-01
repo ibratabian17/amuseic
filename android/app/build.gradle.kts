@@ -22,15 +22,57 @@ android {
         }
     }
 
+    val releaseKeystorePath = System.getenv("AMUSEIC_KEYSTORE_PATH")
+        ?: (findProperty("AMUSEIC_KEYSTORE_PATH") as String?)
+    val releaseKeystorePassword = System.getenv("AMUSEIC_KEYSTORE_PASSWORD")
+        ?: (findProperty("AMUSEIC_KEYSTORE_PASSWORD") as String?)
+    val releaseKeyAlias = System.getenv("AMUSEIC_KEY_ALIAS")
+        ?: (findProperty("AMUSEIC_KEY_ALIAS") as String?)
+    val releaseKeyPassword = System.getenv("AMUSEIC_KEY_PASSWORD")
+        ?: (findProperty("AMUSEIC_KEY_PASSWORD") as String?)
+
+    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
+        !releaseKeystorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
+    }
+
+    val requestingReleaseTask = gradle.startParameter.taskNames.any {
+        it.contains("Release", ignoreCase = false)
+    }
+    if (requestingReleaseTask && !hasReleaseSigning) {
+        throw GradleException(
+            "Android release build requires signing credentials: " +
+                "AMUSEIC_KEYSTORE_PATH, AMUSEIC_KEYSTORE_PASSWORD, AMUSEIC_KEY_ALIAS, AMUSEIC_KEY_PASSWORD. " +
+                "Use --benchmark (assembleBenchmark) for a minified local build signed with the debug key."
+        )
     }
 
     compileOptions {

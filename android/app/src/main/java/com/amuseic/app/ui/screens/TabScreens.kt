@@ -1,6 +1,5 @@
 package com.amuseic.app.ui.screens
 
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -34,20 +33,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -64,6 +76,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -87,13 +100,12 @@ import com.amuseic.app.bridge.SearchSuggestionUi
 import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.parseHexColor
 import com.amuseic.app.ui.amuseicString
+import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveActionPill
 import com.amuseic.app.ui.components.ExpressiveConnectedButtonGroup
 import com.amuseic.app.ui.components.ExpressiveLoadingIndicator
 import com.amuseic.app.ui.components.ExpressiveMorphIconButton
 import com.amuseic.app.ui.components.ExpressiveSegmentedCard
-import com.amuseic.app.ui.components.FloatingBarElementShadow
-import com.amuseic.app.ui.components.FloatingBarElementSize
 import com.amuseic.app.ui.components.FloatingTopBarAccountButton
 import com.amuseic.app.ui.components.ShelfSection
 import com.amuseic.app.ui.components.SquareArtworkTile
@@ -291,17 +303,28 @@ fun CatalogTabScreen(
     }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val pullState = rememberPullToRefreshState()
+    val isRefreshing = loading && page != null
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     PullToRefreshBox(
-        isRefreshing = loading && page != null,
+        isRefreshing = isRefreshing,
         onRefresh = onRetry,
+        state = pullState,
+        indicator = {
+            PullToRefreshDefaults.LoadingIndicator(
+                state = pullState,
+                isRefreshing = isRefreshing,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        },
         modifier = modifier
             .fillMaxSize()
-            .background(colors.pageBg),
+            .background(colorScheme.background),
     ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusBarTop + 72.dp, bottom = 172.dp),
+            contentPadding = PaddingValues(top = statusBarTop + 72.dp, bottom = 152.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             if (!isRootTab) {
@@ -412,7 +435,7 @@ fun CatalogTabScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_nav_search),
+                                        imageVector = AmuseicIcons.SearchOutlined,
                                         contentDescription = null,
                                         tint = colors.systemSecondary,
                                         modifier = Modifier.size(18.dp),
@@ -439,7 +462,7 @@ fun CatalogTabScreen(
                                     }
                                     if (libraryFilter.isNotEmpty()) {
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_ui_close),
+                                            imageVector = AmuseicIcons.Close,
                                             contentDescription = "Clear",
                                             tint = colors.systemSecondary,
                                             modifier = Modifier
@@ -451,7 +474,7 @@ fun CatalogTabScreen(
                             }
 
                             ExpressiveMorphIconButton(
-                                iconRes = if (favoritesOnly) R.drawable.ic_actions_favorite_filled else R.drawable.ic_actions_favorite,
+                                icon = if (favoritesOnly) AmuseicIcons.FavoriteFilled else AmuseicIcons.FavoriteOutlined,
                                 contentDescription = "Favorites only",
                                 onClick = { favoritesOnly = !favoritesOnly },
                                 active = favoritesOnly,
@@ -485,7 +508,7 @@ fun CatalogTabScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     ExpressiveActionPill(
                                         label = amuseicString(R.string.ase_web_music_play),
-                                        iconRes = R.drawable.ic_player_play,
+                                        icon = AmuseicIcons.Play,
                                         onClick = { onPlayAll(displayedTracks) },
                                         containerColor = colorScheme.primary,
                                         contentColor = colorScheme.onPrimary,
@@ -494,7 +517,7 @@ fun CatalogTabScreen(
                                     )
                                     ExpressiveActionPill(
                                         label = amuseicString(R.string.ase_web_music_shuffle),
-                                        iconRes = R.drawable.ic_player_shuffle,
+                                        icon = AmuseicIcons.Shuffle,
                                         onClick = { onPlayShuffled(displayedTracks) },
                                         containerColor = colorScheme.secondaryContainer,
                                         contentColor = colorScheme.onSecondaryContainer,
@@ -623,7 +646,7 @@ fun CatalogTabScreen(
                             modifier = Modifier.padding(horizontal = HorizontalGutter),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            if (showNewRow && onNewPlaylistClick != null) {
+                            if (showNewRow) {
                                 ExpressiveSegmentedCard(
                                     index = 0,
                                     count = totalCount,
@@ -644,7 +667,7 @@ fun CatalogTabScreen(
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
-                                                    painter = painterResource(R.drawable.ic_actions_add),
+                                                    imageVector = AmuseicIcons.Add,
                                                     contentDescription = null,
                                                     tint = colorScheme.onPrimary,
                                                     modifier = Modifier.size(26.dp),
@@ -709,7 +732,7 @@ fun CatalogTabScreen(
                                             }
                                         }
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_am_chevron_right),
+                                            imageVector = AmuseicIcons.ChevronRight,
                                             contentDescription = null,
                                             tint = colors.systemTertiary,
                                             modifier = Modifier.size(16.dp),
@@ -759,7 +782,7 @@ fun CatalogTabScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_am_chevron_right),
+                                            imageVector = AmuseicIcons.ChevronRight,
                                             contentDescription = null,
                                             tint = colors.systemTertiary,
                                             modifier = Modifier.size(16.dp),
@@ -810,7 +833,7 @@ fun CatalogTabScreen(
                                             }
                                         }
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_am_chevron_right),
+                                            imageVector = AmuseicIcons.ChevronRight,
                                             contentDescription = null,
                                             tint = colors.systemTertiary,
                                             modifier = Modifier.size(16.dp),
@@ -924,11 +947,12 @@ fun CatalogTabScreen(
                                 if (librarySongsLoadingMore) {
                                     ExpressiveLoadingIndicator(modifier = Modifier.size(34.dp))
                                 } else {
+                                    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                                     FilledTonalButton(
                                         onClick = onLoadMoreLibrarySongs,
-                                        shape = CircleShape,
+                                        shapes = ButtonDefaults.shapes(),
                                     ) {
-                                        Text("Load More Songs", fontWeight = FontWeight.SemiBold)
+                                        Text("Load More Songs", style = MaterialTheme.typography.labelLargeEmphasized)
                                     }
                                 }
                             }
@@ -973,11 +997,12 @@ fun CatalogTabScreen(
                                         height = 46.dp,
                                     )
                                 } else if (libraryFilter.isBlank()) {
+                                    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                                     FilledTonalButton(
                                         onClick = onRetry,
-                                        shape = CircleShape,
+                                        shapes = ButtonDefaults.shapes(),
                                     ) {
-                                        Text("Refresh")
+                                        Text("Refresh", style = MaterialTheme.typography.labelLargeEmphasized)
                                     }
                                 }
                             }
@@ -1054,21 +1079,21 @@ private val LibrarySongSortOptions = listOf(
 private data class LibraryCategory(
     val route: String,
     @StringRes val labelRes: Int,
-    @DrawableRes val iconRes: Int,
+    val icon: ImageVector,
 )
 
 private val LibraryCategories = listOf(
-    LibraryCategory("/library/all-playlists", R.string.ase_web_music_library_playlists, R.drawable.ic_library_playlists),
-    LibraryCategory("/library/artist/all", R.string.ase_web_music_sidebar_artists, R.drawable.ic_library_artists),
-    LibraryCategory("/library/albums", R.string.ase_web_music_sidebar_album, R.drawable.ic_library_albums),
-    LibraryCategory("/library/songs", R.string.ase_web_music_sidebar_songs, R.drawable.ic_library_songs),
-    LibraryCategory("/library/made-for-you", R.string.ase_web_music_madeforyou, R.drawable.ic_library_made_for_you),
-    LibraryCategory("/library/downloaded", R.string.amuseic_offline_downloaded, R.drawable.ic_library_downloads),
-    LibraryCategory("/library/music-videos", R.string.ase_web_music_sidebar_musicvideos, R.drawable.ic_library_music_videos),
-    LibraryCategory("/library/composers", R.string.amuseic_library_composers, R.drawable.ic_library_composers),
-    LibraryCategory("/library/genres", R.string.amuseic_library_genres, R.drawable.ic_library_genres),
-    LibraryCategory("/library/compilations", R.string.amuseic_library_compilations, R.drawable.ic_library_compilations),
-    LibraryCategory("/library/tv-and-movies", R.string.amuseic_library_tvandmovies, R.drawable.ic_library_tv_movies),
+    LibraryCategory("/library/all-playlists", R.string.ase_web_music_library_playlists, AmuseicIcons.Playlists),
+    LibraryCategory("/library/artist/all", R.string.ase_web_music_sidebar_artists, AmuseicIcons.Artists),
+    LibraryCategory("/library/albums", R.string.ase_web_music_sidebar_album, AmuseicIcons.Albums),
+    LibraryCategory("/library/songs", R.string.ase_web_music_sidebar_songs, AmuseicIcons.Songs),
+    LibraryCategory("/library/made-for-you", R.string.ase_web_music_madeforyou, AmuseicIcons.MadeForYou),
+    LibraryCategory("/library/downloaded", R.string.amuseic_offline_downloaded, AmuseicIcons.Downloaded),
+    LibraryCategory("/library/music-videos", R.string.ase_web_music_sidebar_musicvideos, AmuseicIcons.MusicVideos),
+    LibraryCategory("/library/composers", R.string.amuseic_library_composers, AmuseicIcons.Composers),
+    LibraryCategory("/library/genres", R.string.amuseic_library_genres, AmuseicIcons.Genres),
+    LibraryCategory("/library/compilations", R.string.amuseic_library_compilations, AmuseicIcons.Compilations),
+    LibraryCategory("/library/tv-and-movies", R.string.amuseic_library_tvandmovies, AmuseicIcons.TvMovies),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1105,17 +1130,28 @@ fun LibraryScreen(
     }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val pullState = rememberPullToRefreshState()
+    val isRefreshing = loading && recentItems.isNotEmpty()
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     PullToRefreshBox(
-        isRefreshing = loading && recentItems.isNotEmpty(),
+        isRefreshing = isRefreshing,
         onRefresh = onRefresh,
+        state = pullState,
+        indicator = {
+            PullToRefreshDefaults.LoadingIndicator(
+                state = pullState,
+                isRefreshing = isRefreshing,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        },
         modifier = modifier
             .fillMaxSize()
-            .background(colors.pageBg),
+            .background(colorScheme.background),
     ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusBarTop + 72.dp, bottom = 172.dp),
+            contentPadding = PaddingValues(top = statusBarTop + 72.dp, bottom = 152.dp),
         ) {
             if (isActivelySyncing(syncStage)) {
                 item(key = "library_sync_pill") {
@@ -1213,15 +1249,15 @@ fun LibraryScreen(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = colorScheme.primaryContainer,
-                                    modifier = Modifier.size(38.dp),
+                                    color = colorScheme.secondaryContainer,
+                                    modifier = Modifier.size(40.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            painter = painterResource(cat.iconRes),
+                                            imageVector = cat.icon,
                                             contentDescription = null,
-                                            tint = colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(19.dp),
+                                            tint = colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(22.dp),
                                         )
                                     }
                                 }
@@ -1234,10 +1270,10 @@ fun LibraryScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_am_chevron_right),
+                                    imageVector = AmuseicIcons.ChevronRight,
                                     contentDescription = null,
                                     tint = colors.systemTertiary,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -1318,10 +1354,10 @@ fun LibraryScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_am_chevron_right),
+                                    imageVector = AmuseicIcons.ChevronRight,
                                     contentDescription = "See all",
                                     tint = colors.systemPrimary,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -1467,20 +1503,31 @@ fun SearchScreen(
     }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val pullState = rememberPullToRefreshState()
+    val isRefreshing = loading && (if (hasActiveResults) resultsPage != null else landingPage != null)
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.pageBg),
+            .background(colorScheme.background),
     ) {
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     PullToRefreshBox(
-        isRefreshing = loading && (if (hasActiveResults) resultsPage != null else landingPage != null),
+        isRefreshing = isRefreshing,
         onRefresh = onRetry,
+        state = pullState,
+        indicator = {
+            PullToRefreshDefaults.LoadingIndicator(
+                state = pullState,
+                isRefreshing = isRefreshing,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        },
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusBarTop + 72.dp, bottom = 172.dp),
+            contentPadding = PaddingValues(top = statusBarTop + 80.dp, bottom = 152.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
 
@@ -1549,30 +1596,27 @@ fun SearchScreen(
                                 ) {
                                     items(categoryTabs, key = { it.first }) { (tabId, label) ->
                                         val selected = selectedCategoryId == tabId
-                                        val bg by animateColorAsState(
-                                            targetValue = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                                            label = "catTabBg",
-                                        )
-                                        val fg by animateColorAsState(
-                                            targetValue = if (selected) colorScheme.onPrimaryContainer else colors.systemSecondary,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                                            label = "catTabFg",
-                                        )
-                                        Surface(
+                                        FilterChip(
+                                            selected = selected,
                                             onClick = { selectedCategoryId = tabId },
-                                            shape = CircleShape,
-                                            color = bg,
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 14.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                                color = fg,
-                                                maxLines = 1,
-                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                                            )
-                                        }
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    maxLines = 1,
+                                                )
+                                            },
+                                            leadingIcon = if (selected) {
+                                                {
+                                                    Icon(
+                                                        imageVector = AmuseicIcons.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(FilterChipDefaults.IconSize),
+                                                    )
+                                                }
+                                            } else {
+                                                null
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -1736,7 +1780,7 @@ fun SearchScreen(
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
                                             Icon(
-                                                painter = painterResource(R.drawable.ic_nav_search),
+                                                imageVector = AmuseicIcons.SearchOutlined,
                                                 contentDescription = null,
                                                 tint = colors.systemSecondary,
                                                 modifier = Modifier.size(17.dp),
@@ -1803,7 +1847,7 @@ fun SearchScreen(
                                                 }
                                             }
                                             Icon(
-                                                painter = painterResource(R.drawable.ic_am_chevron_right),
+                                                imageVector = AmuseicIcons.ChevronRight,
                                                 contentDescription = null,
                                                 tint = colors.systemTertiary,
                                                 modifier = Modifier.size(16.dp),
@@ -1831,7 +1875,7 @@ fun SearchScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_nav_search),
+                                        imageVector = AmuseicIcons.SearchOutlined,
                                         contentDescription = null,
                                         tint = colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(17.dp),
@@ -1948,120 +1992,100 @@ fun SearchScreen(
         }
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .align(Alignment.TopCenter)
             .fillMaxWidth()
-            .padding(top = statusBarTop + 8.dp, start = 16.dp, end = 16.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(colorScheme.background),
     ) {
-        Surface(
-            shape = CircleShape,
-            color = colorScheme.surfaceContainerHigh,
-            shadowElevation = FloatingBarElementShadow,
-            modifier = Modifier
-                .weight(1f)
-                .height(FloatingBarElementSize),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (inSearchMode) {
-                    IconButton(
-                        onClick = {
-                            keyboardController?.hide()
-                            onExitSearch()
-                        },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_am_chevron_left),
-                            contentDescription = "Back",
-                            tint = colors.systemPrimary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                } else {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_nav_search),
-                        contentDescription = null,
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = "Artists, Songs, Lyrics, and More",
-                            fontSize = 15.5.sp,
-                            color = colors.systemSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = colors.systemPrimary,
-                            fontSize = 15.5.sp,
-                        ),
-                        cursorBrush = SolidColor(colors.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = {
-                                keyboardController?.hide()
-                                onSubmit()
-                            },
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                            .onFocusChanged { focusState ->
-                                if (focusState.isFocused && !isSearchActive) {
-                                    onSearchActiveChange(true)
-                                }
-                            },
-                    )
-                }
-
-                if (query.isNotEmpty()) {
-                    Surface(
-                        onClick = { onQueryChange("") },
-                        shape = CircleShape,
-                        color = colorScheme.surfaceContainerHighest,
-                        modifier = Modifier.size(26.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_ui_close),
-                                contentDescription = "Clear",
-                                tint = colors.systemPrimary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                    }
-                }
+        val textFieldState = rememberTextFieldState(initialText = query)
+        val searchBarState = rememberSearchBarState()
+        LaunchedEffect(query) {
+            if (textFieldState.text.toString() != query) {
+                textFieldState.setTextAndPlaceCursorAtEnd(query)
             }
         }
-
-        if (!inSearchMode) {
-            FloatingTopBarAccountButton(
-                avatarUrl = userAvatarUrl,
-                containerColor = colorScheme.surfaceContainerHigh,
-                contentColor = colorScheme.onSurfaceVariant,
-                onClick = onAccountClick,
+        LaunchedEffect(textFieldState.text) {
+            val current = textFieldState.text.toString()
+            if (current != query) {
+                onQueryChange(current)
+            }
+        }
+        LaunchedEffect(searchBarState.currentValue) {
+            if (searchBarState.currentValue == androidx.compose.material3.SearchBarValue.Expanded && !isSearchActive) {
+                onSearchActiveChange(true)
+            }
+        }
+        Surface(
+            shape = SearchBarDefaults.inputFieldShape,
+            color = colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = statusBarTop + 8.dp, start = 16.dp, end = 16.dp, bottom = 8.dp),
+        ) {
+            SearchBarDefaults.InputField(
+                textFieldState = textFieldState,
+                searchBarState = searchBarState,
+                onSearch = {
+                    keyboardController?.hide()
+                    onSubmit()
+                },
+                placeholder = {
+                    Text(
+                        text = "Artists, Songs, Lyrics, and More",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = {
+                    if (inSearchMode) {
+                        IconButton(
+                            onClick = {
+                                keyboardController?.hide()
+                                onExitSearch()
+                            },
+                        ) {
+                            Icon(
+                                imageVector = AmuseicIcons.Back,
+                                contentDescription = "Back",
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = AmuseicIcons.SearchOutlined,
+                            contentDescription = null,
+                        )
+                    }
+                },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = {
+                            textFieldState.clearText()
+                            onQueryChange("")
+                        }) {
+                            Icon(
+                                imageVector = AmuseicIcons.Close,
+                                contentDescription = "Clear",
+                            )
+                        }
+                    } else if (!inSearchMode) {
+                        FloatingTopBarAccountButton(
+                            avatarUrl = userAvatarUrl,
+                            containerColor = colorScheme.secondaryContainer,
+                            contentColor = colorScheme.onSecondaryContainer,
+                            onClick = onAccountClick,
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
             )
+        }
+        if (inSearchMode) {
+            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
         }
     }
     }
@@ -2134,7 +2158,7 @@ private fun SearchResultEntityRowContent(
             }
         }
         Icon(
-            painter = painterResource(R.drawable.ic_am_chevron_right),
+            imageVector = AmuseicIcons.ChevronRight,
             contentDescription = null,
             tint = colors.systemTertiary,
             modifier = Modifier.size(16.dp),
@@ -2158,7 +2182,7 @@ private fun SearchNoResultsState(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_nav_search),
+            imageVector = AmuseicIcons.SearchOutlined,
             contentDescription = null,
             tint = colors.systemTertiary,
             modifier = Modifier.size(44.dp),
@@ -2196,38 +2220,26 @@ private fun FilterPickerTrigger(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalAmuseicColors.current
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
+    FilterChip(
+        selected = false,
         onClick = onClick,
-        shape = CircleShape,
-        color = colorScheme.surfaceContainerHigh,
-        modifier = modifier.height(44.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        label = {
             Text(
                 text = label,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.systemPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
+        },
+        trailingIcon = {
             Icon(
-                painter = painterResource(R.drawable.ic_am_chevron_right),
+                imageVector = AmuseicIcons.ChevronDown,
                 contentDescription = null,
-                tint = colors.systemSecondary,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(FilterChipDefaults.IconSize),
             )
-        }
-    }
+        },
+        modifier = modifier.height(40.dp),
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2293,7 +2305,7 @@ private fun SelectionPickerSheet(
                             )
                             if (selected) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_status_checkmark_circle),
+                                    imageVector = AmuseicIcons.CheckCircle,
                                     contentDescription = "Selected",
                                     tint = colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(20.dp),
@@ -2326,7 +2338,7 @@ private fun RecentSearchRowContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_nav_search),
+                imageVector = AmuseicIcons.SearchOutlined,
                 contentDescription = null,
                 tint = colors.systemSecondary,
                 modifier = Modifier.size(17.dp),
@@ -2345,7 +2357,7 @@ private fun RecentSearchRowContent(
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_ui_close),
+                    imageVector = AmuseicIcons.Close,
                     contentDescription = "Remove",
                     tint = colors.systemTertiary,
                     modifier = Modifier.size(14.dp),
@@ -2382,7 +2394,7 @@ private fun RecentSearchRowContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_nav_search),
+                        imageVector = AmuseicIcons.SearchOutlined,
                         contentDescription = null,
                         tint = colors.systemSecondary,
                         modifier = Modifier.size(18.dp),
@@ -2436,7 +2448,7 @@ private fun RecentSearchRowContent(
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_ui_close),
+                    imageVector = AmuseicIcons.Close,
                     contentDescription = "Remove",
                     tint = colors.systemTertiary,
                     modifier = Modifier.size(14.dp),
@@ -2530,6 +2542,7 @@ private fun CategoryCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TrackRow(
     track: TrackUi,
@@ -2543,36 +2556,36 @@ internal fun TrackRow(
     val colors = LocalAmuseicColors.current
     val colorScheme = MaterialTheme.colorScheme
     val primaryText = when {
-        isCurrent && ambientIsDark == null -> colorScheme.onPrimaryContainer
+        isCurrent && ambientIsDark == null -> colorScheme.onSecondaryContainer
         ambientIsDark == true -> Color(0xFFFFFFFF)
         ambientIsDark == false -> Color(0xFF000000)
-        else -> colors.systemPrimary
+        else -> colorScheme.onSurface
     }
     val secondaryText = when {
-        isCurrent && ambientIsDark == null -> colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+        isCurrent && ambientIsDark == null -> colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
         ambientIsDark == true -> Color(0xB8EBEBF5)
         ambientIsDark == false -> Color(0xA63C3C43)
-        else -> colors.systemSecondary
+        else -> colorScheme.onSurfaceVariant
     }
     val activeBg = when {
         !isCurrent -> Color.Transparent
         ambientIsDark == true -> Color.White.copy(alpha = 0.14f)
         ambientIsDark == false -> Color.Black.copy(alpha = 0.08f)
-        else -> colorScheme.primaryContainer
+        else -> colorScheme.secondaryContainer
     }
     val rowAlpha = if (track.isUnavailable) 0.4f else 1f
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(MaterialTheme.shapes.large)
             .background(activeBg)
-            .heightIn(min = if (showTrackNumber) 54.dp else 62.dp)
+            .heightIn(min = if (showTrackNumber) 56.dp else 64.dp)
             .alpha(rowAlpha)
             .clickable(enabled = !track.isUnavailable, onClick = onClick)
             .padding(
-                horizontal = 8.dp,
-                vertical = if (track.lyricsSnippet.isNotBlank()) 7.dp else 5.dp,
+                horizontal = 10.dp,
+                vertical = if (track.lyricsSnippet.isNotBlank()) 8.dp else 6.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2585,7 +2598,7 @@ internal fun TrackRow(
             ) {
                 if (track.isFavorited) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_actions_favorite_filled),
+                        imageVector = AmuseicIcons.FavoriteFilled,
                         contentDescription = null,
                         tint = colors.favoriteColor,
                         modifier = Modifier.size(11.dp),
@@ -2602,9 +2615,20 @@ internal fun TrackRow(
                 }
                 Text(
                     text = if (track.trackNumber > 0) track.trackNumber.toString() else "·",
-                    fontSize = 15.sp,
-                    color = if (isCurrent) (if (ambientIsDark == null) colorScheme.onPrimaryContainer else colors.accent) else secondaryText,
-                    fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
+                    style = if (isCurrent) {
+                        MaterialTheme.typography.titleSmallEmphasized
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    },
+                    color = if (isCurrent) {
+                        when (ambientIsDark) {
+                            true -> Color.White
+                            false -> colorScheme.primary
+                            null -> colorScheme.onPrimaryContainer
+                        }
+                    } else {
+                        secondaryText
+                    },
                 )
             }
         } else {
@@ -2614,8 +2638,8 @@ internal fun TrackRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(50.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(parseHexColor(track.bgColor, colors.playerMissingArtworkBg)),
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(parseHexColor(track.bgColor, colorScheme.surfaceContainerHigh)),
             )
         }
 
@@ -2629,10 +2653,20 @@ internal fun TrackRow(
             ) {
                 Text(
                     text = track.title,
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isCurrent && ambientIsDark != null) colors.accent else primaryText,
+                    style = if (isCurrent) {
+                        MaterialTheme.typography.titleMediumEmphasized
+                    } else {
+                        MaterialTheme.typography.bodyLarge
+                    },
+                    color = if (isCurrent) {
+                        when (ambientIsDark) {
+                            true -> Color.White
+                            false -> colorScheme.primary
+                            null -> primaryText
+                        }
+                    } else {
+                        primaryText
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -2644,8 +2678,7 @@ internal fun TrackRow(
             if (track.artist.isNotBlank() && !showTrackNumber) {
                 Text(
                     text = track.artist,
-                    fontSize = 13.5.sp,
-                    lineHeight = 17.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -2654,8 +2687,7 @@ internal fun TrackRow(
             if (track.lyricsSnippet.isNotBlank()) {
                 Text(
                     text = "\"${track.lyricsSnippet}\"",
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     fontStyle = FontStyle.Italic,
                     color = secondaryText,
                     maxLines = 1,
@@ -2675,13 +2707,14 @@ internal fun TrackRow(
         if (onMoreClick != null) {
             IconButton(
                 onClick = onMoreClick,
-                modifier = Modifier.size(36.dp),
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.size(44.dp),
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_actions_more),
+                    imageVector = AmuseicIcons.MoreVert,
                     contentDescription = "More",
                     tint = secondaryText,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
@@ -2695,7 +2728,7 @@ internal fun ExplicitBadge(onDark: Boolean = false) {
     val fg = if (onDark) Color.White else colors.systemSecondary
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(MaterialTheme.shapes.extraSmall)
             .background(bg)
             .padding(horizontal = 4.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center,

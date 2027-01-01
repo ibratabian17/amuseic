@@ -9,10 +9,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.amuseic.app.R
 import com.amuseic.app.ui.amuseicString
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NewPlaylistDialog(
     onDismiss: () -> Unit,
@@ -39,13 +41,12 @@ fun NewPlaylistDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = scheme.surfaceContainerHigh,
         title = {
             Text(
                 text = amuseicString(R.string.ase_web_music_contextualmenu_newplaylist),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
             )
         },
         text = {
@@ -55,7 +56,7 @@ fun NewPlaylistDialog(
                     onValueChange = { name = it },
                     label = { Text("Playlist Name") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -64,11 +65,11 @@ fun NewPlaylistDialog(
                     label = { Text("Description (optional)") },
                     minLines = 2,
                     maxLines = 3,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = MaterialTheme.shapes.largeIncreased,
                     color = scheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -81,10 +82,9 @@ fun NewPlaylistDialog(
                     ) {
                         Text(
                             text = "Public Playlist",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMediumEmphasized,
                         )
-                        Switch(
+                        ExpressiveSwitch(
                             checked = isPublic,
                             onCheckedChange = { isPublic = it },
                         )
@@ -96,13 +96,16 @@ fun NewPlaylistDialog(
             Button(
                 onClick = { onCreate(name, description, isPublic) },
                 enabled = name.isNotBlank(),
-                shape = CircleShape,
+                shapes = ButtonDefaults.shapes(),
             ) {
-                Text("Create", fontWeight = FontWeight.Bold)
+                Text("Create", style = MaterialTheme.typography.labelLargeEmphasized)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                shapes = ButtonDefaults.shapes(),
+            ) {
                 Text(amuseicString(R.string.ase_web_music_cancel))
             }
         },

@@ -22,7 +22,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,13 +49,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.amuseic.app.R
 import com.amuseic.app.bridge.SettingsUi
 import com.amuseic.app.ui.amuseicString
+import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveSegmentedCard
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -123,11 +125,13 @@ fun EqualizerScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                 Text(
                     text = amuseicString(R.string.amuseic_settings_nav_equalizer),
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineLargeEmphasized,
                     color = scheme.onSurface,
                 )
+                @OptIn(ExperimentalMaterial3ExpressiveApi::class)
                 FilledTonalButton(
                     onClick = {
                         onUpdateEq(
@@ -151,9 +155,9 @@ fun EqualizerScreen(
                             ),
                         )
                     },
-                    shape = CircleShape,
+                    shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text("Reset", fontWeight = FontWeight.Bold)
+                    Text("Reset", style = MaterialTheme.typography.labelLargeEmphasized)
                 }
             }
         }
@@ -182,7 +186,7 @@ fun EqualizerScreen(
                     onClick = { showPresetPicker = true },
                 ) {
                     SettingsActionRowContent(
-                        iconRes = R.drawable.ic_player_waveform,
+                        icon = AmuseicIcons.Equalizer,
                         title = "Preset",
                         subtitle = settings.eqPreset,
                     )
@@ -494,10 +498,10 @@ fun EqualizerScreen(
                                 )
                                 if (selected) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_status_checkmark_circle),
+                                        imageVector = AmuseicIcons.CheckCircle,
                                         contentDescription = "Selected",
                                         tint = scheme.primary,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }

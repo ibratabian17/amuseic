@@ -20,10 +20,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,12 +70,12 @@ internal fun ShelfSection(
     val primaryText = when (ambientIsDark) {
         true -> Color(0xFFFFFFFF)
         false -> Color(0xFF000000)
-        null -> colors.systemPrimary
+        null -> colorScheme.onSurface
     }
     val secondaryText = when (ambientIsDark) {
         true -> Color(0xB8EBEBF5)
         false -> Color(0xA63C3C43)
-        null -> colors.systemSecondary
+        null -> colorScheme.onSurfaceVariant
     }
     val cardContainerColor = when (ambientIsDark) {
         true -> Color.White.copy(alpha = 0.10f)
@@ -99,8 +103,7 @@ internal fun ShelfSection(
                 if (shelf.headerEyebrow.isNotBlank()) {
                     Text(
                         text = shelf.headerEyebrow.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmallEmphasized,
                         color = if (ambientIsDark == null) colorScheme.primary else secondaryText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -113,8 +116,7 @@ internal fun ShelfSection(
                     ) {
                         Text(
                             text = shelf.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleLargeEmphasized,
                             color = primaryText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -128,10 +130,10 @@ internal fun ShelfSection(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        painter = painterResource(R.drawable.ic_am_chevron_right),
+                                        imageVector = AmuseicIcons.ChevronRight,
                                         contentDescription = "See all",
                                         tint = primaryText,
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
@@ -275,7 +277,7 @@ private fun LatestReleaseShelf(
     val item = items.firstOrNull() ?: return
     Surface(
         onClick = { onItemClick(item) },
-        shape = RoundedCornerShape(24.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = cardContainerColor,
         modifier = Modifier
             .fillMaxWidth()
@@ -294,7 +296,7 @@ private fun LatestReleaseShelf(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(104.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(MaterialTheme.shapes.large)
                     .background(parseHexColor(item.bgColor, colors.playerMissingArtworkBg)),
             )
             Column(
@@ -343,10 +345,10 @@ private fun LatestReleaseShelf(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_am_chevron_right),
+                        imageVector = AmuseicIcons.ChevronRight,
                         contentDescription = null,
                         tint = primaryText,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -404,10 +406,10 @@ private fun CreditCategoryShelf(
                     }
                     if (clickable) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_am_chevron_right),
+                            imageVector = AmuseicIcons.ChevronRight,
                             contentDescription = null,
                             tint = secondaryText,
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -650,10 +652,10 @@ private fun ConcertListShelf(
                         }
                     }
                     Icon(
-                        painter = painterResource(R.drawable.ic_am_chevron_right),
+                        imageVector = AmuseicIcons.ChevronRight,
                         contentDescription = null,
                         tint = secondaryText,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -725,56 +727,60 @@ private fun HeroShelf(
     reducedMotion: Boolean = false,
 ) {
     val colors = LocalAmuseicColors.current
-    LazyRow(
+    val colorScheme = MaterialTheme.colorScheme
+    val carouselState = rememberCarouselState { items.size }
+    @OptIn(ExperimentalMaterial3Api::class)
+    HorizontalUncontainedCarousel(
+        state = carouselState,
+        itemWidth = 316.dp,
+        modifier = Modifier.fillMaxWidth(),
+        itemSpacing = 12.dp,
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
-            val aspect = if (item.aspectRatio == "super_hero_wide") 22f / 9f else 68f / 39f
-            val imageUrl = item.heroArtworkUrl.ifBlank { item.artworkUrl }
-            val hasOverlayGradient = item.showLegibilityGradient || item.description.isNotBlank()
-            val showThumb = item.artworkUrl.isNotBlank() && item.heroArtworkUrl.isNotBlank()
-            Column(
-                modifier = Modifier
-                    .width(316.dp)
-                    .clickable { onItemClick(item) },
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (item.eyebrow.isNotBlank()) {
-                    Text(
-                        text = item.eyebrow.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+    ) { index ->
+        val item = items[index]
+        val aspect = if (item.aspectRatio == "super_hero_wide") 22f / 9f else 68f / 39f
+        val imageUrl = item.heroArtworkUrl.ifBlank { item.artworkUrl }
+        val hasOverlayGradient = item.showLegibilityGradient || item.description.isNotBlank()
+        val showThumb = item.artworkUrl.isNotBlank() && item.heroArtworkUrl.isNotBlank()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onItemClick(item) },
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (item.eyebrow.isNotBlank()) {
                 Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = primaryText,
+                    text = item.eyebrow.uppercase(),
+                    style = MaterialTheme.typography.labelSmallEmphasized,
+                    color = colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (item.subtitle.isNotBlank()) {
-                    Text(
-                        text = item.subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = secondaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(aspect)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(parseHexColor(item.bgColor, colors.playerMissingArtworkBg)),
-                ) {
+            }
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                color = primaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (item.subtitle.isNotBlank()) {
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(aspect)
+                    .maskClip(MaterialTheme.shapes.extraLarge)
+                    .background(parseHexColor(item.bgColor, colorScheme.surfaceContainerHigh)),
+            ) {
                     AsyncImage(
                         model = imageUrl,
                         contentDescription = item.title,
@@ -840,8 +846,8 @@ private fun HeroShelf(
             }
         }
     }
-}
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PowerSwooshShelf(
     items: List<LockupUi>,
@@ -850,26 +856,29 @@ private fun PowerSwooshShelf(
     reducedMotion: Boolean = false,
 ) {
     val colors = LocalAmuseicColors.current
-    val cardW = 240.dp
+    val carouselState = rememberCarouselState { items.size }
     val cardH = 320.dp
-    val cardShape = RoundedCornerShape(24.dp)
 
-    LazyRow(
+    HorizontalUncontainedCarousel(
+        state = carouselState,
+        itemWidth = 240.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(cardH),
+        itemSpacing = 12.dp,
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
-            val isTall = item.aspectRatio == "tall" && (item.heroArtworkUrl.isNotBlank() || item.videoUrl.isNotBlank())
-            val chinBg = powerSwooshChinColor(item.bgColor)
+    ) { index ->
+        val item = items[index]
+        val isTall = item.aspectRatio == "tall" && (item.heroArtworkUrl.isNotBlank() || item.videoUrl.isNotBlank())
+        val chinBg = powerSwooshChinColor(item.bgColor)
 
-            Box(
-                modifier = Modifier
-                    .width(cardW)
-                    .height(cardH)
-                    .clip(cardShape)
-                    .background(chinBg)
-                    .clickable { onItemClick(item) },
-            ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .maskClip(MaterialTheme.shapes.extraLarge)
+                .background(chinBg)
+                .clickable { onItemClick(item) },
+        ) {
                 if (isTall) {
                     val fgColor = parseHexColor(item.textColor, Color.White)
                     AsyncImage(
@@ -1016,7 +1025,6 @@ private fun PowerSwooshShelf(
             }
         }
     }
-}
 
 private fun powerSwooshChinColor(bgHex: String): Color {
     if (bgHex.isBlank()) return Color(0xFF2C2C2E)
@@ -1262,10 +1270,10 @@ private fun MoreToExploreShelf(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_am_chevron_right),
+                                imageVector = AmuseicIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }

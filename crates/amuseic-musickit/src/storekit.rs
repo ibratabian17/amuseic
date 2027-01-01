@@ -792,6 +792,11 @@ impl StoreKit {
         }
 
         let dev = self.developer_token().await;
+        if dev.trim().is_empty() {
+            return Err(StoreKitError::Http(
+                "developer token unavailable".to_owned(),
+            ));
+        }
         let ut = self
             .user_token()
             .await
@@ -1035,6 +1040,11 @@ impl StoreKit {
             AuthorizationStatus::NotDetermined,
         ))?;
         let dev = self.developer_token().await;
+        if dev.trim().is_empty() {
+            return Err(StoreKitError::Http(
+                "developer token unavailable".to_owned(),
+            ));
+        }
         let url = format!(
             "{}/renewMusicToken",
             self.endpoints.play_base.trim_end_matches('/')
@@ -1133,6 +1143,11 @@ impl StoreKit {
             return Err(StoreKitError::NotAuthorized(status));
         }
         let dev = self.developer_token().await;
+        if dev.trim().is_empty() {
+            return Err(StoreKitError::Http(
+                "developer token unavailable".to_owned(),
+            ));
+        }
         let ut = self
             .user_token()
             .await
@@ -1390,6 +1405,42 @@ mod tests {
         assert!(store.get(StorageKey::UserToken).is_none());
         assert!(store.get(StorageKey::DefaultCid).is_none());
         assert_eq!(logout_hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn empty_developer_token_does_not_revoke_session_on_me_or_renew() {
+        let store = Arc::new(InMemoryCredentialStore::new());
+        let http = Client::new();
+        let reflector = Reflector::with_domain_bases(http.clone(), vec![]);
+        let endpoints = StoreKitEndpoints {
+            api_base: "http://127.0.0.1:1".into(),
+            itunes_buy_base: "http://127.0.0.1:1".into(),
+            play_base: "http://127.0.0.1:1".into(),
+        };
+        let sk = StoreKit::with_dependencies(
+            "",
+            Arc::clone(&store) as Arc<dyn CredentialStore>,
+            reflector,
+            http,
+            endpoints,
+        );
+
+        sk.apply_credentials("valid-tok", Some(false), Some("cid-1"), Some("us"))
+            .await
+            .unwrap();
+
+        let me_err = sk.me().await.unwrap_err();
+        assert!(matches!(me_err, StoreKitError::Http(_)));
+
+        let renew_err = sk.renew_user_token().await.unwrap_err();
+        assert!(matches!(renew_err, StoreKitError::Http(_)));
+
+        assert_eq!(
+            sk.authorization_status().await,
+            AuthorizationStatus::Authorized
+        );
+        assert_eq!(sk.user_token().await.as_deref(), Some("valid-tok"));
+        assert_eq!(store.get(StorageKey::UserToken).as_deref(), Some("valid-tok"));
     }
 
     #[tokio::test]
