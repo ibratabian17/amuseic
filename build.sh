@@ -703,28 +703,44 @@ cmd_run_android() {
         return 0
     fi
 
+    local scrcpy_pid="" override_wm=0 cleaned_up=0
+    cleanup_android_run() {
+        [[ "${cleaned_up}" -eq 0 ]] || return 0
+        cleaned_up=1
+        if [[ -n "${scrcpy_pid}" ]] && kill -0 "${scrcpy_pid}" 2>/dev/null; then
+            kill "${scrcpy_pid}" 2>/dev/null || true
+            wait "${scrcpy_pid}" 2>/dev/null || true
+        fi
+        info "Stopping ${pkg} on ${serial}..."
+        "${adb_bin}" -s "${serial}" shell am force-stop "${pkg}" >/dev/null 2>&1 || true
+        if [[ "${override_wm}" -eq 1 ]]; then
+            "${adb_bin}" -s "${serial}" shell wm size reset >/dev/null 2>&1 || true
+            "${adb_bin}" -s "${serial}" shell wm density reset >/dev/null 2>&1 || true
+        fi
+    }
+    trap cleanup_android_run EXIT
+    trap 'cleanup_android_run; exit 130' INT
+    trap 'cleanup_android_run; exit 143' TERM
+
     if [[ "${ANDROID_MIRROR}" -eq 1 ]]; then
-        local override_wm=0
         if [[ -n "${ANDROID_SIZE}" || -n "${ANDROID_DPI}" || "${ANDROID_LAYOUT_SET}" -eq 1 ]]; then
             override_wm=1
             info "Applying temporary display override on ${serial}: ${display_spec}"
             "${adb_bin}" -s "${serial}" shell wm size "${size}"
             "${adb_bin}" -s "${serial}" shell wm density "${dpi}"
-            trap '"${adb_bin}" -s "${serial}" shell wm size reset >/dev/null 2>&1 || true; "${adb_bin}" -s "${serial}" shell wm density reset >/dev/null 2>&1 || true' EXIT INT TERM
         fi
         info "Launching AMuseic (${ANDROID_LAYOUT}) and mirroring ${serial}..."
         "${adb_bin}" -s "${serial}" shell am start -W -n "${activity}" --es amuseic_ui_mode "${ANDROID_LAYOUT}"
-        scrcpy -s "${serial}" --window-title "AMuseic (${ANDROID_LAYOUT})" ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
-        if [[ "${override_wm}" -eq 1 ]]; then
-            "${adb_bin}" -s "${serial}" shell wm size reset >/dev/null 2>&1 || true
-            "${adb_bin}" -s "${serial}" shell wm density reset >/dev/null 2>&1 || true
-            trap - EXIT INT TERM
-        fi
+        scrcpy -s "${serial}" --window-title "AMuseic (${ANDROID_LAYOUT})" ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &
+        scrcpy_pid=$!
+        wait "${scrcpy_pid}" || true
+        cleanup_android_run
+        trap - EXIT INT TERM
         return 0
     fi
 
     if [[ "${ANDROID_LAYOUT}" == "tv" ]]; then
-        local before_ids after_ids new_id="" scrcpy_pid="" i
+        local before_ids after_ids new_id="" i
         before_ids="$(android_display_ids "${adb_bin}" "${serial}")"
         info "Starting scrcpy virtual display (${display_spec}) for TV layout on ${serial}..."
         scrcpy -s "${serial}" \
@@ -732,11 +748,12 @@ cmd_run_android() {
             --window-title "AMuseic (tv ${display_spec})" \
             ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &
         scrcpy_pid=$!
-        trap 'kill "${scrcpy_pid}" 2>/dev/null || true' INT TERM
 
         for ((i = 0; i < 40; i++)); do
             if ! kill -0 "${scrcpy_pid}" 2>/dev/null; then
                 wait "${scrcpy_pid}" || die "scrcpy exited before virtual display started (requires scrcpy 3.0+, or use --mirror)."
+                cleanup_android_run
+                trap - EXIT INT TERM
                 return 0
             fi
             after_ids="$(android_display_ids "${adb_bin}" "${serial}")"
@@ -754,8 +771,9 @@ cmd_run_android() {
             warn "Could not detect virtual display ID; launching AMuseic on default display (amuseic_ui_mode=tv)."
             "${adb_bin}" -s "${serial}" shell am start -W -n "${activity}" --es amuseic_ui_mode tv
         fi
-        wait "${scrcpy_pid}"
-        trap - INT TERM
+        wait "${scrcpy_pid}" || true
+        cleanup_android_run
+        trap - EXIT INT TERM
         return 0
     fi
 
@@ -764,7 +782,11 @@ cmd_run_android() {
         --new-display="${display_spec}" \
         --start-app="${pkg}" \
         --window-title "AMuseic (${ANDROID_LAYOUT} ${display_spec})" \
-        ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
+        ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &
+    scrcpy_pid=$!
+    wait "${scrcpy_pid}" || true
+    cleanup_android_run
+    trap - EXIT INT TERM
 }
 
 cmd_run() {
