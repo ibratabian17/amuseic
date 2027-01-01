@@ -811,6 +811,10 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "Войдите, чтобы получить доступ к медиатеке, персональным миксам, закрепленным объектам и рекомендациям «Слушать»."
   },
+  "Amuseic.Home.RefreshFailed": {
+    "description": "Banner shown when a saved Home page is displayed because the background refresh failed.",
+    "value": "Не удалось обновить главную страницу. Показана сохраненная страница."
+  },
   "Amuseic.Library.Added": {
     "description": "Toast confirming an item was added to the user's library.",
     "value": "Добавлено в медиатеку"

@@ -811,6 +811,10 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "Kirjaudu sisään käyttääksesi kirjastoasi, henkilökohtaisia miksauksia, kiinnityksiä ja Kuuntele nyt -suosituksia."
   },
+  "Amuseic.Home.RefreshFailed": {
+    "description": "Banner shown when a saved Home page is displayed because the background refresh failed.",
+    "value": "Kodin päivittäminen ei onnistunut. Näytetään tallennettu sivu."
+  },
   "Amuseic.Library.Added": {
     "description": "Toast confirming an item was added to the user's library.",
     "value": "Lisätty kirjastoon"
