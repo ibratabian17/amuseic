@@ -5161,9 +5161,10 @@ pub fn handle_command(cmd: AndroidCommand) {
         AndroidCommand::ResetSettingsDefaults => {
             let snapshot = {
                 let mut guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
-                let auth_sf = guard.auth_storefront.clone();
-                let mut fresh = CoreSettings::default();
-                fresh.auth_storefront = auth_sf;
+                let mut fresh = CoreSettings {
+                    auth_storefront: guard.auth_storefront.clone(),
+                    ..Default::default()
+                };
                 fresh.validate(None);
                 if let Some(path) = settings_file_path() {
                     let _ = fresh.save_to_path(&path);
