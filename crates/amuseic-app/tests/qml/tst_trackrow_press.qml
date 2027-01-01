@@ -102,6 +102,21 @@ Item {
             compare(row.artistCatalogId("another-credited-artist"), "")
         }
 
+        function test_onlyVideosShowTheTvIcon_data() {
+            return [
+                { tag: "songs", video: false },
+                { tag: "library-songs", video: false },
+                { tag: "music-videos", video: true },
+                { tag: "library-music-videos", video: true },
+                { tag: "uploaded-videos", video: true }
+            ]
+        }
+
+        function test_onlyVideosShowTheTvIcon(data) {
+            row.trackData = { id: "track-1", kind: data.tag, title: "Track One" }
+            compare(findChild(row, "videoIcon").visible, data.video)
+        }
+
         function test_nestedFavoriteActionDoesNotPlay() {
             mouseMove(row, 853, 27)
             wait(150)
