@@ -13,6 +13,7 @@ mod qml_patcher;
 mod renderer_tests;
 mod settings;
 mod theme_manager;
+mod track_notification;
 mod updater;
 mod youly_bkg_ffi;
 

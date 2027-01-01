@@ -383,6 +383,7 @@ fn push_snapshot_to_qt(
     let qt_thread_fav = qt_thread.clone();
     let qt_thread_artvid = qt_thread.clone();
     let _ = qt_thread.queue(move |mut qobj| {
+        crate::track_notification::on_snapshot(&snap, &qt_thread_fav);
         let new_tid = QString::from(&snap.track_id);
         let track_changed = qobj.track_id() != &new_tid;
         qobj.as_mut().set_is_playing(snap.is_playing);
@@ -2520,6 +2521,10 @@ impl qobject::PlayerBridge {
 
     pub fn set_capture_media_keys(&self, enabled: bool) {
         shared_controller().set_capture_media_keys(enabled);
+    }
+
+    pub fn set_track_notifications(&self, enabled: bool) {
+        crate::track_notification::set_enabled(enabled);
     }
 
     pub fn set_museic_eq(self: Pin<&mut Self>, config_json: &QString) {

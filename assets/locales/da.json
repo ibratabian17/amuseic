@@ -2783,6 +2783,14 @@
     "description": "Section header for Apple Music notification preferences in Settings.",
     "value": "Notifikationer"
   },
+  "Amuseic.Settings.Notifications.SongChanges": {
+    "description": "Toggle title for notifications shown when a new song starts.",
+    "value": "Sangskift"
+  },
+  "Amuseic.Settings.Notifications.SongChangesDesc": {
+    "description": "Description for song change notifications.",
+    "value": "Vis hver ny sang, når AMuseic er i baggrunden"
+  },
   "Amuseic.Settings.ResetToDefaults": {
     "description": "Footer link at the bottom of the Settings sidebar to reset preferences to defaults.",
     "value": "Nulstil til standarder"

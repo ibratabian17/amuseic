@@ -22,6 +22,7 @@ QtObject {
     property bool allowExplicitContent: true
     property bool notifyArtistsAndShows: true
     property bool notifyFriends: true
+    property bool notifySongChanges: false
     property bool ambientPageTint: true
 
     property string activeThemeId: "default"
@@ -801,6 +802,7 @@ QtObject {
             if (typeof s.allowExplicitContent === "boolean") allowExplicitContent = s.allowExplicitContent
             if (typeof s.notifyArtistsAndShows === "boolean") notifyArtistsAndShows = s.notifyArtistsAndShows
             if (typeof s.notifyFriends === "boolean") notifyFriends = s.notifyFriends
+            if (typeof s.notifySongChanges === "boolean") notifySongChanges = s.notifySongChanges
             if (typeof s.ambientPageTint === "boolean") ambientPageTint = s.ambientPageTint
             if (typeof s.sidebarBlurBleed === "boolean") sidebarBlurBleed = s.sidebarBlurBleed
             if (typeof s.glassTintOpacity === "number") glassTintOpacity = Math.max(0.15, Math.min(0.85, s.glassTintOpacity))
@@ -974,6 +976,7 @@ QtObject {
             allowExplicitContent: allowExplicitContent,
             notifyArtistsAndShows: notifyArtistsAndShows,
             notifyFriends: notifyFriends,
+            notifySongChanges: notifySongChanges,
             ambientPageTint: ambientPageTint,
             sidebarBlurBleed: sidebarBlurBleed,
             glassTintOpacity: glassTintOpacity,
@@ -1147,6 +1150,7 @@ QtObject {
         autoCheckUpdates = true
         notifyArtistsAndShows = true
         notifyFriends = true
+        notifySongChanges = false
         ambientPageTint = true
         sidebarBlurBleed = true
         glassTintOpacity = 0.42
@@ -1263,6 +1267,7 @@ QtObject {
     onGaplessPlaybackChanged: saveSettings()
     onSoundCheckChanged: saveSettings()
     onCaptureMediaKeysChanged: saveSettings()
+    onNotifySongChangesChanged: saveSettings()
     onHandoffIntroSeenChanged: saveSettings()
     onCrossfadeModeChanged: saveSettings()
     onCrossfadeDurationSecChanged: saveSettings()

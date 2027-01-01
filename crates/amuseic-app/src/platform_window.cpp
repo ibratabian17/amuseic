@@ -8,6 +8,7 @@
 #include <QtCore/QMetaObject>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
+#include <QtCore/QUrl>
 #include <QtCore/QVariant>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
@@ -31,6 +32,8 @@
 #include <QtDBus/QDBusConnection>
 #include <QtDBus/QDBusInterface>
 #include <QtDBus/QDBusMessage>
+#include <QtDBus/QDBusPendingCallWatcher>
+#include <QtDBus/QDBusPendingReply>
 #include <QtDBus/QDBusUnixFileDescriptor>
 #if __has_include(<qpa/qplatformnativeinterface.h>)
 #include <qpa/qplatformnativeinterface.h>
@@ -1227,6 +1230,34 @@ void amuseic_update_macos_menu_state(
     (void)is_authenticated;
     (void)user_display_name;
 }
+
+#ifdef __linux__
+extern "C" void amuseic_show_track_notification(const char *title, const char *body, const char *cover_path) {
+    static uint lastId = 0;
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
+        QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
+    QVariantMap hints{{QStringLiteral("desktop-entry"), QStringLiteral("com.amuseic.app")},
+                      {QStringLiteral("suppress-sound"), true}};
+    if (cover_path) {
+        hints.insert(QStringLiteral("image-path"), QUrl::fromLocalFile(QString::fromUtf8(cover_path)).toString(QUrl::FullyEncoded));
+    }
+    // The body is parsed as markup; the title is plain text.
+    call << QStringLiteral("AMuseic") << lastId << QStringLiteral("com.amuseic.app") << QString::fromUtf8(title)
+         << QString::fromUtf8(body).toHtmlEscaped() << QStringList() << hints << -1;
+    auto *watcher =
+        new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), QCoreApplication::instance());
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [](QDBusPendingCallWatcher *finished) {
+        const QDBusPendingReply<uint> reply = *finished;
+        if (reply.isError()) {
+            qWarning("Could not show notification: %s", qPrintable(reply.error().message()));
+        } else {
+            lastId = reply.value();
+        }
+        finished->deleteLater();
+    });
+}
+#endif
 
 QString amuseic_preferred_language() {
     const QStringList langs = QLocale::system().uiLanguages();
