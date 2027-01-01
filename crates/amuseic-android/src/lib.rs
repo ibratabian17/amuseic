@@ -12,17 +12,19 @@ use amuseic_engine::library_sync::{
 };
 use amuseic_engine::lyrics::{
     LyricsLoadOutcome, LyricsLoadRequest, load_lyrics, merge_translation, merge_transliteration,
-    needs_transliteration_fetch, romanize_track_lyrics, translate_track_lyrics,
+    needs_transliteration_fetch, prefers_offline_romanization, romanize_track_lyrics,
+    translate_track_lyrics,
 };
 use amuseic_engine::page::{LIBRARY_SONGS_WINDOW, load_route_page};
 use amuseic_engine::platform::{PlatformContext, init_platform};
 use amuseic_engine::player::{self, RESTRICT_MUSIC_VIDEOS, is_music_video_track};
 use amuseic_engine::settings::CoreSettings;
 use amuseic_engine::state::{
-    current_locale, load_persisted_playback_state, mark_session_boot_ready,
-    save_persisted_playback_state, search_history_file_path, set_shared_storefront,
-    settings_file_path, shared_client, shared_controller, shared_hls_backend, shared_library_store,
-    shared_runtime, shared_storekit, sync_storefront_supported_languages,
+    current_locale, detect_system_locale, load_persisted_playback_state, mark_session_boot_ready,
+    save_persisted_playback_state, search_history_file_path, set_shared_locale,
+    set_shared_storefront, settings_file_path, shared_client, shared_controller,
+    shared_hls_backend, shared_library_store, shared_runtime, shared_storekit,
+    sync_storefront_supported_languages,
 };
 use amuseic_lyrics::youly::model::from_parsed_lyrics;
 use amuseic_lyrics::{LyricsTiming, ParsedLyrics};
@@ -1011,6 +1013,7 @@ fn update_settings(patch: SettingsPatch) {
     let show_tr_enabled = patch.lyrics_show_translation == Some(true);
     let show_tl_enabled = patch.lyrics_show_transliteration == Some(true);
     let offline_rom_enabled = patch.lyrics_offline_romanization == Some(true);
+    let offline_rom_disabled = patch.lyrics_offline_romanization == Some(false);
     let snapshot = {
         let mut guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(q) = patch.audio_quality {
@@ -1053,7 +1056,16 @@ fn update_settings(patch: SettingsPatch) {
             guard.download_dolby_atmos = v;
         }
         if let Some(v) = patch.app_language {
+            let trimmed = v.trim();
+            let target = if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+                detect_system_locale()
+            } else {
+                trimmed.to_owned()
+            };
+            let (sf, _) = current_locale();
+            set_shared_locale(&sf, &target);
             guard.app_language = v;
+            locale_changed = true;
         }
         if let Some(sf) = patch.storefront {
             let clean = sf.trim().to_ascii_lowercase();
@@ -1191,8 +1203,10 @@ fn update_settings(patch: SettingsPatch) {
     };
     if locale_changed {
         let (sf, lang) = current_locale();
+        let client = Arc::clone(shared_client());
         let ctrl = Arc::clone(shared_controller());
         shared_runtime().spawn(async move {
+            client.clear_cache().await;
             ctrl.set_locale(&sf, &lang).await;
         });
     }
@@ -1213,7 +1227,7 @@ fn update_settings(patch: SettingsPatch) {
         })
     };
     if let Some((song_id, has_lines, has_tr, needs_tl)) = current_song_info {
-        if reload_lyrics {
+        if reload_lyrics || locale_changed || offline_rom_disabled {
             spawn_load_lyrics(song_id);
         } else if has_lines && snapshot.lyrics_offline_romanization {
             if snapshot.lyrics_show_translation
@@ -2073,6 +2087,9 @@ fn spawn_request_translation(force_reload: bool) {
     if !offline_rom {
         return;
     }
+    if !force_reload && parsed.has_translations && !cfg.override_translate_target {
+        return;
+    }
     shared_runtime().spawn(async move {
         let res = translate_track_lyrics(&parsed, &song_id, &provider, &cfg, force_reload).await;
         if LYRICS_LOAD_GEN.load(Ordering::Acquire) != load_gen {
@@ -2123,6 +2140,9 @@ fn spawn_request_transliteration(force_reload: bool) {
     if !offline_rom {
         return;
     }
+    if !force_reload && !needs_transliteration_fetch(&parsed, &cfg) {
+        return;
+    }
     shared_runtime().spawn(async move {
         let res = romanize_track_lyrics(&parsed, &song_id, &provider, &cfg, force_reload).await;
         if LYRICS_LOAD_GEN.load(Ordering::Acquire) != load_gen {
@@ -2167,11 +2187,13 @@ fn spawn_load_lyrics(song_id: String) {
         } else {
             guard.lyrics_preferred_provider.clone()
         };
+        let offline_rom =
+            guard.lyrics_offline_romanization && prefers_offline_romanization(&cfg);
         (
             mode,
             guard.lyrics_external_enabled,
             guard.lyrics_prefer_external,
-            guard.lyrics_offline_romanization,
+            offline_rom,
             cfg,
         )
     };

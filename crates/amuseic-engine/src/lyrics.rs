@@ -224,8 +224,10 @@ pub async fn load_lyrics(req: LyricsLoadRequest) -> LyricsLoadOutcome {
         lyrics_cfg.prefer_unison_video
     );
     let cache_ttl = lyrics_cfg.cache_ttl_secs();
-    let session_key =
-        format!("{sid}|{source_mode}|{prefer_external}|{external_enabled}|{offline_rom}|{cfg_sig}");
+    let (init_sf, init_lang) = current_locale();
+    let session_key = format!(
+        "{sid}|{init_sf}|{init_lang}|{source_mode}|{prefer_external}|{external_enabled}|{offline_rom}|{cfg_sig}"
+    );
     let ext_disk_key = format!("{sid}|{source_mode}|{offline_rom}|{cfg_sig}");
 
     let mut outcome_opt: Option<LyricsLoadOutcome> = None;
@@ -536,7 +538,10 @@ pub async fn load_lyrics(req: LyricsLoadRequest) -> LyricsLoadOutcome {
                 provider: provider.clone(),
                 parsed: parsed.clone(),
             };
-            put_cached_session_lyrics(session_key, entry.clone());
+            let resolved_session_key = format!(
+                "{sid}|{sf}|{lang}|{source_mode}|{prefer_external}|{external_enabled}|{offline_rom}|{cfg_sig}"
+            );
+            put_cached_session_lyrics(resolved_session_key, entry.clone());
             if provider != "apple" {
                 let dk = ext_disk_key.clone();
                 tokio::task::spawn_blocking(move || {
