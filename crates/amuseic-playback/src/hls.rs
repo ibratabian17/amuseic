@@ -2582,7 +2582,7 @@ async fn prepare_lazy_media_track(
 
     let mut lazy_segs = HashMap::with_capacity(seg_count);
     let mut cursor = 0usize;
-    let content_type = if prefix == "audio" {
+    let content_type = if prefix.starts_with("audio") {
         "audio/iso.segment"
     } else {
         "video/iso.segment"
@@ -3190,6 +3190,12 @@ pub async fn fetch_playable_video_with_drm(
         "#EXT-X-STREAM-INF:BANDWIDTH={}",
         chosen_video.bandwidth.max(1_000_000)
     );
+    if chosen_video.width > 0 && chosen_video.height > 0 {
+        stream_inf.push_str(&format!(
+            ",RESOLUTION={}x{}",
+            chosen_video.width, chosen_video.height
+        ));
+    }
     if !audio_tracks.is_empty() {
         stream_inf.push_str(",AUDIO=\"aud\"");
     }

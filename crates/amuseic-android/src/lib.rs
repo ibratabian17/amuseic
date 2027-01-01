@@ -11,9 +11,9 @@ use amuseic_engine::library_sync::{
     reset_library_sync, spawn_library_sync, spawn_library_sync_after_change,
 };
 use amuseic_engine::lyrics::{
-    LyricsLoadOutcome, LyricsLoadRequest, load_lyrics, merge_translation, merge_transliteration,
-    needs_transliteration_fetch, prefers_offline_romanization, romanize_track_lyrics,
-    translate_track_lyrics,
+    LyricsLoadOutcome, LyricsLoadRequest, apply_offline_romanization_to_parsed, load_lyrics,
+    merge_translation, merge_transliteration, needs_transliteration_fetch,
+    prefers_offline_romanization, romanize_track_lyrics, translate_track_lyrics,
 };
 use amuseic_engine::page::{LIBRARY_SONGS_WINDOW, load_route_page};
 use amuseic_engine::platform::{PlatformContext, init_platform};
@@ -125,26 +125,138 @@ fn storage_key_name(key: StorageKey) -> &'static str {
     }
 }
 
+#[cfg(target_os = "android")]
+static KEYSTORE_CRYPTO: OnceLock<(jni::JavaVM, jni::objects::GlobalRef)> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+fn init_keystore_crypto(env: &mut JNIEnv) {
+    if KEYSTORE_CRYPTO.get().is_some() {
+        return;
+    }
+    let Ok(vm) = env.get_java_vm() else {
+        return;
+    };
+    let Ok(cls) = env.find_class("com/amuseic/app/bridge/AndroidKeystoreCrypto") else {
+        let _ = env.exception_clear();
+        return;
+    };
+    if let Ok(global) = env.new_global_ref(cls) {
+        let _ = KEYSTORE_CRYPTO.set((vm, global));
+    }
+}
+
+#[cfg(target_os = "android")]
+fn call_keystore_crypto(method: &str, input: &str) -> Option<String> {
+    let (vm, cls_ref) = KEYSTORE_CRYPTO.get()?;
+    let mut env = vm.attach_current_thread().ok()?;
+    let j_input = env.new_string(input).ok()?;
+    let cls: &JClass = cls_ref.as_obj().into();
+    let res = env.call_static_method(
+        cls,
+        method,
+        "(Ljava/lang/String;)Ljava/lang/String;",
+        &[jni::objects::JValue::Object(&j_input)],
+    );
+    let Ok(val) = res else {
+        let _ = env.exception_clear();
+        return None;
+    };
+    let Ok(obj) = val.l() else {
+        return None;
+    };
+    if obj.is_null() {
+        return None;
+    }
+    let jstr = JString::from(obj);
+    env.get_string(&jstr).ok().map(Into::into)
+}
+
+fn android_saved_lyrics(song_id: &str) -> Option<String> {
+    let store = shared_library_store();
+    let daap_id = store.daap_id_for_song(song_id)?;
+    let stored = store.song_lyrics(daap_id)?;
+    if stored.text.is_some() {
+        return stored.text;
+    }
+    let saved = shared_hls_backend()
+        .apple_store()
+        .daap_song_lyrics(daap_id)
+        .ok()?
+        .map(|text| text.replace("\r\n", "\n").replace('\r', "\n"));
+    store.save_song_lyrics(daap_id, &stored.token, saved.as_deref().unwrap_or_default());
+    saved
+}
+
 pub struct AndroidFileCredentialStore {
     path: PathBuf,
     inner: Mutex<HashMap<String, String>>,
 }
 
 impl AndroidFileCredentialStore {
+    #[cfg(target_os = "android")]
+    fn encrypted_path(&self) -> PathBuf {
+        self.path.with_extension("enc")
+    }
+
     pub fn new(path: PathBuf) -> Self {
-        let initial = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|raw| serde_json::from_str::<HashMap<String, String>>(&raw).ok())
-            .unwrap_or_default();
-        Self {
+        let enc_path = path.with_extension("enc");
+        #[cfg(target_os = "android")]
+        let (initial, migrated_from_plaintext) = {
+            let from_enc = std::fs::read_to_string(&enc_path)
+                .ok()
+                .and_then(|cipher| call_keystore_crypto("decrypt", &cipher))
+                .and_then(|raw| serde_json::from_str::<HashMap<String, String>>(&raw).ok());
+            if let Some(map) = from_enc {
+                (map, false)
+            } else if let Some(map) = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<HashMap<String, String>>(&raw).ok())
+            {
+                (map, true)
+            } else {
+                (HashMap::new(), false)
+            }
+        };
+        #[cfg(not(target_os = "android"))]
+        let (initial, migrated_from_plaintext) = {
+            let _ = &enc_path;
+            let map = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<HashMap<String, String>>(&raw).ok())
+                .unwrap_or_default();
+            (map, false)
+        };
+        let store = Self {
             path,
             inner: Mutex::new(initial),
+        };
+        if migrated_from_plaintext {
+            let guard = store.inner.lock().unwrap_or_else(|e| e.into_inner());
+            store.persist(&guard);
         }
+        store
     }
 
     fn persist(&self, map: &HashMap<String, String>) {
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
+        }
+        #[cfg(target_os = "android")]
+        {
+            if let Ok(json_str) = serde_json::to_string(map)
+                && let Some(cipher) = call_keystore_crypto("encrypt", &json_str)
+            {
+                let enc_path = self.encrypted_path();
+                if amuseic_engine::external_lyrics::atomic_write(&enc_path, cipher.as_bytes())
+                    .is_ok()
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ =
+                        std::fs::set_permissions(&enc_path, std::fs::Permissions::from_mode(0o600));
+                    let _ = std::fs::remove_file(&self.path);
+                    return;
+                }
+            }
         }
         let Ok(bytes) = serde_json::to_vec(map) else {
             return;
@@ -363,6 +475,90 @@ pub enum AndroidCommand {
         lyrics_show_transliteration: Option<bool>,
         #[serde(default)]
         restrictions_restrict_music_videos: Option<bool>,
+        #[serde(default)]
+        startup_route: Option<String>,
+        #[serde(default)]
+        notify_artists_and_shows: Option<bool>,
+        #[serde(default)]
+        notify_friends: Option<bool>,
+        #[serde(default)]
+        lyrics_relax_scroll: Option<bool>,
+        #[serde(default)]
+        lyrics_larger_text_mode: Option<String>,
+        #[serde(default)]
+        lyrics_compact_pronunciation: Option<bool>,
+        #[serde(default)]
+        lyrics_pronounce_latin_words: Option<bool>,
+        #[serde(default)]
+        albums_sort_key: Option<String>,
+        #[serde(default)]
+        albums_sort_asc: Option<bool>,
+        #[serde(default)]
+        restrictions_movies_rating: Option<String>,
+        #[serde(default)]
+        restrictions_tv_rating: Option<String>,
+        #[serde(default)]
+        allow_explicit_content: Option<bool>,
+        #[serde(default)]
+        sing_backend: Option<String>,
+        #[serde(default)]
+        sing_model: Option<String>,
+        #[serde(default)]
+        lyrics_translation_provider: Option<String>,
+        #[serde(default)]
+        lyrics_romanization_provider: Option<String>,
+        #[serde(default)]
+        lyrics_transliteration_target_script: Option<String>,
+        #[serde(default)]
+        lyrics_override_translate_target: Option<bool>,
+        #[serde(default)]
+        lyrics_custom_translate_target: Option<String>,
+        #[serde(default)]
+        lyrics_custom_kpoe_url: Option<String>,
+        #[serde(default)]
+        lyrics_gemini_api_key: Option<String>,
+        #[serde(default)]
+        lyrics_gemini_model: Option<String>,
+        #[serde(default)]
+        lyrics_open_router_api_key: Option<String>,
+        #[serde(default)]
+        lyrics_open_router_model: Option<String>,
+        #[serde(default)]
+        lyrics_deepl_api_key: Option<String>,
+        #[serde(default)]
+        library_visible_sections: Option<Vec<String>>,
+        #[serde(default)]
+        library_section_order: Option<Vec<String>>,
+        #[serde(default)]
+        cast_tv_visuals: Option<bool>,
+        #[serde(default)]
+        cast_tv_preset: Option<String>,
+        #[serde(default)]
+        cast_tv_bitrate_kbps: Option<i32>,
+        #[serde(default)]
+        video_cc_language: Option<String>,
+        #[serde(default)]
+        dolby_passthrough: Option<bool>,
+        #[serde(default)]
+        cast_local_screen: Option<bool>,
+        #[serde(default)]
+        wrapper_enabled: Option<bool>,
+        #[serde(default)]
+        wrapper_url: Option<String>,
+        #[serde(default)]
+        lyrics_source_order: Option<String>,
+        #[serde(default)]
+        lyrics_prefer_unison_video: Option<bool>,
+        #[serde(default)]
+        lyrics_gemini_romanization_model: Option<String>,
+        #[serde(default)]
+        lyrics_override_gemini_prompt: Option<bool>,
+        #[serde(default)]
+        lyrics_custom_gemini_prompt: Option<String>,
+        #[serde(default)]
+        lyrics_override_gemini_romanize_prompt: Option<bool>,
+        #[serde(default)]
+        lyrics_custom_gemini_romanize_prompt: Option<String>,
     },
     PlayContainer {
         kind: String,
@@ -432,6 +628,8 @@ pub enum AndroidCommand {
     ClearSongCache,
     ClearAllOfflineDownloads,
     GetOfflineStatus,
+    ResetSettingsDefaults,
+    VerifyOfflineLease,
     ToggleAutoplay,
     SetRecentSearches {
         searches: Vec<String>,
@@ -513,6 +711,236 @@ pub enum AndroidCommand {
         #[serde(default)]
         palette_json: String,
     },
+    ReloadLyricsWithProvider {
+        song_id: String,
+        provider: String,
+    },
+    SetSuggestLess {
+        kind: String,
+        id: String,
+        suggest_less: bool,
+    },
+    CreatePlaylistFolder {
+        name: String,
+    },
+    MovePlaylistToFolder {
+        playlist_id: String,
+        folder_id: String,
+    },
+    ReorderPlaylistTracks {
+        playlist_id: String,
+        tracks: Vec<ReorderTrackRef>,
+    },
+    StartPlaylistCollaboration {
+        playlist_id: String,
+        #[serde(default)]
+        playlist_name: String,
+        #[serde(default)]
+        require_approval: bool,
+    },
+    EndPlaylistCollaboration {
+        playlist_id: String,
+        #[serde(default)]
+        playlist_name: String,
+    },
+    JoinPlaylistCollaboration {
+        #[serde(default)]
+        playlist_id: String,
+        #[serde(default)]
+        invite_url: String,
+    },
+    LeavePlaylistCollaboration {
+        playlist_id: String,
+    },
+    RemovePlaylistCollaborator {
+        playlist_id: String,
+        social_profile_id: String,
+    },
+    ApprovePlaylistCollaborator {
+        playlist_id: String,
+        social_profile_id: String,
+        approve: bool,
+    },
+    ChangePlaylistInviteType {
+        playlist_id: String,
+        #[serde(default)]
+        playlist_name: String,
+        require_approval: bool,
+    },
+    ResetPlaylistInviteLink {
+        playlist_id: String,
+    },
+    ReactToPlaylistTrack {
+        playlist_id: String,
+        track_id: String,
+        emoji: String,
+    },
+    SearchSocialProfiles {
+        query: String,
+    },
+    CancelFollowRequest {
+        profile_id: String,
+    },
+    AcceptFollowRequest {
+        profile_id: String,
+    },
+    AcceptAllFollowRequests {
+        profile_ids: Vec<String>,
+    },
+    RejectFollowRequest {
+        profile_id: String,
+    },
+    RemoveFollower {
+        profile_id: String,
+    },
+    BlockSocialProfile {
+        profile_id: String,
+        block: bool,
+    },
+    RemoveRecommendedFriend {
+        profile_id: String,
+    },
+    RefreshSocialBadging,
+    MovePin {
+        id: String,
+        #[serde(default)]
+        after_id: String,
+    },
+    UpdatePinAction {
+        id: String,
+        action: String,
+    },
+    SetRestrictionsPin {
+        pin: String,
+    },
+    VerifyRestrictionsPin {
+        pin: String,
+    },
+    ScanCastDevices,
+    ConnectCastDevice {
+        device_id: String,
+    },
+    ConnectCastManual {
+        protocol: String,
+        host: String,
+        #[serde(default)]
+        port: u16,
+        #[serde(default)]
+        name: String,
+    },
+    DisconnectCast,
+    SetCastVolume {
+        volume: f32,
+    },
+    EnableSing,
+    DisableSing {
+        #[serde(default)]
+        delete_cache: bool,
+    },
+    ToggleSingMode,
+    SetSingVocalLevel {
+        level: f32,
+    },
+    LoadSongTags {
+        track_id: String,
+    },
+    SaveSongTags {
+        track_id: String,
+        daap_id: u32,
+        original_json: String,
+        edited_json: String,
+    },
+    ResolveTrackRoute {
+        track_id: String,
+        #[serde(default = "default_songs_kind")]
+        track_kind: String,
+        target: String,
+        #[serde(default)]
+        fallback_term: String,
+    },
+    ResolveArtistRoute {
+        artist_name: String,
+    },
+    ResolveCatalogRoute {
+        kind: String,
+        id: String,
+        #[serde(default)]
+        name: String,
+    },
+    CloseVideo,
+    ReportVideoEnded,
+    SyncVideoProgress {
+        position_ms: u64,
+        duration_ms: u64,
+    },
+    SyncVideoPlaying {
+        playing: bool,
+    },
+    FetchLyricsSnippet {
+        song_id: String,
+        ts_ms: u64,
+        te_ms: u64,
+        #[serde(default)]
+        tk: String,
+        #[serde(default)]
+        fallback_lines: Vec<String>,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        artist: String,
+        #[serde(default)]
+        album: String,
+        #[serde(default)]
+        artwork_url: String,
+    },
+    SearchPlaylistAddTracks {
+        query: String,
+    },
+    PlayLibrarySongsShuffled {
+        #[serde(default)]
+        context_title: String,
+    },
+    FindLibrarySongs {
+        query: String,
+    },
+    FindLibraryArtists {
+        query: String,
+    },
+    SearchConcertLocations {
+        query: String,
+    },
+    DownloadContainer {
+        kind: String,
+        id: String,
+    },
+    RemoveContainerOfflineDownloads {
+        track_ids: Vec<String>,
+    },
+    LoadSongLyrics {
+        track_id: String,
+        daap_id: u32,
+    },
+    SaveSongLyrics {
+        track_id: String,
+        daap_id: u32,
+        lyrics: String,
+    },
+    UploadSongArtwork {
+        track_id: String,
+        daap_id: u32,
+        image_path: String,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReorderTrackRef {
+    id: String,
+    #[serde(default = "default_songs_kind")]
+    kind: String,
+}
+
+fn default_songs_kind() -> String {
+    "songs".to_owned()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -643,6 +1071,49 @@ pub enum AndroidEventDto {
         lyrics_show_translation: bool,
         lyrics_show_transliteration: bool,
         restrictions_restrict_music_videos: bool,
+        startup_route: String,
+        notify_artists_and_shows: bool,
+        notify_friends: bool,
+        lyrics_relax_scroll: bool,
+        lyrics_larger_text_mode: String,
+        lyrics_compact_pronunciation: bool,
+        lyrics_pronounce_latin_words: bool,
+        albums_sort_key: String,
+        albums_sort_asc: bool,
+        restrictions_pin_hash: String,
+        restrictions_movies_rating: String,
+        restrictions_tv_rating: String,
+        allow_explicit_content: bool,
+        sing_backend: String,
+        sing_model: String,
+        lyrics_translation_provider: String,
+        lyrics_romanization_provider: String,
+        lyrics_transliteration_target_script: String,
+        lyrics_override_translate_target: bool,
+        lyrics_custom_translate_target: String,
+        lyrics_custom_kpoe_url: String,
+        lyrics_gemini_api_key: String,
+        lyrics_gemini_model: String,
+        lyrics_open_router_api_key: String,
+        lyrics_open_router_model: String,
+        lyrics_deepl_api_key: String,
+        library_visible_sections: Vec<String>,
+        library_section_order: Vec<String>,
+        cast_tv_visuals: bool,
+        cast_tv_preset: String,
+        cast_tv_bitrate_kbps: i32,
+        video_cc_language: String,
+        dolby_passthrough: bool,
+        cast_local_screen: bool,
+        wrapper_enabled: bool,
+        wrapper_url: String,
+        lyrics_source_order: String,
+        lyrics_prefer_unison_video: bool,
+        lyrics_gemini_romanization_model: String,
+        lyrics_override_gemini_prompt: bool,
+        lyrics_custom_gemini_prompt: String,
+        lyrics_override_gemini_romanize_prompt: bool,
+        lyrics_custom_gemini_romanize_prompt: String,
     },
     IntegrationStatus {
         lastfm: String,
@@ -702,6 +1173,66 @@ pub enum AndroidEventDto {
     },
     SocialProfileEditorData {
         data_json: String,
+    },
+    SocialSearchResults {
+        query: String,
+        profiles_json: String,
+    },
+    CastDevices {
+        devices_json: String,
+        scanning: bool,
+    },
+    CastStatus {
+        active: bool,
+        connecting: bool,
+        device_id: String,
+        device_name: String,
+        protocol: String,
+        error: String,
+    },
+    SingState {
+        available: bool,
+        enabled: bool,
+        downloading: bool,
+        download_progress: f32,
+        vocal_level: f32,
+        status: String,
+    },
+    SongTagsLoaded {
+        track_id: String,
+        daap_id: u32,
+        tags_json: String,
+        loading: bool,
+        error: String,
+    },
+    ResolvedRoute {
+        route: String,
+    },
+    LyricsSnippetLoaded {
+        song_id: String,
+        payload_json: String,
+    },
+    PlaylistAddSearchResults {
+        query: String,
+        tracks_json: String,
+    },
+    LibrarySongsFound {
+        query: String,
+        tracks_json: String,
+    },
+    LibraryArtistsFound {
+        query: String,
+        artist_ids: Vec<String>,
+    },
+    ConcertLocationsFound {
+        query: String,
+        locations_json: String,
+    },
+    SongCustomLyricsLoaded {
+        track_id: String,
+        daap_id: u32,
+        lyrics: String,
+        error: String,
     },
     ProfileUpdated {
         display_name: String,
@@ -848,6 +1379,49 @@ fn emit_settings_state(settings: &CoreSettings) {
         lyrics_show_translation: settings.lyrics_show_translation,
         lyrics_show_transliteration: settings.lyrics_show_transliteration,
         restrictions_restrict_music_videos: settings.restrictions_restrict_music_videos,
+        startup_route: settings.startup_route.clone(),
+        notify_artists_and_shows: settings.notify_artists_and_shows,
+        notify_friends: settings.notify_friends,
+        lyrics_relax_scroll: settings.lyrics_relax_scroll,
+        lyrics_larger_text_mode: settings.lyrics_larger_text_mode.clone(),
+        lyrics_compact_pronunciation: settings.lyrics_compact_pronunciation,
+        lyrics_pronounce_latin_words: settings.lyrics_pronounce_latin_words,
+        albums_sort_key: settings.albums_sort_key.clone(),
+        albums_sort_asc: settings.albums_sort_asc,
+        restrictions_pin_hash: settings.restrictions_pin_hash.clone(),
+        restrictions_movies_rating: settings.restrictions_movies_rating.clone(),
+        restrictions_tv_rating: settings.restrictions_tv_rating.clone(),
+        allow_explicit_content: shared_controller().allow_explicit_content(),
+        sing_backend: settings.sing_backend.clone(),
+        sing_model: settings.sing_model.clone(),
+        lyrics_translation_provider: settings.lyrics_translation_provider.clone(),
+        lyrics_romanization_provider: settings.lyrics_romanization_provider.clone(),
+        lyrics_transliteration_target_script: settings.lyrics_transliteration_target_script.clone(),
+        lyrics_override_translate_target: settings.lyrics_override_translate_target,
+        lyrics_custom_translate_target: settings.lyrics_custom_translate_target.clone(),
+        lyrics_custom_kpoe_url: settings.lyrics_custom_kpoe_url.clone(),
+        lyrics_gemini_api_key: settings.lyrics_gemini_api_key.clone(),
+        lyrics_gemini_model: settings.lyrics_gemini_model.clone(),
+        lyrics_open_router_api_key: settings.lyrics_open_router_api_key.clone(),
+        lyrics_open_router_model: settings.lyrics_open_router_model.clone(),
+        lyrics_deepl_api_key: settings.lyrics_deepl_api_key.clone(),
+        library_visible_sections: settings.library_visible_sections.clone(),
+        library_section_order: settings.library_section_order.clone(),
+        cast_tv_visuals: settings.cast_tv_visuals,
+        cast_tv_preset: settings.cast_tv_preset.clone(),
+        cast_tv_bitrate_kbps: settings.cast_tv_bitrate_kbps,
+        video_cc_language: settings.video_cc_language.clone(),
+        dolby_passthrough: settings.dolby_passthrough,
+        cast_local_screen: settings.cast_local_screen,
+        wrapper_enabled: settings.wrapper_enabled.unwrap_or(false),
+        wrapper_url: settings.wrapper_url.clone(),
+        lyrics_source_order: settings.lyrics_source_order.clone(),
+        lyrics_prefer_unison_video: settings.lyrics_prefer_unison_video,
+        lyrics_gemini_romanization_model: settings.lyrics_gemini_romanization_model.clone(),
+        lyrics_override_gemini_prompt: settings.lyrics_override_gemini_prompt,
+        lyrics_custom_gemini_prompt: settings.lyrics_custom_gemini_prompt.clone(),
+        lyrics_override_gemini_romanize_prompt: settings.lyrics_override_gemini_romanize_prompt,
+        lyrics_custom_gemini_romanize_prompt: settings.lyrics_custom_gemini_romanize_prompt.clone(),
     });
 }
 
@@ -1002,6 +1576,48 @@ struct SettingsPatch {
     lyrics_show_translation: Option<bool>,
     lyrics_show_transliteration: Option<bool>,
     restrictions_restrict_music_videos: Option<bool>,
+    startup_route: Option<String>,
+    notify_artists_and_shows: Option<bool>,
+    notify_friends: Option<bool>,
+    lyrics_relax_scroll: Option<bool>,
+    lyrics_larger_text_mode: Option<String>,
+    lyrics_compact_pronunciation: Option<bool>,
+    lyrics_pronounce_latin_words: Option<bool>,
+    albums_sort_key: Option<String>,
+    albums_sort_asc: Option<bool>,
+    restrictions_movies_rating: Option<String>,
+    restrictions_tv_rating: Option<String>,
+    allow_explicit_content: Option<bool>,
+    sing_backend: Option<String>,
+    sing_model: Option<String>,
+    lyrics_translation_provider: Option<String>,
+    lyrics_romanization_provider: Option<String>,
+    lyrics_transliteration_target_script: Option<String>,
+    lyrics_override_translate_target: Option<bool>,
+    lyrics_custom_translate_target: Option<String>,
+    lyrics_custom_kpoe_url: Option<String>,
+    lyrics_gemini_api_key: Option<String>,
+    lyrics_gemini_model: Option<String>,
+    lyrics_open_router_api_key: Option<String>,
+    lyrics_open_router_model: Option<String>,
+    lyrics_deepl_api_key: Option<String>,
+    library_visible_sections: Option<Vec<String>>,
+    library_section_order: Option<Vec<String>>,
+    cast_tv_visuals: Option<bool>,
+    cast_tv_preset: Option<String>,
+    cast_tv_bitrate_kbps: Option<i32>,
+    video_cc_language: Option<String>,
+    dolby_passthrough: Option<bool>,
+    cast_local_screen: Option<bool>,
+    wrapper_enabled: Option<bool>,
+    wrapper_url: Option<String>,
+    lyrics_source_order: Option<String>,
+    lyrics_prefer_unison_video: Option<bool>,
+    lyrics_gemini_romanization_model: Option<String>,
+    lyrics_override_gemini_prompt: Option<bool>,
+    lyrics_custom_gemini_prompt: Option<String>,
+    lyrics_override_gemini_romanize_prompt: Option<bool>,
+    lyrics_custom_gemini_romanize_prompt: Option<String>,
 }
 
 fn update_settings(patch: SettingsPatch) {
@@ -1009,7 +1625,10 @@ fn update_settings(patch: SettingsPatch) {
     let reload_lyrics = patch.lyrics_preferred_provider.is_some()
         || patch.lyrics_provider_order.is_some()
         || patch.lyrics_external_enabled.is_some()
-        || patch.lyrics_prefer_external.is_some();
+        || patch.lyrics_prefer_external.is_some()
+        || patch.lyrics_source_order.is_some()
+        || patch.lyrics_custom_kpoe_url.is_some()
+        || patch.lyrics_prefer_unison_video.is_some();
     let show_tr_enabled = patch.lyrics_show_translation == Some(true);
     let show_tl_enabled = patch.lyrics_show_transliteration == Some(true);
     let offline_rom_enabled = patch.lyrics_offline_romanization == Some(true);
@@ -1195,14 +1814,188 @@ fn update_settings(patch: SettingsPatch) {
         if let Some(v) = patch.restrictions_restrict_music_videos {
             guard.restrictions_restrict_music_videos = v;
         }
+        if let Some(v) = patch.startup_route {
+            guard.startup_route = v;
+        }
+        let mut notif_changed = false;
+        if let Some(v) = patch.notify_artists_and_shows
+            && guard.notify_artists_and_shows != v
+        {
+            guard.notify_artists_and_shows = v;
+            notif_changed = true;
+        }
+        if let Some(v) = patch.notify_friends
+            && guard.notify_friends != v
+        {
+            guard.notify_friends = v;
+            notif_changed = true;
+        }
+        if let Some(v) = patch.lyrics_relax_scroll {
+            guard.lyrics_relax_scroll = v;
+        }
+        if let Some(v) = patch.lyrics_larger_text_mode {
+            guard.lyrics_larger_text_mode = v;
+        }
+        if let Some(v) = patch.lyrics_compact_pronunciation {
+            guard.lyrics_compact_pronunciation = v;
+        }
+        if let Some(v) = patch.lyrics_pronounce_latin_words {
+            guard.lyrics_pronounce_latin_words = v;
+        }
+        if let Some(v) = patch.albums_sort_key {
+            guard.albums_sort_key = v;
+        }
+        if let Some(v) = patch.albums_sort_asc {
+            guard.albums_sort_asc = v;
+        }
+        if let Some(v) = patch.restrictions_movies_rating {
+            guard.restrictions_movies_rating = v;
+        }
+        if let Some(v) = patch.restrictions_tv_rating {
+            guard.restrictions_tv_rating = v;
+        }
+        if let Some(v) = patch.allow_explicit_content {
+            shared_controller().set_allow_explicit_content(v);
+        }
+        if let Some(v) = patch.sing_backend {
+            let mode = amuseic_playback::SingBackendMode::from_str_key(&v);
+            shared_hls_backend().set_sing_backend_mode(mode);
+            guard.sing_backend = v;
+        }
+        if let Some(v) = patch.sing_model {
+            let kind = amuseic_playback::SingModelKind::from_str_key(&v);
+            shared_hls_backend().set_sing_model_kind(kind);
+            guard.sing_model = kind.as_str_key().to_owned();
+        }
+        if let Some(v) = patch.lyrics_translation_provider {
+            guard.lyrics_translation_provider = v;
+        }
+        if let Some(v) = patch.lyrics_romanization_provider {
+            guard.lyrics_romanization_provider = v;
+        }
+        if let Some(v) = patch.lyrics_transliteration_target_script {
+            guard.lyrics_transliteration_target_script = v;
+        }
+        if let Some(v) = patch.lyrics_override_translate_target {
+            guard.lyrics_override_translate_target = v;
+        }
+        if let Some(v) = patch.lyrics_custom_translate_target {
+            guard.lyrics_custom_translate_target = v;
+        }
+        if let Some(v) = patch.lyrics_custom_kpoe_url {
+            guard.lyrics_custom_kpoe_url = v;
+        }
+        if let Some(v) = patch.lyrics_gemini_api_key {
+            guard.lyrics_gemini_api_key = v;
+        }
+        if let Some(v) = patch.lyrics_gemini_model {
+            guard.lyrics_gemini_model = v;
+        }
+        if let Some(v) = patch.lyrics_open_router_api_key {
+            guard.lyrics_open_router_api_key = v;
+        }
+        if let Some(v) = patch.lyrics_open_router_model {
+            guard.lyrics_open_router_model = v;
+        }
+        if let Some(v) = patch.lyrics_deepl_api_key {
+            guard.lyrics_deepl_api_key = v;
+        }
+        if let Some(v) = patch.library_visible_sections {
+            guard.library_visible_sections = v;
+        }
+        if let Some(v) = patch.library_section_order {
+            guard.library_section_order = v;
+        }
+        if let Some(v) = patch.cast_tv_visuals {
+            guard.cast_tv_visuals = v;
+            amuseic_engine::state::shared_cast_manager().set_tv_visuals_enabled(v);
+        }
+        let mut tv_video_changed = false;
+        if let Some(v) = patch.cast_tv_preset {
+            guard.cast_tv_preset = v;
+            tv_video_changed = true;
+        }
+        if let Some(v) = patch.cast_tv_bitrate_kbps {
+            guard.cast_tv_bitrate_kbps = v;
+            tv_video_changed = true;
+        }
+        if tv_video_changed {
+            let (w, h, fps) = match guard.cast_tv_preset.as_str() {
+                "720p30" => (1280, 720, 30),
+                "720p60" => (1280, 720, 60),
+                "1080p30" => (1920, 1080, 30),
+                _ => (1920, 1080, 60),
+            };
+            amuseic_engine::state::shared_cast_manager().set_tv_video_config(
+                w,
+                h,
+                fps,
+                guard.cast_tv_bitrate_kbps.clamp(2500, 16000) as u32,
+            );
+        }
+        if let Some(v) = patch.video_cc_language {
+            guard.video_cc_language = v;
+        }
+        if let Some(v) = patch.dolby_passthrough {
+            guard.dolby_passthrough = v;
+        }
+        if let Some(v) = patch.cast_local_screen {
+            guard.cast_local_screen = v;
+        }
+        if let Some(v) = patch.wrapper_enabled {
+            guard.wrapper_enabled = Some(v);
+        }
+        if let Some(v) = patch.wrapper_url {
+            guard.wrapper_url = v;
+        }
+        if let Some(v) = patch.lyrics_source_order {
+            guard.lyrics_source_order = v;
+        }
+        if let Some(v) = patch.lyrics_prefer_unison_video {
+            guard.lyrics_prefer_unison_video = v;
+        }
+        if let Some(v) = patch.lyrics_gemini_romanization_model {
+            guard.lyrics_gemini_romanization_model = v;
+        }
+        if let Some(v) = patch.lyrics_override_gemini_prompt {
+            guard.lyrics_override_gemini_prompt = v;
+        }
+        if let Some(v) = patch.lyrics_custom_gemini_prompt {
+            guard.lyrics_custom_gemini_prompt = v;
+        }
+        if let Some(v) = patch.lyrics_override_gemini_romanize_prompt {
+            guard.lyrics_override_gemini_romanize_prompt = v;
+        }
+        if let Some(v) = patch.lyrics_custom_gemini_romanize_prompt {
+            guard.lyrics_custom_gemini_romanize_prompt = v;
+        }
         guard.validate(None);
         if let Some(path) = settings_file_path() {
             let _ = guard.save_to_path(&path);
+        }
+        if notif_changed {
+            let artists_and_shows = guard.notify_artists_and_shows;
+            let friends = guard.notify_friends;
+            let client = Arc::clone(shared_client());
+            let (_, lang) = current_locale();
+            shared_runtime().spawn(async move {
+                let _ = amuseic_api::extended_endpoints::update_notification_settings(
+                    &client,
+                    &lang,
+                    artists_and_shows,
+                    friends,
+                )
+                .await;
+            });
         }
         guard.clone()
     };
     if locale_changed {
         let (sf, lang) = current_locale();
+        push_android_event(AndroidEventDto::LocaleChanged {
+            storefront: sf.clone(),
+            language: lang.clone(),
+        });
         let client = Arc::clone(shared_client());
         let ctrl = Arc::clone(shared_controller());
         shared_runtime().spawn(async move {
@@ -1212,6 +2005,23 @@ fn update_settings(patch: SettingsPatch) {
     }
     apply_settings_to_controller(&snapshot);
     emit_settings_state(&snapshot);
+    if offline_rom_enabled {
+        let cfg = current_lyrics_config(&snapshot);
+        if prefers_offline_romanization(&cfg) {
+            let updated = {
+                let mut guard = current_lyrics_store()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                guard.as_mut().and_then(|st| {
+                    apply_offline_romanization_to_parsed(&mut st.parsed)
+                        .then(|| (st.song_id.clone(), st.provider.clone(), st.parsed.clone()))
+                })
+            };
+            if let Some((sid, prov, parsed)) = updated {
+                emit_parsed_lyrics(sid, prov, parsed);
+            }
+        }
+    }
     let current_song_info = {
         let guard = current_lyrics_store()
             .lock()
@@ -1480,9 +2290,26 @@ fn start_playback_pump() {
                     } else {
                         String::new()
                     };
+                    let cast_snap = if amuseic_engine::state::shared_cast_manager().is_active() {
+                        Some(snap.clone())
+                    } else {
+                        None
+                    };
                     push_android_event(AndroidEventDto::PlaybackSnapshot {
                         snapshot: Box::new(snap),
                     });
+                    if let Some(cs) = cast_snap {
+                        shared_runtime().spawn(async move {
+                            let cast = Arc::clone(amuseic_engine::state::shared_cast_manager());
+                            if track_changed {
+                                let (meta, direct_source, sing_on) =
+                                    amuseic_engine::player::resolve_cast_inputs(&cs);
+                                cast.update_track(meta, direct_source, sing_on, cs.position_ms)
+                                    .await;
+                            }
+                            cast.set_playing(cs.is_playing).await;
+                        });
+                    }
                     if track_changed {
                         last_track_id = next_tid.clone();
                         spawn_load_lyrics(next_tid.clone());
@@ -1607,11 +2434,32 @@ fn emit_action_result(action: &str, id: String, ok: bool, message: String) {
 fn spawn_set_favorite(kind: String, id: String, favorited: bool) {
     let client = Arc::clone(shared_client());
     let (_, lang) = current_locale();
+    let liked_state = if favorited { 2i64 } else { 1i64 };
+    let revert_state = if favorited { 1i64 } else { 2i64 };
+    shared_library_store().set_item_liked_state_locally(&kind, &id, liked_state, &lang);
+    push_android_event(AndroidEventDto::TrackFavoriteState {
+        track_id: id.clone(),
+        is_favorited: favorited,
+    });
     shared_runtime().spawn(async move {
-        let value = favorited.then_some(1);
-        match endpoints::set_rating(&client, &lang, &kind, &id, value).await {
-            Ok(()) => emit_action_result("setFavorite", id, true, String::new()),
-            Err(err) => emit_action_result("setFavorite", id, false, err.to_string()),
+        match endpoints::set_favorite(&client, &lang, &kind, &id, favorited).await {
+            Ok(()) => {
+                spawn_library_sync_after_change();
+                emit_action_result("setFavorite", id, true, String::new());
+            }
+            Err(err) => {
+                shared_library_store().set_item_liked_state_locally(
+                    &kind,
+                    &id,
+                    revert_state,
+                    &lang,
+                );
+                push_android_event(AndroidEventDto::TrackFavoriteState {
+                    track_id: id.clone(),
+                    is_favorited: !favorited,
+                });
+                emit_action_result("setFavorite", id, false, err.to_string());
+            }
         }
     });
 }
@@ -1716,6 +2564,16 @@ fn resolve_download_quality(settings: &CoreSettings) -> Option<AudioQuality> {
 }
 
 fn spawn_load_library_songs_window(offset: usize, sort_key: String, ascending: bool) {
+    if !sort_key.trim().is_empty() {
+        let mut guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+        if guard.songs_sort_key != sort_key || guard.songs_sort_asc != ascending {
+            guard.songs_sort_key = sort_key.clone();
+            guard.songs_sort_asc = ascending;
+            if let Some(path) = settings_file_path() {
+                let _ = guard.save_to_path(&path);
+            }
+        }
+    }
     let sort = SongSort::parse(&sort_key, ascending).unwrap_or_default();
     let client = Arc::clone(shared_client());
     let (sf, lang) = current_locale();
@@ -1769,8 +2627,74 @@ fn spawn_play_container(kind: String, id: String, shuffled: bool) {
     if id.trim().is_empty() {
         return;
     }
+    let kind = if kind == "music-video" {
+        "music-videos".to_owned()
+    } else {
+        kind
+    };
+    let restrict_mv = RESTRICT_MUSIC_VIDEOS.load(Ordering::Acquire);
+    if restrict_mv
+        && matches!(
+            kind.as_str(),
+            "music-videos" | "library-music-videos" | "uploaded-videos"
+        )
+    {
+        emit_action_result(
+            "playContainer",
+            id,
+            false,
+            "Music videos are restricted in Content Restrictions.".to_owned(),
+        );
+        return;
+    }
     let ctrl = Arc::clone(shared_controller());
     shared_runtime().spawn(async move {
+        if kind == "library-music-videos"
+            && shared_hls_backend().apple_store().is_signed_in()
+            && let Some(mv_page) = shared_library_store().music_videos_page()
+            && let Some(found) = mv_page
+                .tracks
+                .iter()
+                .find(|t| t.id == id || (!t.catalog_id.is_empty() && t.catalog_id == id))
+        {
+            if let Err(err) = ctrl.play_tracks(vec![found.clone()], 0, shuffled, None).await {
+                push_android_event(AndroidEventDto::Log {
+                    level: "error",
+                    scope: "playback".to_owned(),
+                    message: err.to_string(),
+                });
+            }
+            return;
+        }
+        if restrict_mv && !matches!(kind.as_str(), "stations" | "station") {
+            let client = Arc::clone(shared_client());
+            let (sf, lang) = current_locale();
+            if let Ok(mut tracks) =
+                endpoints::fetch_container_tracks(&client, &sf, &lang, &kind, &id).await
+            {
+                let had_any = !tracks.is_empty();
+                tracks.retain(|t| !is_music_video_track(t));
+                if had_any && tracks.is_empty() {
+                    emit_action_result(
+                        "playContainer",
+                        id,
+                        false,
+                        "Music videos are restricted in Content Restrictions.".to_owned(),
+                    );
+                    return;
+                }
+                if !tracks.is_empty() {
+                    if let Err(err) = ctrl.play_tracks(tracks, 0, shuffled, None).await {
+                        push_android_event(AndroidEventDto::Log {
+                            level: "error",
+                            scope: "playback".to_owned(),
+                            message: err.to_string(),
+                        });
+                    }
+                    return;
+                }
+            }
+        }
         if let Err(err) = ctrl.play_container(&kind, &id, shuffled).await {
             push_android_event(AndroidEventDto::Log {
                 level: "error",
@@ -2168,6 +3092,20 @@ fn spawn_request_transliteration(force_reload: bool) {
 }
 
 fn spawn_load_lyrics(song_id: String) {
+    spawn_load_lyrics_inner(song_id, None);
+}
+
+fn spawn_reload_lyrics_with_provider(song_id: String, provider: String) {
+    let trimmed = provider.trim().to_owned();
+    let override_mode = if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    };
+    spawn_load_lyrics_inner(song_id, override_mode);
+}
+
+fn spawn_load_lyrics_inner(song_id: String, provider_override: Option<String>) {
     if song_id.trim().is_empty() {
         return;
     }
@@ -2182,13 +3120,8 @@ fn spawn_load_lyrics(song_id: String) {
     let (source_mode, external_enabled, prefer_external, offline_romanization, lyrics_config) = {
         let guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
         let cfg = current_lyrics_config(&guard);
-        let mode = if guard.lyrics_preferred_provider.trim().is_empty() {
-            "auto".to_owned()
-        } else {
-            guard.lyrics_preferred_provider.clone()
-        };
-        let offline_rom =
-            guard.lyrics_offline_romanization && prefers_offline_romanization(&cfg);
+        let mode = provider_override.unwrap_or_else(|| "auto".to_owned());
+        let offline_rom = guard.lyrics_offline_romanization && prefers_offline_romanization(&cfg);
         (
             mode,
             guard.lyrics_external_enabled,
@@ -2276,14 +3209,20 @@ fn spawn_load_lyrics(song_id: String) {
 }
 
 fn restore_local_session_sync() -> bool {
+    let saved_storefront = {
+        let guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+        guard.auth_storefront.trim().to_ascii_lowercase()
+    };
     let client = Arc::clone(shared_client());
     let sk = Arc::clone(shared_storekit());
     shared_runtime().block_on(async move {
         let status = sk.authorization_status().await;
         let ut = sk.user_token().await;
         if let Some(tok) = ut.filter(|_| status.is_authorized()) {
-            let sf = sk.storefront_country_code().await;
-            set_shared_storefront(&sf);
+            if saved_storefront.is_empty() {
+                let sf = sk.storefront_country_code().await;
+                set_shared_storefront(&sf);
+            }
             client.set_user_token(Some(tok)).await;
             let (eff_sf, eff_lang) = current_locale();
             shared_controller().set_locale(&eff_sf, &eff_lang).await;
@@ -3114,6 +4053,788 @@ fn disconnect_lastfm() {
     );
 }
 
+fn hash_restrictions_pin(pin: &str) -> String {
+    let trimmed = pin.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h2: u64 = 0xaf63_dc4c_8601_ec8c;
+    for (idx, b) in format!("amuseic-restrictions-v1:{trimmed}")
+        .as_bytes()
+        .iter()
+        .enumerate()
+    {
+        h1 ^= u64::from(*b).wrapping_add(idx as u64);
+        h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
+        h2 ^= u64::from(*b).rotate_left((idx % 7) as u32);
+        h2 = h2.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    format!("v1:{h1:016x}{h2:016x}")
+}
+
+fn handle_set_restrictions_pin(pin: String) {
+    let hashed = hash_restrictions_pin(&pin);
+    let snapshot = {
+        let mut guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+        guard.restrictions_pin_hash = hashed;
+        if let Some(path) = settings_file_path() {
+            let _ = guard.save_to_path(&path);
+        }
+        guard.clone()
+    };
+    emit_settings_state(&snapshot);
+    emit_action_result(
+        "setRestrictionsPin",
+        String::new(),
+        true,
+        if snapshot.restrictions_pin_hash.is_empty() {
+            "Restrictions PIN removed".to_owned()
+        } else {
+            "Restrictions PIN saved".to_owned()
+        },
+    );
+}
+
+fn handle_verify_restrictions_pin(pin: String) {
+    let stored = {
+        let guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+        guard.restrictions_pin_hash.clone()
+    };
+    let ok = if stored.trim().is_empty() {
+        true
+    } else {
+        let actual = hash_restrictions_pin(&pin);
+        actual.len() == stored.len()
+            && actual
+                .bytes()
+                .zip(stored.bytes())
+                .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                == 0
+    };
+    emit_action_result(
+        "verifyRestrictionsPin",
+        String::new(),
+        ok,
+        if ok {
+            "PIN verified".to_owned()
+        } else {
+            "Incorrect PIN".to_owned()
+        },
+    );
+}
+
+fn spawn_set_suggest_less(kind: String, id: String, suggest_less: bool) {
+    let id_trimmed = id.trim().to_owned();
+    if id_trimmed.is_empty() {
+        return;
+    }
+    let (_, lang) = current_locale();
+    let liked_state = if suggest_less { 3i64 } else { 1i64 };
+    let revert_state = if suggest_less { 1i64 } else { 3i64 };
+    shared_library_store().set_item_liked_state_locally(&kind, &id_trimmed, liked_state, &lang);
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let value = suggest_less.then_some(-1i8);
+        match endpoints::set_rating(&client, &lang, &kind, &id_trimmed, value).await {
+            Ok(()) => {
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "setSuggestLess",
+                    id_trimmed,
+                    true,
+                    if suggest_less {
+                        "We'll suggest less like this".to_owned()
+                    } else {
+                        "Cleared suggest-less preference".to_owned()
+                    },
+                );
+            }
+            Err(err) => {
+                shared_library_store().set_item_liked_state_locally(
+                    &kind,
+                    &id_trimmed,
+                    revert_state,
+                    &lang,
+                );
+                emit_action_result("setSuggestLess", id_trimmed, false, err.to_string());
+            }
+        }
+    });
+}
+
+fn spawn_create_playlist_folder(name: String) {
+    let trimmed = name.trim().to_owned();
+    if trimmed.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (_, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        match amuseic_api::extended_endpoints::create_library_playlist_folder(
+            &client, &lang, &trimmed,
+        )
+        .await
+        {
+            Ok(_) => {
+                client
+                    .invalidate_cache_containing("/me/library/playlist-folders")
+                    .await;
+                client
+                    .invalidate_cache_containing("/me/library/playlists")
+                    .await;
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "createPlaylistFolder",
+                    trimmed.clone(),
+                    true,
+                    format!("Created folder \"{trimmed}\""),
+                );
+            }
+            Err(err) => emit_action_result("createPlaylistFolder", trimmed, false, err.to_string()),
+        }
+    });
+}
+
+fn spawn_move_playlist_to_folder(playlist_id: String, folder_id: String) {
+    let pid = playlist_id.trim().to_owned();
+    let fid = folder_id.trim().to_owned();
+    if pid.is_empty() || fid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (_, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        match amuseic_api::extended_endpoints::move_library_playlist_to_folder(
+            &client, &lang, &pid, &fid,
+        )
+        .await
+        {
+            Ok(_) => {
+                client
+                    .invalidate_cache_containing("/me/library/playlist-folders")
+                    .await;
+                client
+                    .invalidate_cache_containing("/me/library/playlists")
+                    .await;
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "movePlaylistToFolder",
+                    pid,
+                    true,
+                    "Moved playlist to folder".to_owned(),
+                );
+            }
+            Err(err) => emit_action_result("movePlaylistToFolder", pid, false, err.to_string()),
+        }
+    });
+}
+
+fn spawn_reorder_playlist_tracks(playlist_id: String, tracks: Vec<ReorderTrackRef>) {
+    let pid = playlist_id.trim().to_owned();
+    if pid.is_empty() || tracks.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (_, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        let refs: Vec<(&str, &str)> = tracks
+            .iter()
+            .map(|t| (t.id.as_str(), t.kind.as_str()))
+            .collect();
+        match amuseic_api::extended_endpoints::reorder_library_playlist_tracks(
+            &client, &lang, &pid, &refs,
+        )
+        .await
+        {
+            Ok(_) => {
+                client.invalidate_cache_containing(&pid).await;
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "reorderPlaylistTracks",
+                    pid,
+                    true,
+                    "Playlist order updated".to_owned(),
+                );
+            }
+            Err(err) => emit_action_result("reorderPlaylistTracks", pid, false, err.to_string()),
+        }
+    });
+}
+
+fn spawn_start_playlist_collaboration(
+    playlist_id: String,
+    playlist_name: String,
+    require_approval: bool,
+) {
+    let pid = playlist_id.trim().to_owned();
+    if pid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let store = Arc::clone(shared_hls_backend().apple_store());
+        if !store.is_signed_in() {
+            emit_action_result(
+                "startPlaylistCollaboration",
+                pid,
+                false,
+                "Collaboration requires an active Apple Account Store session".to_owned(),
+            );
+            return;
+        }
+        let invite_type = if require_approval {
+            amuseic_apple_auth::daap::CollaboratorInviteType::ApprovalRequired
+        } else {
+            amuseic_apple_auth::daap::CollaboratorInviteType::Open
+        };
+        let pid_bg = pid.clone();
+        let name_bg = playlist_name.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            store
+                .daap_start_collaboration(&pid_bg, &name_bg, invite_type)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("Collaboration task panicked: {e}")));
+        match res {
+            Ok(info) => {
+                client.invalidate_cache_containing(&pid).await;
+                spawn_library_sync_after_change();
+                let msg = if info.invite_link.is_empty() {
+                    "Collaboration started".to_owned()
+                } else {
+                    info.invite_link
+                };
+                emit_action_result("startPlaylistCollaboration", pid, true, msg);
+            }
+            Err(err) => emit_action_result("startPlaylistCollaboration", pid, false, err),
+        }
+    });
+}
+
+fn spawn_end_playlist_collaboration(playlist_id: String, playlist_name: String) {
+    let pid = playlist_id.trim().to_owned();
+    if pid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let store = Arc::clone(shared_hls_backend().apple_store());
+        if !store.is_signed_in() {
+            emit_action_result(
+                "endPlaylistCollaboration",
+                pid,
+                false,
+                "Collaboration requires an active Apple Account Store session".to_owned(),
+            );
+            return;
+        }
+        let pid_bg = pid.clone();
+        let name_bg = playlist_name.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            store
+                .daap_end_collaboration(&pid_bg, &name_bg)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("End collaboration task panicked: {e}")));
+        match res {
+            Ok(_) => {
+                client.invalidate_cache_containing(&pid).await;
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "endPlaylistCollaboration",
+                    pid,
+                    true,
+                    "Collaboration ended".to_owned(),
+                );
+            }
+            Err(err) => emit_action_result("endPlaylistCollaboration", pid, false, err),
+        }
+    });
+}
+
+fn spawn_join_playlist_collaboration(playlist_id: String, invite_url: String) {
+    let pid = playlist_id.trim().to_owned();
+    let url = invite_url.trim().to_owned();
+    if pid.is_empty() && url.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let store = Arc::clone(shared_hls_backend().apple_store());
+        if !store.is_signed_in() {
+            emit_action_result(
+                "joinPlaylistCollaboration",
+                pid,
+                false,
+                "Collaboration requires an active Apple Account Store session".to_owned(),
+            );
+            return;
+        }
+        let pid_bg = pid.clone();
+        let url_bg = url.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            store
+                .daap_join_collaboration(&pid_bg, &url_bg)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("Join collaboration task panicked: {e}")));
+        match res {
+            Ok(_) => {
+                if !pid.is_empty() {
+                    client.invalidate_cache_containing(&pid).await;
+                }
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "joinPlaylistCollaboration",
+                    pid,
+                    true,
+                    "Joined collaborative playlist".to_owned(),
+                );
+            }
+            Err(err) => emit_action_result("joinPlaylistCollaboration", pid, false, err),
+        }
+    });
+}
+
+fn spawn_leave_playlist_collaboration(playlist_id: String) {
+    let pid = playlist_id.trim().to_owned();
+    if pid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let store = Arc::clone(shared_hls_backend().apple_store());
+        if !store.is_signed_in() {
+            emit_action_result(
+                "leavePlaylistCollaboration",
+                pid,
+                false,
+                "Collaboration requires an active Apple Account Store session".to_owned(),
+            );
+            return;
+        }
+        let pid_bg = pid.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            store
+                .daap_leave_collaboration(&pid_bg, &[])
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("Leave collaboration task panicked: {e}")));
+        match res {
+            Ok(_) => {
+                client.invalidate_cache_containing(&pid).await;
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "leavePlaylistCollaboration",
+                    pid,
+                    true,
+                    "Left collaborative playlist".to_owned(),
+                );
+            }
+            Err(err) => emit_action_result("leavePlaylistCollaboration", pid, false, err),
+        }
+    });
+}
+
+fn spawn_remove_playlist_collaborator(playlist_id: String, social_profile_id: String) {
+    let pid = playlist_id.trim().to_owned();
+    let spid = social_profile_id.trim().to_owned();
+    if pid.is_empty() || spid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let store = Arc::clone(shared_hls_backend().apple_store());
+        if !store.is_signed_in() {
+            emit_action_result(
+                "removePlaylistCollaborator",
+                pid,
+                false,
+                "Collaboration requires an active Apple Account Store session".to_owned(),
+            );
+            return;
+        }
+        let pid_bg = pid.clone();
+        let spid_bg = spid.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            store
+                .daap_leave_collaboration(&pid_bg, &[spid_bg.as_str()])
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("Remove collaborator task panicked: {e}")));
+        match res {
+            Ok(_) => {
+                client.invalidate_cache_containing(&pid).await;
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "removePlaylistCollaborator",
+                    pid,
+                    true,
+                    "Collaborator removed".to_owned(),
+                );
+            }
+            Err(err) => emit_action_result("removePlaylistCollaborator", pid, false, err),
+        }
+    });
+}
+
+fn spawn_approve_playlist_collaborator(
+    playlist_id: String,
+    social_profile_id: String,
+    approve: bool,
+) {
+    let pid = playlist_id.trim().to_owned();
+    let spid = social_profile_id.trim().to_owned();
+    if pid.is_empty() || spid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let store = Arc::clone(shared_hls_backend().apple_store());
+        if !store.is_signed_in() {
+            emit_action_result(
+                "approvePlaylistCollaborator",
+                pid,
+                false,
+                "Collaboration requires an active Apple Account Store session".to_owned(),
+            );
+            return;
+        }
+        let pid_bg = pid.clone();
+        let spid_bg = spid.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            store
+                .daap_approve_collaborator(&pid_bg, &spid_bg, approve)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("Approve collaborator task panicked: {e}")));
+        match res {
+            Ok(_) => {
+                client.invalidate_cache_containing(&pid).await;
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "approvePlaylistCollaborator",
+                    pid,
+                    true,
+                    if approve {
+                        "Collaborator approved".to_owned()
+                    } else {
+                        "Collaborator request declined".to_owned()
+                    },
+                );
+            }
+            Err(err) => emit_action_result("approvePlaylistCollaborator", pid, false, err),
+        }
+    });
+}
+
+fn spawn_change_playlist_invite_type(
+    playlist_id: String,
+    playlist_name: String,
+    require_approval: bool,
+) {
+    let pid = playlist_id.trim().to_owned();
+    if pid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let store = Arc::clone(shared_hls_backend().apple_store());
+        if !store.is_signed_in() {
+            emit_action_result(
+                "changePlaylistInviteType",
+                pid,
+                false,
+                "Collaboration requires an active Apple Account Store session".to_owned(),
+            );
+            return;
+        }
+        let invite_type = if require_approval {
+            amuseic_apple_auth::daap::CollaboratorInviteType::ApprovalRequired
+        } else {
+            amuseic_apple_auth::daap::CollaboratorInviteType::Open
+        };
+        let pid_bg = pid.clone();
+        let name_bg = playlist_name.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            store
+                .daap_change_collaboration_invite_type(&pid_bg, &name_bg, invite_type)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("Change invite type task panicked: {e}")));
+        match res {
+            Ok(_) => {
+                client.invalidate_cache_containing(&pid).await;
+                spawn_library_sync_after_change();
+                emit_action_result(
+                    "changePlaylistInviteType",
+                    pid,
+                    true,
+                    "Collaboration settings updated".to_owned(),
+                );
+            }
+            Err(err) => emit_action_result("changePlaylistInviteType", pid, false, err),
+        }
+    });
+}
+
+fn spawn_reset_playlist_invite_link(playlist_id: String) {
+    let pid = playlist_id.trim().to_owned();
+    if pid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let store = Arc::clone(shared_hls_backend().apple_store());
+        if !store.is_signed_in() {
+            emit_action_result(
+                "resetPlaylistInviteLink",
+                pid,
+                false,
+                "Collaboration requires an active Apple Account Store session".to_owned(),
+            );
+            return;
+        }
+        let pid_bg = pid.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            store
+                .daap_refresh_collaboration_invite_link(&pid_bg)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("Reset invite link task panicked: {e}")));
+        match res {
+            Ok(info) => {
+                client.invalidate_cache_containing(&pid).await;
+                emit_action_result("resetPlaylistInviteLink", pid, true, info.invite_link);
+            }
+            Err(err) => emit_action_result("resetPlaylistInviteLink", pid, false, err),
+        }
+    });
+}
+
+fn spawn_react_to_playlist_track(playlist_id: String, track_id: String, emoji: String) {
+    let pid = playlist_id.trim().to_owned();
+    let tid = track_id.trim().to_owned();
+    let emo = emoji.trim().to_owned();
+    if pid.is_empty() || tid.is_empty() || emo.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (sf, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        match amuseic_api::extended_endpoints::send_playlist_track_reaction(
+            &client, &sf, &lang, &pid, &tid, &emo,
+        )
+        .await
+        {
+            Ok(_) => {
+                client.invalidate_cache_containing(&pid).await;
+                emit_action_result("reactToPlaylistTrack", tid, true, format!("Reacted {emo}"));
+            }
+            Err(err) => emit_action_result("reactToPlaylistTrack", tid, false, err.to_string()),
+        }
+    });
+}
+
+fn spawn_search_social_profiles(query: String) {
+    let q = query.trim().to_owned();
+    if q.is_empty() {
+        push_android_event(AndroidEventDto::SocialSearchResults {
+            query: String::new(),
+            profiles_json: "[]".to_owned(),
+        });
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (sf, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        match amuseic_api::extended_endpoints::search_social_profiles(&client, &sf, &lang, &q).await
+        {
+            Ok(val) => {
+                let profiles_json = serde_json::to_string(&val).unwrap_or_else(|_| "[]".to_owned());
+                push_android_event(AndroidEventDto::SocialSearchResults {
+                    query: q,
+                    profiles_json,
+                });
+            }
+            Err(err) => {
+                emit_action_result("searchSocialProfiles", q.clone(), false, err.to_string());
+                push_android_event(AndroidEventDto::SocialSearchResults {
+                    query: q,
+                    profiles_json: "[]".to_owned(),
+                });
+            }
+        }
+    });
+}
+
+fn spawn_social_moderation<F, Fut, E>(action: &'static str, profile_id: String, op: F)
+where
+    F: FnOnce(Arc<amuseic_api::client::AmpClient>, String, String) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<(), E>> + Send + 'static,
+    E: std::fmt::Display + Send,
+{
+    let pid = profile_id.trim().to_owned();
+    if pid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (_, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        match op(Arc::clone(&client), lang, pid.clone()).await {
+            Ok(()) => {
+                client.invalidate_cache_containing("/me/social").await;
+                client.invalidate_cache_containing(&pid).await;
+                emit_action_result(action, pid, true, "Updated".to_owned());
+            }
+            Err(err) => emit_action_result(action, pid, false, err.to_string()),
+        }
+    });
+}
+
+fn spawn_accept_all_follow_requests(profile_ids: Vec<String>) {
+    let ids: Vec<String> = profile_ids
+        .into_iter()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (_, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        match amuseic_api::extended_endpoints::accept_follow_requests_batch(&client, &lang, &refs)
+            .await
+        {
+            Ok(()) => {
+                client.invalidate_cache_containing("/me/social").await;
+                emit_action_result(
+                    "acceptAllFollowRequests",
+                    String::new(),
+                    true,
+                    "Accepted all follow requests".to_owned(),
+                );
+            }
+            Err(err) => emit_action_result(
+                "acceptAllFollowRequests",
+                String::new(),
+                false,
+                err.to_string(),
+            ),
+        }
+    });
+}
+
+fn spawn_block_social_profile(profile_id: String, block: bool) {
+    let pid = profile_id.trim().to_owned();
+    if pid.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (_, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        let res = if block {
+            amuseic_api::extended_endpoints::block_social_profile(&client, &lang, &pid).await
+        } else {
+            amuseic_api::extended_endpoints::unblock_social_profile(&client, &lang, &pid).await
+        };
+        match res {
+            Ok(()) => {
+                client.invalidate_cache_containing("/me/social").await;
+                client.invalidate_cache_containing(&pid).await;
+                emit_action_result(
+                    "blockSocialProfile",
+                    pid,
+                    true,
+                    if block {
+                        "Profile blocked".to_owned()
+                    } else {
+                        "Profile unblocked".to_owned()
+                    },
+                );
+            }
+            Err(err) => emit_action_result("blockSocialProfile", pid, false, err.to_string()),
+        }
+    });
+}
+
+fn spawn_refresh_social_badging() {
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let _ = amuseic_api::extended_endpoints::fetch_social_badging_map(&client, true).await;
+    });
+}
+
+fn spawn_move_pin(id: String, after_id: String) {
+    let item_id = id.trim().to_owned();
+    if item_id.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (_, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        let after_opt = (!after_id.trim().is_empty()).then_some(after_id.trim());
+        match amuseic_api::pins::move_library_pin(
+            &client,
+            &lang,
+            &item_id,
+            after_opt,
+            amuseic_api::pins::PollConfig::default(),
+        )
+        .await
+        {
+            Ok(res) => {
+                push_android_event(AndroidEventDto::PinsUpdated { pins: res.pins });
+                emit_action_result("movePin", item_id, true, "Pin order updated".to_owned());
+            }
+            Err(err) => emit_action_result("movePin", item_id, false, err.to_string()),
+        }
+    });
+}
+
+fn spawn_update_pin_action(id: String, action: String) {
+    let item_id = id.trim().to_owned();
+    let act = action.trim().to_owned();
+    if item_id.is_empty() || act.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    let (_, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        match amuseic_api::pins::update_library_pin_action(
+            &client,
+            &lang,
+            &item_id,
+            &act,
+            amuseic_api::pins::PollConfig::default(),
+        )
+        .await
+        {
+            Ok(res) => {
+                push_android_event(AndroidEventDto::PinsUpdated { pins: res.pins });
+                emit_action_result(
+                    "updatePinAction",
+                    item_id,
+                    true,
+                    "Pin action updated".to_owned(),
+                );
+            }
+            Err(err) => emit_action_result("updatePinAction", item_id, false, err.to_string()),
+        }
+    });
+}
+
 pub fn handle_command(cmd: AndroidCommand) {
     match cmd {
         AndroidCommand::ClearLyricsCache => dispatch(EngineCommand::ClearLyricsCache),
@@ -3139,7 +4860,16 @@ pub fn handle_command(cmd: AndroidCommand) {
         AndroidCommand::Pause => player::pause_playback(),
         AndroidCommand::NextTrack => player::next_track(),
         AndroidCommand::PreviousTrack => player::previous_track(),
-        AndroidCommand::SeekMs { position_ms } => player::seek_ms(position_ms),
+        AndroidCommand::SeekMs { position_ms } => {
+            player::seek_ms(position_ms);
+            if amuseic_engine::state::shared_cast_manager().is_active() {
+                shared_runtime().spawn(async move {
+                    amuseic_engine::state::shared_cast_manager()
+                        .seek(position_ms)
+                        .await;
+                });
+            }
+        }
         AndroidCommand::SetVolume { volume } => player::set_volume_level(volume),
         AndroidCommand::SavePlaybackState => player::save_playback_state(),
         AndroidCommand::SyncPlaybackSnapshot => emit_current_playback_snapshot(),
@@ -3226,6 +4956,48 @@ pub fn handle_command(cmd: AndroidCommand) {
             lyrics_show_translation,
             lyrics_show_transliteration,
             restrictions_restrict_music_videos,
+            startup_route,
+            notify_artists_and_shows,
+            notify_friends,
+            lyrics_relax_scroll,
+            lyrics_larger_text_mode,
+            lyrics_compact_pronunciation,
+            lyrics_pronounce_latin_words,
+            albums_sort_key,
+            albums_sort_asc,
+            restrictions_movies_rating,
+            restrictions_tv_rating,
+            allow_explicit_content,
+            sing_backend,
+            sing_model,
+            lyrics_translation_provider,
+            lyrics_romanization_provider,
+            lyrics_transliteration_target_script,
+            lyrics_override_translate_target,
+            lyrics_custom_translate_target,
+            lyrics_custom_kpoe_url,
+            lyrics_gemini_api_key,
+            lyrics_gemini_model,
+            lyrics_open_router_api_key,
+            lyrics_open_router_model,
+            lyrics_deepl_api_key,
+            library_visible_sections,
+            library_section_order,
+            cast_tv_visuals,
+            cast_tv_preset,
+            cast_tv_bitrate_kbps,
+            video_cc_language,
+            dolby_passthrough,
+            cast_local_screen,
+            wrapper_enabled,
+            wrapper_url,
+            lyrics_source_order,
+            lyrics_prefer_unison_video,
+            lyrics_gemini_romanization_model,
+            lyrics_override_gemini_prompt,
+            lyrics_custom_gemini_prompt,
+            lyrics_override_gemini_romanize_prompt,
+            lyrics_custom_gemini_romanize_prompt,
         } => update_settings(SettingsPatch {
             audio_quality,
             sound_check,
@@ -3282,6 +5054,48 @@ pub fn handle_command(cmd: AndroidCommand) {
             lyrics_show_translation,
             lyrics_show_transliteration,
             restrictions_restrict_music_videos,
+            startup_route,
+            notify_artists_and_shows,
+            notify_friends,
+            lyrics_relax_scroll,
+            lyrics_larger_text_mode,
+            lyrics_compact_pronunciation,
+            lyrics_pronounce_latin_words,
+            albums_sort_key,
+            albums_sort_asc,
+            restrictions_movies_rating,
+            restrictions_tv_rating,
+            allow_explicit_content,
+            sing_backend,
+            sing_model,
+            lyrics_translation_provider,
+            lyrics_romanization_provider,
+            lyrics_transliteration_target_script,
+            lyrics_override_translate_target,
+            lyrics_custom_translate_target,
+            lyrics_custom_kpoe_url,
+            lyrics_gemini_api_key,
+            lyrics_gemini_model,
+            lyrics_open_router_api_key,
+            lyrics_open_router_model,
+            lyrics_deepl_api_key,
+            library_visible_sections,
+            library_section_order,
+            cast_tv_visuals,
+            cast_tv_preset,
+            cast_tv_bitrate_kbps,
+            video_cc_language,
+            dolby_passthrough,
+            cast_local_screen,
+            wrapper_enabled,
+            wrapper_url,
+            lyrics_source_order,
+            lyrics_prefer_unison_video,
+            lyrics_gemini_romanization_model,
+            lyrics_override_gemini_prompt,
+            lyrics_custom_gemini_prompt,
+            lyrics_override_gemini_romanize_prompt,
+            lyrics_custom_gemini_romanize_prompt,
         }),
         AndroidCommand::PlayContainer { kind, id, shuffled } => {
             spawn_play_container(kind, id, shuffled)
@@ -3344,6 +5158,39 @@ pub fn handle_command(cmd: AndroidCommand) {
             );
         }
         AndroidCommand::GetOfflineStatus => emit_offline_status(),
+        AndroidCommand::ResetSettingsDefaults => {
+            let snapshot = {
+                let mut guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+                let auth_sf = guard.auth_storefront.clone();
+                let mut fresh = CoreSettings::default();
+                fresh.auth_storefront = auth_sf;
+                fresh.validate(None);
+                if let Some(path) = settings_file_path() {
+                    let _ = fresh.save_to_path(&path);
+                }
+                *guard = fresh.clone();
+                fresh
+            };
+            apply_settings_to_controller(&snapshot);
+            emit_settings_state(&snapshot);
+            emit_action_result(
+                "resetSettingsDefaults",
+                String::new(),
+                true,
+                "Settings reset to defaults".to_owned(),
+            );
+        }
+        AndroidCommand::VerifyOfflineLease => {
+            shared_controller().record_online_checkin();
+            let _ = shared_controller().enforce_offline_lease();
+            emit_offline_status();
+            emit_action_result(
+                "verifyOfflineLease",
+                String::new(),
+                true,
+                "Offline license verified".to_owned(),
+            );
+        }
         AndroidCommand::ToggleAutoplay => {
             let ctrl = Arc::clone(shared_controller());
             shared_runtime().spawn(async move {
@@ -3501,7 +5348,1145 @@ pub fn handle_command(cmd: AndroidCommand) {
             recipe_id,
             palette_json,
         } => spawn_set_playlist_cover_recipe(playlist_id, playlist_name, recipe_id, palette_json),
+        AndroidCommand::ReloadLyricsWithProvider { song_id, provider } => {
+            spawn_reload_lyrics_with_provider(song_id, provider)
+        }
+        AndroidCommand::SetSuggestLess {
+            kind,
+            id,
+            suggest_less,
+        } => spawn_set_suggest_less(kind, id, suggest_less),
+        AndroidCommand::CreatePlaylistFolder { name } => spawn_create_playlist_folder(name),
+        AndroidCommand::MovePlaylistToFolder {
+            playlist_id,
+            folder_id,
+        } => spawn_move_playlist_to_folder(playlist_id, folder_id),
+        AndroidCommand::ReorderPlaylistTracks {
+            playlist_id,
+            tracks,
+        } => spawn_reorder_playlist_tracks(playlist_id, tracks),
+        AndroidCommand::StartPlaylistCollaboration {
+            playlist_id,
+            playlist_name,
+            require_approval,
+        } => spawn_start_playlist_collaboration(playlist_id, playlist_name, require_approval),
+        AndroidCommand::EndPlaylistCollaboration {
+            playlist_id,
+            playlist_name,
+        } => spawn_end_playlist_collaboration(playlist_id, playlist_name),
+        AndroidCommand::JoinPlaylistCollaboration {
+            playlist_id,
+            invite_url,
+        } => spawn_join_playlist_collaboration(playlist_id, invite_url),
+        AndroidCommand::LeavePlaylistCollaboration { playlist_id } => {
+            spawn_leave_playlist_collaboration(playlist_id)
+        }
+        AndroidCommand::RemovePlaylistCollaborator {
+            playlist_id,
+            social_profile_id,
+        } => spawn_remove_playlist_collaborator(playlist_id, social_profile_id),
+        AndroidCommand::ApprovePlaylistCollaborator {
+            playlist_id,
+            social_profile_id,
+            approve,
+        } => spawn_approve_playlist_collaborator(playlist_id, social_profile_id, approve),
+        AndroidCommand::ChangePlaylistInviteType {
+            playlist_id,
+            playlist_name,
+            require_approval,
+        } => spawn_change_playlist_invite_type(playlist_id, playlist_name, require_approval),
+        AndroidCommand::ResetPlaylistInviteLink { playlist_id } => {
+            spawn_reset_playlist_invite_link(playlist_id)
+        }
+        AndroidCommand::ReactToPlaylistTrack {
+            playlist_id,
+            track_id,
+            emoji,
+        } => spawn_react_to_playlist_track(playlist_id, track_id, emoji),
+        AndroidCommand::SearchSocialProfiles { query } => spawn_search_social_profiles(query),
+        AndroidCommand::CancelFollowRequest { profile_id } => {
+            spawn_social_moderation("cancelFollowRequest", profile_id, |c, l, p| async move {
+                amuseic_api::extended_endpoints::cancel_follow_request(&c, &l, &p).await
+            })
+        }
+        AndroidCommand::AcceptFollowRequest { profile_id } => {
+            spawn_social_moderation("acceptFollowRequest", profile_id, |c, l, p| async move {
+                amuseic_api::extended_endpoints::accept_follow_request(&c, &l, &p).await
+            })
+        }
+        AndroidCommand::AcceptAllFollowRequests { profile_ids } => {
+            spawn_accept_all_follow_requests(profile_ids)
+        }
+        AndroidCommand::RejectFollowRequest { profile_id } => {
+            spawn_social_moderation("rejectFollowRequest", profile_id, |c, l, p| async move {
+                amuseic_api::extended_endpoints::reject_follow_request(&c, &l, &p).await
+            })
+        }
+        AndroidCommand::RemoveFollower { profile_id } => {
+            spawn_social_moderation("removeFollower", profile_id, |c, l, p| async move {
+                amuseic_api::extended_endpoints::remove_follower(&c, &l, &p).await
+            })
+        }
+        AndroidCommand::BlockSocialProfile { profile_id, block } => {
+            spawn_block_social_profile(profile_id, block)
+        }
+        AndroidCommand::RemoveRecommendedFriend { profile_id } => spawn_social_moderation(
+            "removeRecommendedFriend",
+            profile_id,
+            |c, l, p| async move {
+                amuseic_api::extended_endpoints::remove_recommended_friend(&c, &l, &p).await
+            },
+        ),
+        AndroidCommand::RefreshSocialBadging => spawn_refresh_social_badging(),
+        AndroidCommand::MovePin { id, after_id } => spawn_move_pin(id, after_id),
+        AndroidCommand::UpdatePinAction { id, action } => spawn_update_pin_action(id, action),
+        AndroidCommand::SetRestrictionsPin { pin } => handle_set_restrictions_pin(pin),
+        AndroidCommand::VerifyRestrictionsPin { pin } => handle_verify_restrictions_pin(pin),
+        AndroidCommand::ScanCastDevices => spawn_scan_cast_devices(),
+        AndroidCommand::ConnectCastDevice { device_id } => spawn_connect_cast_device(device_id),
+        AndroidCommand::ConnectCastManual {
+            protocol,
+            host,
+            port,
+            name,
+        } => spawn_connect_cast_manual(protocol, host, port, name),
+        AndroidCommand::DisconnectCast => spawn_disconnect_cast(),
+        AndroidCommand::SetCastVolume { volume } => spawn_set_cast_volume(volume),
+        AndroidCommand::EnableSing => spawn_enable_sing(),
+        AndroidCommand::DisableSing { delete_cache } => handle_disable_sing(delete_cache),
+        AndroidCommand::ToggleSingMode => spawn_toggle_sing_mode(),
+        AndroidCommand::SetSingVocalLevel { level } => handle_set_sing_vocal_level(level),
+        AndroidCommand::LoadSongTags { track_id } => spawn_load_song_tags(track_id),
+        AndroidCommand::SaveSongTags {
+            track_id,
+            daap_id,
+            original_json,
+            edited_json,
+        } => spawn_save_song_tags(track_id, daap_id, original_json, edited_json),
+        AndroidCommand::ResolveTrackRoute {
+            track_id,
+            track_kind,
+            target,
+            fallback_term,
+        } => spawn_resolve_track_route(track_id, track_kind, target, fallback_term),
+        AndroidCommand::ResolveArtistRoute { artist_name } => {
+            spawn_resolve_artist_route(artist_name)
+        }
+        AndroidCommand::ResolveCatalogRoute { kind, id, name } => {
+            spawn_resolve_catalog_route(kind, id, name)
+        }
+        AndroidCommand::CloseVideo => {
+            shared_runtime().spawn(async move {
+                shared_controller().close_video().await;
+            });
+        }
+        AndroidCommand::ReportVideoEnded => {
+            shared_runtime().spawn(async move {
+                shared_controller().report_video_ended().await;
+            });
+        }
+        AndroidCommand::SyncVideoProgress {
+            position_ms,
+            duration_ms,
+        } => {
+            shared_runtime().spawn(async move {
+                shared_controller()
+                    .sync_video_progress(position_ms, duration_ms)
+                    .await;
+            });
+        }
+        AndroidCommand::SyncVideoPlaying { playing } => {
+            shared_runtime().spawn(async move {
+                shared_controller().sync_video_playing(playing).await;
+            });
+        }
+        AndroidCommand::FetchLyricsSnippet {
+            song_id,
+            ts_ms,
+            te_ms,
+            tk,
+            fallback_lines,
+            title,
+            artist,
+            album,
+            artwork_url,
+        } => spawn_fetch_lyrics_snippet(
+            song_id,
+            ts_ms,
+            te_ms,
+            tk,
+            fallback_lines,
+            title,
+            artist,
+            album,
+            artwork_url,
+        ),
+        AndroidCommand::SearchPlaylistAddTracks { query } => {
+            spawn_search_playlist_add_tracks(query)
+        }
+        AndroidCommand::PlayLibrarySongsShuffled { context_title } => {
+            spawn_play_library_songs_shuffled(context_title)
+        }
+        AndroidCommand::FindLibrarySongs { query } => spawn_find_library_songs(query),
+        AndroidCommand::FindLibraryArtists { query } => spawn_find_library_artists(query),
+        AndroidCommand::SearchConcertLocations { query } => spawn_search_concert_locations(query),
+        AndroidCommand::DownloadContainer { kind, id } => spawn_download_container(kind, id),
+        AndroidCommand::RemoveContainerOfflineDownloads { track_ids } => {
+            spawn_remove_offline_downloads(track_ids)
+        }
+        AndroidCommand::LoadSongLyrics { track_id, daap_id } => {
+            spawn_load_song_lyrics(track_id, daap_id)
+        }
+        AndroidCommand::SaveSongLyrics {
+            track_id,
+            daap_id,
+            lyrics,
+        } => spawn_save_song_lyrics(track_id, daap_id, lyrics),
+        AndroidCommand::UploadSongArtwork {
+            track_id,
+            daap_id,
+            image_path,
+        } => spawn_upload_song_artwork(track_id, daap_id, image_path),
     }
+}
+
+fn emit_cast_status(st: amuseic_playback::CastStatus) {
+    push_android_event(AndroidEventDto::CastStatus {
+        active: st.connected,
+        connecting: st.connecting,
+        device_id: st.device_id,
+        device_name: st.device_name,
+        protocol: st.protocol,
+        error: st.error,
+    });
+}
+
+fn spawn_scan_cast_devices() {
+    push_android_event(AndroidEventDto::CastDevices {
+        devices_json: "[]".into(),
+        scanning: true,
+    });
+    shared_runtime().spawn(async move {
+        let cast = Arc::clone(amuseic_engine::state::shared_cast_manager());
+        let devices = cast.discover(2600).await;
+        let json = serde_json::to_string(&devices).unwrap_or_else(|_| "[]".into());
+        push_android_event(AndroidEventDto::CastDevices {
+            devices_json: json,
+            scanning: false,
+        });
+    });
+}
+
+fn spawn_connect_cast_device(device_id: String) {
+    push_android_event(AndroidEventDto::CastStatus {
+        active: false,
+        connecting: true,
+        device_id: device_id.clone(),
+        device_name: String::new(),
+        protocol: String::new(),
+        error: String::new(),
+    });
+    shared_runtime().spawn(async move {
+        let cast = Arc::clone(amuseic_engine::state::shared_cast_manager());
+        let snap = shared_controller().snapshot().await;
+        let (meta, direct_source, sing_on) = amuseic_engine::player::resolve_cast_inputs(&snap);
+        let _ = cast
+            .connect_by_id(&device_id, meta, direct_source, sing_on, snap.position_ms)
+            .await;
+        emit_cast_status(cast.status().await);
+    });
+}
+
+fn spawn_connect_cast_manual(protocol: String, host: String, port: u16, name: String) {
+    let Some(proto) = amuseic_playback::CastProtocol::from_str_key(&protocol) else {
+        push_android_event(AndroidEventDto::CastStatus {
+            active: false,
+            connecting: false,
+            device_id: String::new(),
+            device_name: String::new(),
+            protocol,
+            error: "Unsupported cast protocol".into(),
+        });
+        return;
+    };
+    push_android_event(AndroidEventDto::CastStatus {
+        active: false,
+        connecting: true,
+        device_id: String::new(),
+        device_name: name.clone(),
+        protocol: proto.as_str_key().into(),
+        error: String::new(),
+    });
+    shared_runtime().spawn(async move {
+        let cast = Arc::clone(amuseic_engine::state::shared_cast_manager());
+        let snap = shared_controller().snapshot().await;
+        let (meta, direct_source, sing_on) = amuseic_engine::player::resolve_cast_inputs(&snap);
+        let opt_name = if name.trim().is_empty() {
+            None
+        } else {
+            Some(name)
+        };
+        let _ = cast
+            .connect_manual(
+                proto,
+                host,
+                port,
+                opt_name,
+                meta,
+                direct_source,
+                sing_on,
+                snap.position_ms,
+            )
+            .await;
+        let devices = cast.devices().await;
+        let devices_json = serde_json::to_string(&devices).unwrap_or_else(|_| "[]".into());
+        push_android_event(AndroidEventDto::CastDevices {
+            devices_json,
+            scanning: false,
+        });
+        emit_cast_status(cast.status().await);
+    });
+}
+
+fn spawn_disconnect_cast() {
+    shared_runtime().spawn(async move {
+        let cast = Arc::clone(amuseic_engine::state::shared_cast_manager());
+        let st = cast.disconnect().await;
+        emit_cast_status(st);
+    });
+}
+
+fn spawn_set_cast_volume(volume: f32) {
+    shared_runtime().spawn(async move {
+        amuseic_engine::state::shared_cast_manager()
+            .set_volume(volume.clamp(0.0, 1.0))
+            .await;
+    });
+}
+
+fn emit_sing_state(downloading: bool, download_progress: f32, status: impl Into<String>) {
+    let eng = shared_hls_backend().sing_engine();
+    push_android_event(AndroidEventDto::SingState {
+        available: eng.is_available(),
+        enabled: eng.is_enabled(),
+        downloading,
+        download_progress,
+        vocal_level: eng.vocal_level(),
+        status: status.into(),
+    });
+}
+
+fn spawn_enable_sing() {
+    let (backend_key, model_key) = {
+        let guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+        (guard.sing_backend.clone(), guard.sing_model.clone())
+    };
+    let model_kind = amuseic_playback::SingModelKind::from_str_key(&model_key);
+    let backend_mode = amuseic_playback::SingBackendMode::from_str_key(&backend_key);
+    shared_hls_backend().set_sing_model_kind(model_kind);
+    shared_hls_backend().set_sing_backend_mode(backend_mode);
+    let ready_label = amuseic_engine::player::friendly_sing_ready_label(model_kind);
+    let eng = shared_hls_backend().sing_engine();
+    if eng.is_available() {
+        emit_sing_state(false, 1.0, ready_label);
+        return;
+    }
+    let cache_dir = amuseic_engine::player::sing_cache_dir();
+    let onnx_name = match model_kind {
+        amuseic_playback::SingModelKind::UvrMdxNet => {
+            amuseic_engine::player::SING_UVR_ONNX_FILENAME
+        }
+        amuseic_playback::SingModelKind::HtDemucs => "htdemucs_fp16_v2.onnx",
+    };
+    let onnx_path = cache_dir.join(onnx_name);
+    if onnx_path.is_file() && eng.register_model_path(&onnx_path).is_ok() {
+        emit_sing_state(false, 1.0, ready_label);
+        return;
+    }
+    emit_sing_state(true, 0.0, "Downloading Sing model...");
+    shared_runtime().spawn(async move {
+        let res = amuseic_engine::player::download_sing_model(
+            &cache_dir,
+            model_kind,
+            false,
+            &move |frac, status| {
+                emit_sing_state(true, frac as f32, status);
+            },
+        )
+        .await;
+        match res {
+            Ok(_) => emit_sing_state(false, 1.0, ready_label),
+            Err(err) => emit_sing_state(false, 0.0, format!("Download failed: {err}")),
+        }
+    });
+}
+
+fn handle_disable_sing(delete_cache: bool) {
+    shared_hls_backend().clear_sing_model();
+    amuseic_engine::player::spawn_cast_sing_refresh();
+    if delete_cache {
+        let cache_dir = amuseic_engine::player::sing_cache_dir();
+        let _ = std::fs::remove_file(cache_dir.join("htdemucs_fp16_v2.onnx"));
+        let _ =
+            std::fs::remove_file(cache_dir.join(amuseic_engine::player::SING_UVR_ONNX_FILENAME));
+        emit_sing_state(false, 0.0, "Off (model removed)");
+    } else {
+        emit_sing_state(false, 0.0, "Off");
+    }
+}
+
+fn spawn_toggle_sing_mode() {
+    let eng = Arc::clone(shared_hls_backend().sing_engine());
+    if !eng.is_available() {
+        spawn_enable_sing();
+        return;
+    }
+    let next = !eng.is_enabled();
+    if !next {
+        shared_runtime().spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                shared_hls_backend().set_sing_enabled(false);
+            })
+            .await;
+            amuseic_engine::player::spawn_cast_sing_refresh();
+            emit_sing_state(false, 1.0, "Ready");
+        });
+        return;
+    }
+    emit_sing_state(false, 1.0, "Turning on...");
+    shared_runtime().spawn(async move {
+        let eng_bg = Arc::clone(&eng);
+        let active = tokio::task::spawn_blocking(move || {
+            shared_hls_backend().set_sing_enabled(true);
+            if eng_bg.is_enabled() {
+                eng_bg.set_vocal_level(0.10);
+                true
+            } else {
+                false
+            }
+        })
+        .await
+        .unwrap_or(false);
+        amuseic_engine::player::spawn_cast_sing_refresh();
+        emit_sing_state(false, 1.0, if active { "Sing Active" } else { "Ready" });
+    });
+}
+
+fn handle_set_sing_vocal_level(level: f32) {
+    let clamped = level.clamp(0.0, 1.0);
+    shared_hls_backend().sing_engine().set_vocal_level(clamped);
+    emit_sing_state(
+        false,
+        1.0,
+        if shared_hls_backend().sing_engine().is_enabled() {
+            "Sing Active"
+        } else {
+            "Ready"
+        },
+    );
+}
+
+fn spawn_load_song_tags(track_id: String) {
+    let tid = track_id.trim().to_owned();
+    if tid.is_empty() {
+        push_android_event(AndroidEventDto::SongTagsLoaded {
+            track_id: tid,
+            daap_id: 0,
+            tags_json: String::new(),
+            loading: false,
+            error: "Missing track ID".into(),
+        });
+        return;
+    }
+    push_android_event(AndroidEventDto::SongTagsLoaded {
+        track_id: tid.clone(),
+        daap_id: 0,
+        tags_json: String::new(),
+        loading: true,
+        error: String::new(),
+    });
+    shared_runtime().spawn_blocking(move || {
+        let store = shared_library_store();
+        let Some(daap_id) = store.daap_id_for_song(&tid) else {
+            push_android_event(AndroidEventDto::SongTagsLoaded {
+                track_id: tid,
+                daap_id: 0,
+                tags_json: String::new(),
+                loading: false,
+                error: "Song must be in your synced Apple Music library to edit info.".into(),
+            });
+            return;
+        };
+        let mut cached: std::collections::HashMap<u32, amuseic_apple_auth::DaapSongTags> =
+            store.song_tags(&[daap_id]);
+        if let Some(tags) = cached.remove(&daap_id) {
+            let json = serde_json::to_string(&tags).unwrap_or_default();
+            push_android_event(AndroidEventDto::SongTagsLoaded {
+                track_id: tid,
+                daap_id,
+                tags_json: json,
+                loading: false,
+                error: String::new(),
+            });
+            return;
+        }
+        let mut fetched: Option<amuseic_apple_auth::DaapSongTags> = None;
+        let res = shared_hls_backend()
+            .apple_store()
+            .daap_song_tags(&[daap_id], &mut |id, tags| {
+                store.save_song_tags([(id, tags)], &[], false);
+                if id == daap_id {
+                    fetched = Some(tags.clone());
+                }
+                true
+            });
+        match res {
+            Ok(list) => {
+                let tags = fetched.or_else(|| list.into_iter().next());
+                if let Some(tags) = tags {
+                    let json = serde_json::to_string(&tags).unwrap_or_default();
+                    push_android_event(AndroidEventDto::SongTagsLoaded {
+                        track_id: tid,
+                        daap_id,
+                        tags_json: json,
+                        loading: false,
+                        error: String::new(),
+                    });
+                } else {
+                    push_android_event(AndroidEventDto::SongTagsLoaded {
+                        track_id: tid,
+                        daap_id,
+                        tags_json: String::new(),
+                        loading: false,
+                        error: "Could not load song metadata from Apple Music.".into(),
+                    });
+                }
+            }
+            Err(err) => {
+                push_android_event(AndroidEventDto::SongTagsLoaded {
+                    track_id: tid,
+                    daap_id,
+                    tags_json: String::new(),
+                    loading: false,
+                    error: format!("Could not load song metadata: {err}"),
+                });
+            }
+        }
+    });
+}
+
+fn spawn_save_song_tags(
+    track_id: String,
+    daap_id: u32,
+    original_json: String,
+    edited_json: String,
+) {
+    shared_runtime().spawn_blocking(move || {
+        let original: amuseic_apple_auth::DaapSongTags = match serde_json::from_str(&original_json)
+        {
+            Ok(v) => v,
+            Err(err) => {
+                emit_action_result(
+                    "saveSongTags",
+                    track_id,
+                    false,
+                    format!("Invalid original tags: {err}"),
+                );
+                return;
+            }
+        };
+        let edited: amuseic_apple_auth::DaapSongTags = match serde_json::from_str(&edited_json) {
+            Ok(v) => v,
+            Err(err) => {
+                emit_action_result(
+                    "saveSongTags",
+                    track_id,
+                    false,
+                    format!("Invalid edited tags: {err}"),
+                );
+                return;
+            }
+        };
+        if original == edited {
+            emit_action_result("saveSongTags", track_id, true, "No changes to save.".into());
+            return;
+        }
+        let edits = [amuseic_apple_auth::DaapSongTagsEdit {
+            daap_id,
+            original,
+            edited: edited.clone(),
+        }];
+        let mut saved = false;
+        let res = shared_hls_backend()
+            .apple_store()
+            .daap_edit_song_tags(&edits, &mut |id| {
+                if id == daap_id {
+                    saved = true;
+                }
+            });
+        match res {
+            Ok(_) if saved => {
+                shared_library_store().save_song_tags([(daap_id, &edited)], &[], false);
+                emit_action_result("saveSongTags", track_id, true, "Song info updated.".into());
+            }
+            Ok(_) => {
+                emit_action_result(
+                    "saveSongTags",
+                    track_id,
+                    false,
+                    "Apple Music did not confirm the edit.".into(),
+                );
+            }
+            Err(err) => {
+                emit_action_result(
+                    "saveSongTags",
+                    track_id,
+                    false,
+                    format!("Could not save song info: {err}"),
+                );
+            }
+        }
+    });
+}
+
+fn encode_query_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn route_for_resolved_id(is_album: bool, id: &str) -> Option<String> {
+    let id = id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let is_lib = id.starts_with("l.") || id.starts_with("r.");
+    Some(match (is_album, is_lib) {
+        (true, true) => format!("/library/album/{id}"),
+        (true, false) => format!("/album/{id}"),
+        (false, true) => format!("/library/artist/{id}"),
+        (false, false) => format!("/artist/{id}"),
+    })
+}
+
+fn spawn_resolve_track_route(
+    track_id: String,
+    track_kind: String,
+    target: String,
+    fallback_term: String,
+) {
+    let tid = track_id.trim().to_owned();
+    let tkind = track_kind.trim().to_owned();
+    let is_album = target.trim().eq_ignore_ascii_case("album");
+    let fallback = fallback_term.trim().to_owned();
+    if tid.is_empty() && fallback.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let (sf, lang) = current_locale();
+        let mut route = if !tid.is_empty() {
+            let (artist_id, album_id) =
+                amuseic_api::endpoints::fetch_track_relations(&client, &sf, &lang, &tid, &tkind)
+                    .await;
+            let resolved_id = if is_album { album_id } else { artist_id };
+            route_for_resolved_id(is_album, &resolved_id)
+        } else {
+            None
+        };
+        if route.is_none()
+            && !is_album
+            && !fallback.is_empty()
+            && let Some(aid) =
+                amuseic_api::endpoints::resolve_artist_id_by_name(&client, &sf, &lang, &fallback)
+                    .await
+        {
+            route = route_for_resolved_id(false, &aid);
+        }
+        if route.is_none() && !fallback.is_empty() {
+            route = Some(format!(
+                "/search?term={}",
+                encode_query_component(&fallback)
+            ));
+        }
+        if let Some(route) = route {
+            push_android_event(AndroidEventDto::ResolvedRoute { route });
+        }
+    });
+}
+
+fn spawn_resolve_artist_route(artist_name: String) {
+    let name = artist_name.trim().to_owned();
+    if name.is_empty() {
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let (sf, lang) = current_locale();
+        let route = if let Some(aid) =
+            amuseic_api::endpoints::resolve_artist_id_by_name(&client, &sf, &lang, &name).await
+        {
+            format!("/artist/{aid}")
+        } else {
+            format!("/search?term={}", encode_query_component(&name))
+        };
+        push_android_event(AndroidEventDto::ResolvedRoute { route });
+    });
+}
+
+fn spawn_resolve_catalog_route(kind: String, id: String, name: String) {
+    let is_album = kind.contains("album");
+    let lib_kind = if is_album {
+        amuseic_musickit::library_store::LibraryDetailKind::Album
+    } else {
+        amuseic_musickit::library_store::LibraryDetailKind::Artist
+    };
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let (sf, lang) = current_locale();
+        let store = shared_library_store();
+        let saved = store.get_detail(lib_kind, &id, &lang);
+        let saved_id = saved.as_ref().map_or("", |p| p.catalog_id.as_str());
+        let mut route = if !saved_id.is_empty() {
+            if is_album {
+                format!("/album/{saved_id}")
+            } else {
+                format!("/artist/{saved_id}")
+            }
+        } else {
+            String::new()
+        };
+        if route.is_empty() {
+            let local = if is_album {
+                store.local_album_detail(&id)
+            } else {
+                store.local_artist_detail(&id)
+            };
+            let songs = local.or(saved).map(|p| p.tracks).unwrap_or_default();
+            for tr in &songs {
+                let tid = if !tr.catalog_id.is_empty() {
+                    tr.catalog_id.as_str()
+                } else {
+                    tr.id.as_str()
+                };
+                if tid.is_empty() {
+                    continue;
+                }
+                let (aid, albid) = amuseic_api::endpoints::fetch_track_relations(
+                    &client, &sf, &lang, tid, "songs",
+                )
+                .await;
+                let resolved = if is_album { albid } else { aid };
+                if let Some(r) = route_for_resolved_id(is_album, &resolved) {
+                    route = r;
+                    break;
+                }
+            }
+        }
+        if route.is_empty()
+            && !is_album
+            && !name.trim().is_empty()
+            && let Some(aid) =
+                amuseic_api::endpoints::resolve_artist_id_by_name(&client, &sf, &lang, name.trim())
+                    .await
+        {
+            route = format!("/artist/{aid}");
+        }
+        if route.is_empty() && !name.trim().is_empty() {
+            route = format!("/search?term={}", encode_query_component(name.trim()));
+        }
+        if !route.is_empty() {
+            push_android_event(AndroidEventDto::ResolvedRoute { route });
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_fetch_lyrics_snippet(
+    song_id: String,
+    ts_ms: u64,
+    te_ms: u64,
+    tk: String,
+    fallback_lines: Vec<String>,
+    title: String,
+    artist: String,
+    album: String,
+    artwork_url: String,
+) {
+    shared_runtime().spawn(async move {
+        let req = amuseic_engine::lyrics::LyricsSnippetRequest {
+            song_id: song_id.clone(),
+            ts_ms,
+            te_ms: te_ms.max(ts_ms),
+            tk,
+            fallback_lines,
+            title,
+            artist,
+            album,
+            artwork_url,
+        };
+        let payload = amuseic_engine::lyrics::fetch_lyrics_snippet(req).await;
+        let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
+        push_android_event(AndroidEventDto::LyricsSnippetLoaded {
+            song_id,
+            payload_json,
+        });
+    });
+}
+
+fn spawn_search_playlist_add_tracks(query: String) {
+    let q = query.trim().to_owned();
+    if q.is_empty() {
+        push_android_event(AndroidEventDto::PlaylistAddSearchResults {
+            query: q,
+            tracks_json: "[]".into(),
+        });
+        return;
+    }
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let (sf, lang) = current_locale();
+        let tracks_json = match amuseic_api::extended_endpoints::search_songs_for_playlist(
+            &client, &sf, &lang, &q,
+        )
+        .await
+        {
+            Ok(val) => serde_json::to_string(&val).unwrap_or_else(|_| "[]".into()),
+            Err(_) => "[]".to_owned(),
+        };
+        push_android_event(AndroidEventDto::PlaylistAddSearchResults {
+            query: q,
+            tracks_json,
+        });
+    });
+}
+
+fn spawn_play_library_songs_shuffled(context_title: String) {
+    let client = Arc::clone(shared_client());
+    let ctrl = Arc::clone(shared_controller());
+    shared_runtime().spawn(async move {
+        let (sf, lang) = current_locale();
+        ctrl.set_locale(&sf, &lang).await;
+        let cached = shared_library_store().songs_all();
+        let songs = match cached {
+            Some(songs) => songs,
+            None => {
+                match amuseic_api::endpoints::fetch_library_song_tracks(&client, &lang, None).await
+                {
+                    Ok(songs) => {
+                        shared_library_store().save_songs_shared(Arc::clone(&songs));
+                        songs
+                    }
+                    Err(err) => {
+                        emit_action_result(
+                            "playLibrarySongsShuffled",
+                            String::new(),
+                            false,
+                            err.to_string(),
+                        );
+                        return;
+                    }
+                }
+            }
+        };
+        let skip_explicit =
+            !ctrl.allow_explicit_content() && songs.iter().any(|song| !song.is_explicit());
+        let items: Vec<TrackItem> = songs
+            .iter()
+            .filter(|song| !(skip_explicit && song.is_explicit()))
+            .map(|song| song.to_track())
+            .collect();
+        if items.is_empty() {
+            emit_action_result(
+                "playLibrarySongsShuffled",
+                String::new(),
+                false,
+                "No songs in library.".into(),
+            );
+            return;
+        }
+        let ctx = Some(context_title).filter(|s| !s.trim().is_empty());
+        if let Err(err) = ctrl.play_tracks(items, 0, true, ctx).await {
+            emit_action_result(
+                "playLibrarySongsShuffled",
+                String::new(),
+                false,
+                err.to_string(),
+            );
+        }
+    });
+}
+
+fn spawn_find_library_songs(query: String) {
+    shared_runtime().spawn_blocking(move || {
+        let tracks_json = shared_library_store()
+            .songs_containing(&query, 200)
+            .and_then(|songs| serde_json::to_string(&songs).ok())
+            .unwrap_or_else(|| "[]".into());
+        push_android_event(AndroidEventDto::LibrarySongsFound { query, tracks_json });
+    });
+}
+
+fn spawn_find_library_artists(query: String) {
+    shared_runtime().spawn_blocking(move || {
+        let artist_ids = shared_library_store()
+            .artists_matching(&query)
+            .unwrap_or_default();
+        push_android_event(AndroidEventDto::LibraryArtistsFound { query, artist_ids });
+    });
+}
+
+fn encode_geohash(lat: f64, lon: f64, precision: usize) -> String {
+    const BASE32: &[u8] = b"0123456789bcdefghjkmnpqrstuvwxyz";
+    let mut lat_min = -90.0_f64;
+    let mut lat_max = 90.0_f64;
+    let mut lon_min = -180.0_f64;
+    let mut lon_max = 180.0_f64;
+    let mut is_lon = true;
+    let mut bit = 0u8;
+    let mut ch = 0usize;
+    let mut out = String::with_capacity(precision);
+    while out.len() < precision {
+        if is_lon {
+            let mid = (lon_min + lon_max) * 0.5;
+            if lon >= mid {
+                ch = (ch << 1) | 1;
+                lon_min = mid;
+            } else {
+                ch <<= 1;
+                lon_max = mid;
+            }
+        } else {
+            let mid = (lat_min + lat_max) * 0.5;
+            if lat >= mid {
+                ch = (ch << 1) | 1;
+                lat_min = mid;
+            } else {
+                ch <<= 1;
+                lat_max = mid;
+            }
+        }
+        is_lon = !is_lon;
+        bit += 1;
+        if bit == 5 {
+            out.push(BASE32[ch] as char);
+            bit = 0;
+            ch = 0;
+        }
+    }
+    out
+}
+
+fn spawn_search_concert_locations(query: String) {
+    let q = query.trim().to_owned();
+    if q.len() < 2 {
+        push_android_event(AndroidEventDto::ConcertLocationsFound {
+            query: q,
+            locations_json: "[]".into(),
+        });
+        return;
+    }
+    let http = shared_client().http().clone();
+    let (_, lang) = current_locale();
+    shared_runtime().spawn(async move {
+        let mut results: Vec<serde_json::Value> = Vec::new();
+        let resp = http
+            .get("https://nominatim.openstreetmap.org/search")
+            .header("User-Agent", "AMuseic/1.0 (Apple Music Android Client)")
+            .header("Accept-Language", &lang)
+            .query(&[
+                ("format", "json"),
+                ("addressdetails", "1"),
+                ("limit", "6"),
+                ("q", q.as_str()),
+            ])
+            .send()
+            .await;
+        if let Ok(r) = resp
+            && let Ok(arr) = r.json::<Vec<serde_json::Value>>().await
+        {
+            for item in arr {
+                let display_name = item
+                    .get("display_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                let short_name = item
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| display_name.split(',').next().unwrap_or(display_name));
+                let lat = item
+                    .get("lat")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let lon = item
+                    .get("lon")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                if !display_name.is_empty() {
+                    let geohash = encode_geohash(lat, lon, 4);
+                    results.push(serde_json::json!({
+                        "name": short_name,
+                        "display_name": display_name,
+                        "lat": lat,
+                        "lon": lon,
+                        "geohash": geohash,
+                    }));
+                }
+            }
+        }
+        let locations_json = serde_json::to_string(&results).unwrap_or_else(|_| "[]".into());
+        push_android_event(AndroidEventDto::ConcertLocationsFound {
+            query: q,
+            locations_json,
+        });
+    });
+}
+
+fn spawn_download_container(kind: String, id: String) {
+    let client = Arc::clone(shared_client());
+    shared_runtime().spawn(async move {
+        let (sf, lang) = current_locale();
+        let tracks = match kind.as_str() {
+            "albums" | "album" => amuseic_api::endpoints::fetch_album(&client, &sf, &lang, &id)
+                .await
+                .map(|p| p.tracks),
+            "library-albums" => amuseic_api::endpoints::fetch_library_album_detail_for_storefront(
+                &client, &sf, &lang, &id,
+            )
+            .await
+            .map(|p| p.tracks),
+            "playlists" | "playlist" => {
+                amuseic_api::endpoints::fetch_playlist(&client, &sf, &lang, &id)
+                    .await
+                    .map(|p| p.tracks)
+            }
+            "library-playlists" => {
+                amuseic_api::endpoints::fetch_library_playlist_detail(&client, &lang, &id)
+                    .await
+                    .map(|p| p.tracks)
+            }
+            _ => Ok(Vec::new()),
+        };
+        match tracks {
+            Ok(list) if !list.is_empty() => {
+                let count = list.len();
+                spawn_download_tracks(list);
+                emit_action_result(
+                    "downloadContainer",
+                    id,
+                    true,
+                    format!("Downloading {count} tracks..."),
+                );
+            }
+            Ok(_) => emit_action_result(
+                "downloadContainer",
+                id,
+                false,
+                "No downloadable tracks found.".into(),
+            ),
+            Err(err) => emit_action_result(
+                "downloadContainer",
+                id,
+                false,
+                format!("Download failed: {err}"),
+            ),
+        }
+    });
+}
+
+fn spawn_load_song_lyrics(track_id: String, daap_id: u32) {
+    shared_runtime().spawn_blocking(move || {
+        match shared_hls_backend().apple_store().daap_song_lyrics(daap_id) {
+            Ok(text) => {
+                let normalized = text
+                    .unwrap_or_default()
+                    .replace("\r\n", "\n")
+                    .replace('\r', "\n");
+                push_android_event(AndroidEventDto::SongCustomLyricsLoaded {
+                    track_id,
+                    daap_id,
+                    lyrics: normalized,
+                    error: String::new(),
+                });
+            }
+            Err(err) => {
+                push_android_event(AndroidEventDto::SongCustomLyricsLoaded {
+                    track_id,
+                    daap_id,
+                    lyrics: String::new(),
+                    error: format!("Could not load song lyrics: {err}"),
+                });
+            }
+        }
+    });
+}
+
+fn spawn_save_song_lyrics(track_id: String, daap_id: u32, lyrics: String) {
+    shared_runtime().spawn_blocking(move || {
+        match shared_hls_backend()
+            .apple_store()
+            .upload_song_lyrics(daap_id, &lyrics)
+        {
+            Ok(()) => {
+                shared_library_store().save_song_lyrics(daap_id, "", &lyrics);
+                emit_action_result(
+                    "saveSongLyrics",
+                    track_id,
+                    true,
+                    "Custom lyrics saved.".into(),
+                );
+            }
+            Err(err) => emit_action_result(
+                "saveSongLyrics",
+                track_id,
+                false,
+                format!("Could not save lyrics: {err}"),
+            ),
+        }
+    });
+}
+
+fn spawn_upload_song_artwork(track_id: String, daap_id: u32, image_path: String) {
+    shared_runtime().spawn_blocking(move || {
+        let bytes = match std::fs::read(&image_path) {
+            Ok(b) => b,
+            Err(err) => {
+                emit_action_result(
+                    "uploadSongArtwork",
+                    track_id,
+                    false,
+                    format!("Could not read image: {err}"),
+                );
+                return;
+            }
+        };
+        match shared_hls_backend()
+            .apple_store()
+            .upload_song_artwork(&[daap_id], &bytes)
+        {
+            Ok(()) => emit_action_result(
+                "uploadSongArtwork",
+                track_id,
+                true,
+                "Song cover updated.".into(),
+            ),
+            Err(err) => emit_action_result(
+                "uploadSongArtwork",
+                track_id,
+                false,
+                format!("Could not upload song cover: {err}"),
+            ),
+        }
+    });
 }
 
 fn read_jstring(env: &mut JNIEnv, value: &JString) -> Option<String> {
@@ -3520,7 +6505,10 @@ pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativeIni
     install_panic_hook();
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         #[cfg(target_os = "android")]
-        init_android_ndk_context(&env, &context);
+        {
+            init_android_ndk_context(&env, &context);
+            init_keystore_crypto(&mut env);
+        }
         #[cfg(not(target_os = "android"))]
         let _ = &context;
 
@@ -3549,7 +6537,7 @@ pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativeIni
             credential_store: creds,
             preferred_language,
             hidden_window_mode: false,
-            saved_lyrics_loader: None,
+            saved_lyrics_loader: Some(Arc::new(android_saved_lyrics)),
         };
 
         let _ = init_platform(ctx);
@@ -3562,9 +6550,45 @@ pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativeIni
             }
             guard.clone()
         };
+        if !initial_settings.auth_storefront.trim().is_empty() {
+            set_shared_storefront(&initial_settings.auth_storefront.trim().to_ascii_lowercase());
+        }
+        let saved_lang = initial_settings.app_language.trim();
+        if !saved_lang.is_empty() && !saved_lang.eq_ignore_ascii_case("auto") {
+            let (sf, _) = current_locale();
+            set_shared_locale(&sf, saved_lang);
+        }
         apply_settings_to_controller(&initial_settings);
         let _ = shared_controller().enforce_offline_lease();
+        let sing_kind = amuseic_playback::SingModelKind::from_str_key(&initial_settings.sing_model);
+        let sing_backend =
+            amuseic_playback::SingBackendMode::from_str_key(&initial_settings.sing_backend);
+        shared_hls_backend().set_sing_model_kind(sing_kind);
+        shared_hls_backend().set_sing_backend_mode(sing_backend);
+        let sing_onnx_name = match sing_kind {
+            amuseic_playback::SingModelKind::UvrMdxNet => {
+                amuseic_engine::player::SING_UVR_ONNX_FILENAME
+            }
+            amuseic_playback::SingModelKind::HtDemucs => "htdemucs_fp16_v2.onnx",
+        };
+        let sing_onnx_path = amuseic_engine::player::sing_cache_dir().join(sing_onnx_name);
+        if sing_onnx_path.is_file() {
+            amuseic_engine::player::init_sing_model(&sing_onnx_path);
+        }
         emit_settings_state(&initial_settings);
+        emit_sing_state(
+            false,
+            if shared_hls_backend().sing_engine().is_available() {
+                1.0
+            } else {
+                0.0
+            },
+            if shared_hls_backend().sing_engine().is_available() {
+                "Ready"
+            } else {
+                "Off"
+            },
+        );
         emit_search_history();
         emit_offline_status();
         start_event_pump();
@@ -3614,7 +6638,11 @@ pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativeLoa
             return r#"{"ok":false,"error":"invalid route path"}"#.to_owned();
         };
         let route = Route::parse(&path_str);
-        let outcome = shared_runtime().block_on(load_route_page(route, SongSort::default()));
+        let song_sort = {
+            let guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+            SongSort::parse(&guard.songs_sort_key, guard.songs_sort_asc).unwrap_or_default()
+        };
+        let outcome = shared_runtime().block_on(load_route_page(route, song_sort));
         let rt_handle = shared_runtime().handle();
         let mapped = outcome.result.map(|mut page| {
             if !page.video_url.is_empty() {
@@ -4052,6 +7080,49 @@ mod tests {
             lyrics_show_translation: false,
             lyrics_show_transliteration: false,
             restrictions_restrict_music_videos: false,
+            startup_route: "/home".into(),
+            notify_artists_and_shows: true,
+            notify_friends: true,
+            lyrics_relax_scroll: false,
+            lyrics_larger_text_mode: "lyrics".into(),
+            lyrics_compact_pronunciation: true,
+            lyrics_pronounce_latin_words: true,
+            albums_sort_key: "title".into(),
+            albums_sort_asc: true,
+            restrictions_pin_hash: String::new(),
+            restrictions_movies_rating: "allow_all".into(),
+            restrictions_tv_rating: "allow_all".into(),
+            allow_explicit_content: true,
+            sing_backend: "auto".into(),
+            sing_model: String::new(),
+            lyrics_translation_provider: "google".into(),
+            lyrics_romanization_provider: "google".into(),
+            lyrics_transliteration_target_script: "latin".into(),
+            lyrics_override_translate_target: false,
+            lyrics_custom_translate_target: String::new(),
+            lyrics_custom_kpoe_url: String::new(),
+            lyrics_gemini_api_key: String::new(),
+            lyrics_gemini_model: String::new(),
+            lyrics_open_router_api_key: String::new(),
+            lyrics_open_router_model: String::new(),
+            lyrics_deepl_api_key: String::new(),
+            library_visible_sections: Vec::new(),
+            library_section_order: Vec::new(),
+            cast_tv_visuals: true,
+            cast_tv_preset: "1080p30".into(),
+            cast_tv_bitrate_kbps: 4000,
+            video_cc_language: "off".into(),
+            dolby_passthrough: false,
+            cast_local_screen: false,
+            wrapper_enabled: false,
+            wrapper_url: String::new(),
+            lyrics_source_order: "lyricsplus,qq".into(),
+            lyrics_prefer_unison_video: false,
+            lyrics_gemini_romanization_model: "gemini-2.5-flash".into(),
+            lyrics_override_gemini_prompt: false,
+            lyrics_custom_gemini_prompt: String::new(),
+            lyrics_override_gemini_romanize_prompt: false,
+            lyrics_custom_gemini_romanize_prompt: String::new(),
         };
         let sval = serde_json::to_value(&settings).expect("serialize settingsState DTO");
         assert_eq!(sval["type"], "settingsState");

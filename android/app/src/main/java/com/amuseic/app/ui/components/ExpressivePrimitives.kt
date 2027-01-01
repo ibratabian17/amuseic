@@ -1,5 +1,8 @@
 package com.amuseic.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -12,6 +15,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import com.amuseic.app.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -70,15 +77,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
 
-/**
- * Material 3 Expressive segmented list item shape:
- * Outer corners use largeIncreased (20dp), adjacent inner corners are crisp (4dp),
- * separated by small gaps with zero hairline dividers.
- */
 fun expressiveSegmentedShape(
     index: Int,
     count: Int,
@@ -103,10 +106,6 @@ fun expressiveSegmentedShape(
     }
 }
 
-/**
- * Material 3 Expressive tonal segmented card with press corner morphing
- * driven by MaterialTheme.motionScheme.fastSpatialSpec().
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveSegmentedCard(
@@ -119,24 +118,51 @@ fun ExpressiveSegmentedCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val segShapes = ListItemDefaults.segmentedShapes(index = index, count = count)
+    val reducedMotion = LocalReducedMotion.current
+    val motionScheme = MaterialTheme.motionScheme
+    val animatedBg by animateColorAsState(
+        targetValue = containerColor,
+        animationSpec = if (reducedMotion) snap() else motionScheme.defaultEffectsSpec(),
+        label = "segCardBg",
+    )
+    val baseTopCorner = if (count <= 1 || index == 0) outerRadius else innerRadius
+    val baseBottomCorner = if (count <= 1 || index == count - 1) outerRadius else innerRadius
     if (onClick != null) {
-        val reducedMotion = LocalReducedMotion.current
         val interaction = remember { MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
+        val topCorner by animateDpAsState(
+            targetValue = if (pressed && !reducedMotion) outerRadius else baseTopCorner,
+            animationSpec = if (reducedMotion) snap() else motionScheme.fastSpatialSpec(),
+            label = "segCardTopCorner",
+        )
+        val bottomCorner by animateDpAsState(
+            targetValue = if (pressed && !reducedMotion) outerRadius else baseBottomCorner,
+            animationSpec = if (reducedMotion) snap() else motionScheme.fastSpatialSpec(),
+            label = "segCardBottomCorner",
+        )
         Surface(
             onClick = onClick,
             interactionSource = interaction,
-            shape = if (pressed && !reducedMotion) segShapes.pressedShape else segShapes.shape,
-            color = containerColor,
+            shape = RoundedCornerShape(
+                topStart = topCorner,
+                topEnd = topCorner,
+                bottomStart = bottomCorner,
+                bottomEnd = bottomCorner,
+            ),
+            color = animatedBg,
             modifier = modifier.fillMaxWidth(),
         ) {
             content()
         }
     } else {
         Surface(
-            shape = segShapes.shape,
-            color = containerColor,
+            shape = RoundedCornerShape(
+                topStart = baseTopCorner,
+                topEnd = baseTopCorner,
+                bottomStart = baseBottomCorner,
+                bottomEnd = baseBottomCorner,
+            ),
+            color = animatedBg,
             modifier = modifier.fillMaxWidth(),
         ) {
             content()
@@ -144,10 +170,6 @@ fun ExpressiveSegmentedCard(
     }
 }
 
-/**
- * Official Material 3 Expressive Connected Button Group using Compose Material3 1.5
- * ToggleButton + ButtonGroupDefaults connected shapes and Role.RadioButton semantics.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> ExpressiveConnectedButtonGroup(
@@ -161,6 +183,13 @@ fun <T> ExpressiveConnectedButtonGroup(
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     height: Dp = 40.dp,
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val motionScheme = MaterialTheme.motionScheme
+    val checkSizeSpec = if (reducedMotion) {
+        snap<IntSize>()
+    } else {
+        spring(dampingRatio = 0.9f, stiffness = 700f)
+    }
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -186,17 +215,39 @@ fun <T> ExpressiveConnectedButtonGroup(
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
-                    .weight(if (isSelected) 1.08f else 1f)
+                    .weight(1f)
                     .height(height)
                     .semantics { role = Role.RadioButton },
             ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = AmuseicIcons.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.size(ToggleButtonDefaults.IconSpacing))
+                AnimatedVisibility(
+                    visible = isSelected,
+                    enter = if (reducedMotion) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn(motionScheme.fastEffectsSpec()) +
+                            expandHorizontally(
+                                animationSpec = checkSizeSpec,
+                                expandFrom = Alignment.Start,
+                            )
+                    },
+                    exit = if (reducedMotion) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut(motionScheme.fastEffectsSpec()) +
+                            shrinkHorizontally(
+                                animationSpec = checkSizeSpec,
+                                shrinkTowards = Alignment.Start,
+                            )
+                    },
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = AmuseicIcons.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.size(ToggleButtonDefaults.IconSpacing))
+                    }
                 }
                 Text(
                     text = label,
@@ -213,10 +264,6 @@ fun <T> ExpressiveConnectedButtonGroup(
     }
 }
 
-/**
- * Official Material 3 Expressive shape-morphing icon button backed by FilledIconButton
- * with IconButtonDefaults.shapes() and expressive motionScheme colors.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveMorphIconButton(
@@ -260,10 +307,6 @@ fun ExpressiveMorphIconButton(
     }
 }
 
-/**
- * Official Material 3 Expressive pill CTA button backed by Button(shapes = ButtonDefaults.shapes())
- * with native press shape-morphing and labelLargeEmphasized typography.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveActionPill(
@@ -276,15 +319,27 @@ fun ExpressiveActionPill(
     height: Dp = 52.dp,
     enabled: Boolean = true,
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val motionScheme = MaterialTheme.motionScheme
+    val animatedBg by animateColorAsState(
+        targetValue = containerColor,
+        animationSpec = if (reducedMotion) snap() else motionScheme.defaultEffectsSpec(),
+        label = "actionPillBg",
+    )
+    val animatedFg by animateColorAsState(
+        targetValue = contentColor,
+        animationSpec = if (reducedMotion) snap() else motionScheme.defaultEffectsSpec(),
+        label = "actionPillFg",
+    )
     Button(
         onClick = onClick,
         enabled = enabled,
         shapes = ButtonDefaults.shapes(),
         colors = ButtonDefaults.buttonColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
-            disabledContainerColor = containerColor.copy(alpha = 0.45f),
-            disabledContentColor = contentColor.copy(alpha = 0.65f),
+            containerColor = animatedBg,
+            contentColor = animatedFg,
+            disabledContainerColor = animatedBg.copy(alpha = 0.45f),
+            disabledContentColor = animatedFg.copy(alpha = 0.65f),
         ),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
         modifier = modifier.height(height),
@@ -306,10 +361,6 @@ fun ExpressiveActionPill(
     }
 }
 
-/**
- * Material 3 Expressive Switch with a checkmark icon inside the thumb when checked
- * (per m3.material.io/components/switch guidelines).
- */
 @Composable
 fun ExpressiveSwitch(
     checked: Boolean,
@@ -336,9 +387,6 @@ fun ExpressiveSwitch(
     )
 }
 
-/**
- * Material 3 Expressive morphing-polygon loading indicator (replaces CircularProgressIndicator).
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveLoadingIndicator(
@@ -361,11 +409,6 @@ fun ExpressiveLoadingIndicator(
     }
 }
 
-/**
- * Material 3 Expressive interactive wavy seekbar for NowPlayingSheet.
- * Draws a live sinusoidal wave along the elapsed track while playing, smoothly flattening to a
- * straight line when paused or while the user scrubs, paired with an expressive vertical pill thumb.
- */
 @Composable
 fun ExpressiveWavySeekBar(
     progress: Float,

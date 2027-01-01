@@ -48,6 +48,7 @@ fun MoreSheet(
     onSignInClick: () -> Unit,
     onSignOutClick: () -> Unit,
     onOpenSettingsClick: () -> Unit,
+    onFindFriendsClick: (() -> Unit)? = null,
     onRefreshClick: () -> Unit,
     onSyncLibraryClick: () -> Unit,
 ) {
@@ -182,10 +183,12 @@ fun MoreSheet(
 
             val activelySyncing = syncStage.isNotBlank() &&
                 syncStage.lowercase() !in setOf("idle", "ready", "done", "complete", "error")
+            val showFindFriends = isAuthenticated && onFindFriendsClick != null
+            val actionCount = if (showFindFriends) 4 else 3
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 ExpressiveSegmentedCard(
                     index = 0,
-                    count = 3,
+                    count = actionCount,
                     onClick = {
                         onDismiss()
                         onOpenSettingsClick()
@@ -197,9 +200,25 @@ fun MoreSheet(
                         title = "Settings",
                     )
                 }
+                if (showFindFriends) {
+                    ExpressiveSegmentedCard(
+                        index = 1,
+                        count = actionCount,
+                        onClick = {
+                            onDismiss()
+                            onFindFriendsClick?.invoke()
+                        },
+                        containerColor = scheme.surfaceContainer,
+                    ) {
+                        MoreSheetRow(
+                            icon = AmuseicIcons.FindFriends,
+                            title = "Find Friends",
+                        )
+                    }
+                }
                 ExpressiveSegmentedCard(
-                    index = 1,
-                    count = 3,
+                    index = if (showFindFriends) 2 else 1,
+                    count = actionCount,
                     onClick = {
                         onDismiss()
                         onRefreshClick()
@@ -212,8 +231,8 @@ fun MoreSheet(
                     )
                 }
                 ExpressiveSegmentedCard(
-                    index = 2,
-                    count = 3,
+                    index = if (showFindFriends) 3 else 2,
+                    count = actionCount,
                     onClick = {
                         onDismiss()
                         onSyncLibraryClick()

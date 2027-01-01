@@ -79,6 +79,7 @@ name = "amuseic-android"
 version = "0.1.0"
 dependencies = [
  "amuseic-api",
+ "amuseic-apple-auth",
  "amuseic-core",
  "amuseic-engine",
  "amuseic-lyrics",

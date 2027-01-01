@@ -1,10 +1,11 @@
 package com.amuseic.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import com.amuseic.app.ui.theme.LocalReducedMotion
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -14,19 +15,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,31 +36,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.amuseic.app.bridge.NowPlayingUi
+import com.amuseic.app.ui.motion.AmuseicMotion
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 import com.amuseic.app.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
-/**
- * Material 3 Expressive Docked Mini Player:
- * - largeIncreased (20dp) top corners on surfaceContainerHigh sitting flush above ShortNavigationBar
- * - titleSmallEmphasized track title + LinearWavyProgressIndicator
- * - Expressive shape-morphing FilledIconButton play/pause + IconButtonDefaults.shapes() next button
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FloatingMiniPlayer(
@@ -71,9 +72,18 @@ fun FloatingMiniPlayer(
     positionMsFlow: StateFlow<Long> = remember(nowPlaying.positionMs) { MutableStateFlow(nowPlaying.positionMs) },
     hasAmbientBg: Boolean = false,
     isDarkAmbient: Boolean = false,
+    expandProgress: Float = 0f,
+    onBoundsChanged: (Rect) -> Unit = {},
+    onArtworkBoundsChanged: (Rect) -> Unit = {},
+    onExpandDragStart: () -> Unit = {},
+    onExpandDrag: (Float) -> Unit = {},
+    onExpandDragEnd: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAmuseicColors.current
+    val currentOnExpandDragStart by rememberUpdatedState(onExpandDragStart)
+    val currentOnExpandDrag by rememberUpdatedState(onExpandDrag)
+    val currentOnExpandDragEnd by rememberUpdatedState(onExpandDragEnd)
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = LocalReducedMotion.current
 
@@ -87,22 +97,19 @@ fun FloatingMiniPlayer(
 
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var isDraggingY by remember { mutableStateOf(false) }
     val animatedOffsetX by animateFloatAsState(
         targetValue = if (isDragging) dragOffsetX else 0f,
-        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            AmuseicMotion.MiniPlayerSwipeSnapSpec
+        },
         label = "miniSwipeX",
-    )
-    val animatedOffsetY by animateFloatAsState(
-        targetValue = if (isDraggingY) dragOffsetY else 0f,
-        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "miniSwipeY",
     )
 
     val playCorner by animateDpAsState(
         targetValue = if (nowPlaying.isPlaying) 12.dp else 20.dp,
-        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = if (reducedMotion) snap() else AmuseicMotion.ControlMorphDpSpec,
         label = "miniPlayCorner",
     )
     val playBg by animateColorAsState(
@@ -124,27 +131,41 @@ fun FloatingMiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
-            .height(66.dp)
+            .height(64.dp)
+            .onGloballyPositioned { coords ->
+                onBoundsChanged(coords.boundsInRoot())
+            }
+            .graphicsLayer {
+                alpha = if (expandProgress > 0.001f) 0f else 1f
+            }
             .pointerInput(nowPlaying.track.id) {
+                var lastVelocityY = 0f
+                var lastEventTimeMs = 0L
                 detectVerticalDragGestures(
                     onDragStart = {
-                        isDraggingY = true
-                        dragOffsetY = 0f
+                        lastVelocityY = 0f
+                        lastEventTimeMs = 0L
+                        currentOnExpandDragStart()
                     },
-                    onVerticalDrag = { _, dragAmount ->
-                        dragOffsetY = (dragOffsetY + dragAmount * 0.55f).coerceIn(-64f, 0f)
+                    onVerticalDrag = { change, dragAmount ->
+                        val now = change.uptimeMillis
+                        if (lastEventTimeMs > 0L && now > lastEventTimeMs) {
+                            val dtSec = (now - lastEventTimeMs) / 1000f
+                            val instantV = dragAmount / dtSec
+                            lastVelocityY = lastVelocityY * 0.4f + instantV * 0.6f
+                        }
+                        lastEventTimeMs = now
+                        currentOnExpandDrag(dragAmount)
                     },
                     onDragEnd = {
-                        if (dragOffsetY <= -28f) {
-                            onExpand()
-                        }
-                        dragOffsetY = 0f
-                        isDraggingY = false
+                        currentOnExpandDragEnd(lastVelocityY)
+                        lastVelocityY = 0f
+                        lastEventTimeMs = 0L
                     },
                     onDragCancel = {
-                        dragOffsetY = 0f
-                        isDraggingY = false
+                        currentOnExpandDragEnd(0f)
+                        lastVelocityY = 0f
+                        lastEventTimeMs = 0L
                     },
                 )
             }
@@ -177,10 +198,11 @@ fun FloatingMiniPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 12.dp, end = 6.dp, bottom = 3.dp),
+                    .padding(start = 10.dp, end = 8.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                val track = nowPlaying.track
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -190,15 +212,18 @@ fun FloatingMiniPlayer(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(44.dp)
+                            .onGloballyPositioned { coords ->
+                                onArtworkBoundsChanged(coords.boundsInRoot())
+                            }
                             .clip(MaterialTheme.shapes.medium)
                             .background(colors.playerMissingArtworkBg),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (nowPlaying.track.artworkUrl.isNotBlank()) {
+                        if (track.artworkUrl.isNotBlank()) {
                             AsyncImage(
-                                model = nowPlaying.track.artworkUrl,
-                                contentDescription = nowPlaying.track.title,
+                                model = track.artworkUrl,
+                                contentDescription = track.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -217,15 +242,15 @@ fun FloatingMiniPlayer(
                         verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
                         Text(
-                            text = nowPlaying.track.title,
+                            text = track.title,
                             color = primaryText,
                             style = MaterialTheme.typography.titleSmallEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (nowPlaying.track.artist.isNotBlank()) {
+                        if (track.artist.isNotBlank()) {
                             Text(
-                                text = nowPlaying.track.artist,
+                                text = track.artist,
                                 color = secondaryText,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
@@ -245,22 +270,22 @@ fun FloatingMiniPlayer(
                         containerColor = playBg,
                         contentColor = playFg,
                     ),
-                    modifier = Modifier.size(42.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    if (nowPlaying.isLoading) {
-                        ExpressiveLoadingIndicator(
+                    when {
+                        nowPlaying.isLoading -> ExpressiveLoadingIndicator(
                             color = playFg,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
-                    } else {
-                        Icon(
-                            imageVector = if (nowPlaying.isPlaying) {
-                                AmuseicIcons.Pause
-                            } else {
-                                AmuseicIcons.Play
-                            },
-                            contentDescription = if (nowPlaying.isPlaying) "Pause" else "Play",
-                            modifier = Modifier.size(24.dp),
+                        nowPlaying.isPlaying -> Icon(
+                            imageVector = AmuseicIcons.Pause,
+                            contentDescription = "Pause",
+                            modifier = Modifier.size(20.dp),
+                        )
+                        else -> Icon(
+                            imageVector = AmuseicIcons.Play,
+                            contentDescription = "Play",
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -268,13 +293,13 @@ fun FloatingMiniPlayer(
                 IconButton(
                     onClick = onNext,
                     shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         imageVector = AmuseicIcons.Next,
                         contentDescription = "Next",
                         tint = primaryText,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -282,13 +307,12 @@ fun FloatingMiniPlayer(
             MiniPlayerProgressBar(
                 positionMsFlow = positionMsFlow,
                 durationMs = nowPlaying.track.durationMs,
-                isPlaying = nowPlaying.isPlaying,
                 reducedMotion = reducedMotion,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .height(4.dp),
+                    .padding(start = 26.dp, end = 26.dp, bottom = 1.dp)
+                    .height(2.5.dp),
             )
         }
     }
@@ -299,7 +323,6 @@ fun FloatingMiniPlayer(
 private fun MiniPlayerProgressBar(
     positionMsFlow: StateFlow<Long>,
     durationMs: Long,
-    isPlaying: Boolean,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -312,12 +335,18 @@ private fun MiniPlayerProgressBar(
         label = "miniProgress",
     )
     if (animatedProgress > 0.001f) {
-        LinearWavyProgressIndicator(
-            progress = { animatedProgress },
-            modifier = modifier,
-            color = scheme.primary,
-            trackColor = scheme.surfaceContainerHighest,
-            amplitude = { if (reducedMotion || !isPlaying) 0f else 1f },
-        )
+        Box(
+            modifier = modifier
+                .clip(CircleShape)
+                .background(scheme.onSurface.copy(alpha = 0.14f)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(animatedProgress)
+                    .clip(CircleShape)
+                    .background(scheme.primary),
+            )
+        }
     }
 }

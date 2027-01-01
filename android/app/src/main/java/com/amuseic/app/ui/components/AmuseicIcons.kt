@@ -28,10 +28,13 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -41,20 +44,26 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicVideo
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Piano
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
@@ -73,15 +82,12 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.ThumbDownOffAlt
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 
-/**
- * Centralized Material 3 Expressive icon registry using Material Icons (Rounded + Outlined).
- */
 object AmuseicIcons {
-    // Navigation (Filled for active, Outlined for inactive per M3 Navigation Bar guidelines)
     val HomeFilled: ImageVector = Icons.Rounded.Home
     val HomeOutlined: ImageVector = Icons.Outlined.Home
     val NewFilled: ImageVector = Icons.Rounded.Explore
@@ -93,7 +99,6 @@ object AmuseicIcons {
     val SearchFilled: ImageVector = Icons.Rounded.Search
     val SearchOutlined: ImageVector = Icons.Outlined.Search
 
-    // Chrome & Common UI
     val Back: ImageVector = Icons.AutoMirrored.Rounded.ArrowBack
     val ChevronRight: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight
     val ChevronDown: ImageVector = Icons.Rounded.KeyboardArrowDown
@@ -115,7 +120,6 @@ object AmuseicIcons {
     val SelectAll: ImageVector = Icons.Rounded.SelectAll
     val DragHandle: ImageVector = Icons.Rounded.DragHandle
 
-    // Actions
     val Add: ImageVector = Icons.Rounded.Add
     val AddToLibrary: ImageVector = Icons.Rounded.LibraryAdd
     val AddToPlaylist: ImageVector = Icons.AutoMirrored.Rounded.PlaylistAdd
@@ -131,7 +135,6 @@ object AmuseicIcons {
     val PlayLater: ImageVector = Icons.AutoMirrored.Rounded.PlaylistPlay
     val Sparkles: ImageVector = Icons.Rounded.AutoAwesome
 
-    // Library Categories
     val Playlists: ImageVector = Icons.AutoMirrored.Rounded.QueueMusic
     val Artists: ImageVector = Icons.Rounded.Person
     val Albums: ImageVector = Icons.Rounded.Album
@@ -144,7 +147,6 @@ object AmuseicIcons {
     val Composers: ImageVector = Icons.Rounded.Piano
     val TvMovies: ImageVector = Icons.Rounded.Movie
 
-    // Playback & Lyrics
     val Play: ImageVector = Icons.Rounded.PlayArrow
     val Pause: ImageVector = Icons.Rounded.Pause
     val Next: ImageVector = Icons.Rounded.SkipNext
@@ -164,10 +166,19 @@ object AmuseicIcons {
     val Waveform: ImageVector = Icons.Rounded.GraphicEq
     val Translation: ImageVector = Icons.Rounded.Translate
     val Pronunciation: ImageVector = Icons.Rounded.RecordVoiceOver
+    val Cast: ImageVector = Icons.Rounded.Cast
+    val CastConnected: ImageVector = Icons.Rounded.CastConnected
+    val Sing: ImageVector = Icons.Rounded.Mic
 
-    // Settings
     val Equalizer: ImageVector = Icons.Rounded.Equalizer
     val Appearance: ImageVector = Icons.Rounded.Palette
     val Storage: ImageVector = Icons.Rounded.Storage
     val Tune: ImageVector = Icons.Rounded.Tune
+    val SuggestLess: ImageVector = Icons.Rounded.ThumbDownOffAlt
+    val NewFolder: ImageVector = Icons.Rounded.CreateNewFolder
+    val Collaborate: ImageVector = Icons.Rounded.GroupAdd
+    val FindFriends: ImageVector = Icons.Rounded.PersonSearch
+    val Lock: ImageVector = Icons.Rounded.Lock
+    val Notifications: ImageVector = Icons.Rounded.Notifications
+    val ChevronUp: ImageVector = Icons.Rounded.KeyboardArrowUp
 }

@@ -71,14 +71,8 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * GPU-accelerated OpenGL ES 3.0 dynamic shader background ported from
- * `Reference/YouLyPlusEngine/dynamicBkg.js` (`_meshPipeline`) and QML `YouLyDynamicBkg.qml`,
- * layered over a static blurred artwork fallback matching desktop QML `FullscreenPlayer.qml`
- * (`fsStaticBgItem`).
- *
- * Uses [Modifier.blur] (RenderEffect) on API 31+ and a downscaled software box-blur bitmap on
- * API 26–30, plus a vertical dark scrim (`#4d14141c` -> `#5c101018` -> `#800c0c12`), so
- * fullscreen artwork blur is always visible even during cold start, GL init, or reduced motion.
+ * OpenGL ES 3.0 dynamic shader background layered over a static blurred artwork fallback
+ * (RenderEffect on API 31+, box-blur bitmap on API 26-30) so blur stays visible on cold start or reduced motion.
  */
 @Composable
 fun YouLyShaderBackground(
@@ -87,6 +81,7 @@ fun YouLyShaderBackground(
     isPlaying: Boolean,
     pinchEnabled: Boolean,
     reducedMotion: Boolean = false,
+    active: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -102,9 +97,10 @@ fun YouLyShaderBackground(
         )
     }
 
-    LaunchedEffect(isPlaying, pinchEnabled, reducedMotion, fallbackColor) {
+    LaunchedEffect(isPlaying, pinchEnabled, reducedMotion, fallbackColor, active) {
+        controller.setActive(active)
         controller.updateParams(
-            isPlaying = isPlaying,
+            isPlaying = isPlaying && active,
             pinchEnabled = pinchEnabled,
             reducedMotion = reducedMotion,
             fallbackArgb = fallbackColor.toArgb(),
@@ -166,7 +162,6 @@ fun YouLyShaderBackground(
             .fillMaxSize()
             .background(fallbackColor),
     ) {
-        // Static blurred artwork fallback layer (matches desktop QML `fsStaticBgItem`)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             AsyncImage(
                 model = artworkUrl,
@@ -209,7 +204,6 @@ fun YouLyShaderBackground(
             }
         }
 
-        // Desktop QML `fsStaticBgItem` dark vertical scrim for contrast & legibility
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -222,7 +216,6 @@ fun YouLyShaderBackground(
                 ),
         )
 
-        // OpenGL ES 3.0 dynamic shader layer faded in once a real frame is rendered
         if (!reducedMotion) {
             AndroidView(
                 factory = { ctx ->
@@ -239,9 +232,6 @@ fun YouLyShaderBackground(
     }
 }
 
-/**
- * Lightweight 2-pass separable box blur for API 26–30 software fallback on 128x128 artwork.
- */
 private fun fastBoxBlurCopy(source: Bitmap, radius: Int): Bitmap {
     val w = source.width
     val h = source.height
@@ -362,6 +352,7 @@ private class YouLyShaderController(
     @Volatile private var reducedMotion: Boolean = false
     @Volatile private var fallbackArgb: Int = 0xFF1A1A22.toInt()
     @Volatile private var lifecyclePaused: Boolean = false
+    @Volatile private var sheetActive: Boolean = true
     @Volatile private var viewportWidth: Int = 0
     @Volatile private var viewportHeight: Int = 0
     @Volatile private var viewportDirty: Boolean = true
@@ -435,6 +426,14 @@ private class YouLyShaderController(
         }
     }
 
+    fun setActive(active: Boolean) {
+        synchronized(lock) {
+            sheetActive = active
+            if (active) stateDirty = true
+            lock.notifyAll()
+        }
+    }
+
     fun release() {
         synchronized(lock) {
             stopThreadLocked()
@@ -502,7 +501,7 @@ private class YouLyShaderController(
                     var pending: PendingArtwork? = null
 
                     synchronized(lock) {
-                        while (running && lifecyclePaused) {
+                        while (running && (lifecyclePaused || !sheetActive)) {
                             try {
                                 lock.wait(250L)
                             } catch (_: InterruptedException) {
@@ -670,9 +669,6 @@ private class YouLyShaderController(
     }
 }
 
-/**
- * OpenGL ES 3.0 implementation of `YouLyPlusEngine/dynamicBkg.js` `_meshPipeline`.
- */
 private class YouLyMeshRenderer(private val density: Float) {
     private val presetIndex = Random.nextInt(5)
 
@@ -748,7 +744,6 @@ private class YouLyMeshRenderer(private val density: Float) {
     private val spectrumSmoothed = FloatArray(4)
     private val spectrumPower = FloatArray(4)
 
-    // Scratch matrices (zero per-frame allocations)
     private val m4ScratchA = FloatArray(16)
     private val m4ScratchB = FloatArray(16)
     private val m4Rot = floatArrayOf(
@@ -1021,7 +1016,7 @@ private class YouLyMeshRenderer(private val density: Float) {
 
         if (!renderTargetsReady) return
 
-        // Pass 1: 3 rotating artwork quads -> renderFbo (explicit draw loop — zero instanced-uniform driver quirks)
+        // Explicit draw loop avoids instanced-uniform driver quirks.
         val aspect = surfaceW.toFloat() / surfaceH.toFloat()
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
@@ -1051,7 +1046,6 @@ private class YouLyMeshRenderer(private val density: Float) {
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
         }
 
-        // Pass 2 & 3: Separable Gaussian blur (H -> blurFbo, V -> renderFbo)
         val cssWidth = max(1.0f, surfaceW.toFloat() / max(1.0f, density))
         val pixelScale = scaledW.toFloat() / cssWidth
         val sigmaKey = (blurRadius * pixelScale / MESH_BLUR_DOWNSAMPLE.toFloat() * 2.0f).roundToInt()
@@ -1076,7 +1070,6 @@ private class YouLyMeshRenderer(private val density: Float) {
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         }
 
-        // Pass 4: Pinch-warp mesh + Apple Music hue-window grading + dithering -> screen
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, surfaceW, surfaceH)
@@ -1765,7 +1758,6 @@ void main() {
 }
 """
 
-// Control-mesh presets from YouLyPlusEngine/dynamicBkg.js
 private val MESH_LANDSCAPE_BASE_FROM = floatArrayOf(
     0f, 0f, 0.13f, 0f, 0.25f, 0f, 0.38f, 0f, 0.5f, 0f, 0.63f, 0f, 0.75f, 0f, 0.88f, 0f, 1f, 0f,
     0f, 0.13f, 0.13f, 0.13f, 0.25f, 0.13f, 0.38f, 0.13f, 0.5f, 0.13f, 0.63f, 0.13f, 0.75f, 0.13f, 0.88f, 0.13f, 1f, 0.13f,
