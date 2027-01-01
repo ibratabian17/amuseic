@@ -367,6 +367,7 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                             history = state.playbackHistory,
                             lyricsFontSize = state.settings.lyricsFontSize,
                             lyricsBlurInactive = state.settings.lyricsBlurInactive,
+                            lyricsOfflineRomanization = state.settings.lyricsOfflineRomanization,
                             reducedMotion = state.settings.reducedMotion,
                             animatedArt = state.settings.animatedArt,
                             onCollapse = { viewModel.setPlayerExpanded(false) },

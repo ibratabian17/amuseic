@@ -64,17 +64,26 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.amuseic.app.R
 import com.amuseic.app.bridge.LyricLineUi
+import com.amuseic.app.ui.amuseicString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -126,6 +135,11 @@ fun LyricsView(
     onUserInteract: () -> Unit,
     modifier: Modifier = Modifier,
     youlyPayloadJson: String = "",
+    lyricsSource: String = "",
+    lyricsSourceUrl: String = "",
+    lyricsCurator: String = "",
+    lyricsCuratorUrl: String = "",
+    lyricsProvider: String = "",
     onScrollDelta: (Float) -> Unit = {},
     onDragStateChanged: (Boolean) -> Unit = {},
     bottomOverlayHeightDp: Dp = 0.dp,
@@ -240,7 +254,7 @@ fun LyricsView(
             delay(5000L)
             userScrolling = false
             engine.setUserScrolled(false)
-            forceNextScroll = true
+            forceNextScrollOnly = true
             pauseSettleUntilWallMs = engine.monotonicMs() + 700.0
         }
     }
@@ -336,7 +350,9 @@ fun LyricsView(
                 }
             }
         }
-        val linesBefore = remember(displayLines) { buildYouLyLinesBefore(displayLines) }
+        val effectiveSource = lyricsSource.ifBlank { lyricsProvider }
+        val hasFooter = songwriters.isNotEmpty() || effectiveSource.isNotEmpty()
+        val linesBefore = remember(displayLines, hasFooter) { buildYouLyLinesBefore(displayLines, hasFooter = hasFooter) }
         val latestLinesBefore by rememberUpdatedState(linesBefore)
         val latestLineToList by rememberUpdatedState(lineIndexToListIndex)
 
@@ -388,8 +404,8 @@ fun LyricsView(
             engine.tick(
                 positionMs = effectivePositionMs(now),
                 wallTimeMs = now,
-                forceScroll = true,
-                scrollOnlyForce = false,
+                forceScroll = isFirstPass,
+                scrollOnlyForce = !isFirstPass,
                 relaxScroll = false,
                 lightweight = reducedMotion,
             )
@@ -857,25 +873,155 @@ fun LyricsView(
                 }
             }
 
-            if (songwriters.isNotEmpty()) {
+            if (hasFooter) {
                 item(key = "songwriters_footer", contentType = "footer") {
-                    val footerPadStart = with(density) { songLayout.lines.firstOrNull()?.padLeftPx?.toDp() ?: 10.dp }
-                    Text(
-                        text = songwriters.joinToString(", "),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = baseFontFamily,
-                            fontSize = with(density) { (fontSizePx * 0.55f).toSp() },
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        color = baseColor.copy(alpha = if (songLayout.isPlainTextMode) 0.65f else 0.45f),
+                    val footerFlip = remember { YouLyItemFlip() }
+                    val footerListIdx = displayLines.size
+                    val footerPadH = with(density) { songLayout.baseSidePadPx.toDp() }
+                    val footerTopPad = with(density) { round(fontSizePx * 0.6f).toDp() }
+                    val footerBottomPad = with(density) { round(fontSizePx * 0.5f).toDp() }
+
+                    val lastRealListIdx = remember(displayLines) {
+                        displayLines.indexOfLast { !it.line.isGap && !it.line.isMetadata }
+                    }
+                    val footerRankFromActive = remember(ver, lastRealListIdx) {
+                        val primarySrc = engine.primaryActiveIndex
+                        val primaryList = if (primarySrc in lineIndexToListIndex.indices) lineIndexToListIndex[primarySrc] else -1
+                        if (primaryList < 0 || lastRealListIdx < 0) 0 else (lastRealListIdx - primaryList + 1).coerceAtLeast(0)
+                    }
+                    val targetFooterBlurPx = if (!blurActiveNow || songLayout.isPlainTextMode || footerRankFromActive == 0) {
+                        0f
+                    } else {
+                        when (footerRankFromActive) {
+                            1 -> 0.035f * fontSizePx
+                            2 -> 0.058f * fontSizePx
+                            3 -> 0.08f * fontSizePx
+                            else -> 0.10f * fontSizePx
+                        }
+                    }
+                    val animFooterBlurPx by animateFloatAsState(
+                        targetValue = targetFooterBlurPx,
+                        animationSpec = tween(durationMillis = 300, easing = YouLyEase),
+                        label = "footerBlur",
+                    )
+                    val footerBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animFooterBlurPx > 0.25f) {
+                        Modifier.blur(with(density) { animFooterBlurPx.toDp() }, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                    } else {
+                        Modifier
+                    }
+
+                    val writtenByLabel = amuseicString(R.string.amuseic_lyrics_writtenby)
+                    val providedByLabel = amuseicString(R.string.amuseic_lyrics_providedby)
+                    val syncedByLabel = amuseicString(R.string.amuseic_lyrics_syncedby)
+                    val creditsText = remember(writtenByLabel, songwriters) {
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                                append(writtenByLabel)
+                            }
+                            append(" ")
+                            append(songwriters.joinToString(", "))
+                        }
+                    }
+                    val sourceColor = baseColor.copy(alpha = if (songLayout.isPlainTextMode) 0.65f else 0.45f)
+                    val linkStyles = remember(sourceColor) {
+                        TextLinkStyles(
+                            style = SpanStyle(
+                                color = sourceColor,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                        )
+                    }
+                    val sourceText = remember(providedByLabel, syncedByLabel, effectiveSource, lyricsSourceUrl, lyricsCurator, lyricsCuratorUrl, linkStyles) {
+                        buildAnnotatedString {
+                            append(providedByLabel)
+                            append(" ")
+                            if (lyricsSourceUrl.isNotBlank()) {
+                                withLink(LinkAnnotation.Url(url = lyricsSourceUrl, styles = linkStyles)) {
+                                    append(effectiveSource)
+                                }
+                            } else {
+                                append(effectiveSource)
+                            }
+                            if (lyricsCurator.isNotBlank()) {
+                                append(" (")
+                                append(syncedByLabel.trimEnd())
+                                append(" ")
+                                if (lyricsCuratorUrl.isNotBlank()) {
+                                    withLink(LinkAnnotation.Url(url = lyricsCuratorUrl, styles = linkStyles)) {
+                                        append(lyricsCurator)
+                                    }
+                                } else {
+                                    append(lyricsCurator)
+                                }
+                                append(")")
+                            }
+                        }
+                    }
+
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(
-                                top = with(density) { fontSizePx.toDp() },
-                                start = footerPadStart,
-                                end = footerPadStart,
-                            ),
-                    )
+                            .onPlaced { coordinates ->
+                                val itemTop = coordinates.positionInParent().y - latestKeepAliveZonePx
+                                if (userScrolling || isManualScrolling.value) {
+                                    scrollShifter.onPlacedWhileScrolling(
+                                        flip = footerFlip,
+                                        index = footerListIdx,
+                                        top = itemTop,
+                                    )
+                                } else {
+                                    scrollShifter.onPlaced(
+                                        flip = footerFlip,
+                                        index = footerListIdx,
+                                        top = itemTop,
+                                        enabled = lyricsSynced && !userScrolling && !isManualScrolling.value,
+                                    )
+                                }
+                            }
+                            .graphicsLayer {
+                                translationY = scrollShifter.translationFor(footerFlip)
+                            }
+                            .then(footerBlurModifier),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    top = footerTopPad,
+                                    bottom = footerBottomPad,
+                                    start = footerPadH,
+                                    end = footerPadH,
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(with(density) { round(fontSizePx * 0.15f).toDp() }),
+                        ) {
+                            if (songwriters.isNotEmpty()) {
+                                Text(
+                                    text = creditsText,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = baseFontFamily,
+                                        fontSize = with(density) { (fontSizePx * 0.6f).toSp() },
+                                        lineHeight = with(density) { round(fontSizePx * 0.6f * 1.3f).toSp() },
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = baseColor.copy(alpha = if (songLayout.isPlainTextMode) 0.75f else 0.45f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (effectiveSource.isNotEmpty()) {
+                                Text(
+                                    text = sourceText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = baseFontFamily,
+                                        fontSize = with(density) { (fontSizePx * 0.5f).toSp() },
+                                        lineHeight = with(density) { round(fontSizePx * 0.5f * 1.3f).toSp() },
+                                        fontWeight = FontWeight.Normal,
+                                    ),
+                                    color = sourceColor,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -895,10 +1041,8 @@ private fun YouLyGapDotsLine(
     val lineIdx = lineLayout.line.index
     val lineEval = remember(activeVersion, lineIdx) { engine.lineState(lineIdx) }
     val gapOpen = lineEval?.isGapOpen == true
-    val gapEndedScale = (lineEval?.gapEndedScale ?: 0.0).toFloat()
-    val gapVisible = gapOpen || gapEndedScale > 0.001f
 
-    if (!gapVisible) {
+    if (!gapOpen) {
         Box(modifier = Modifier.fillMaxWidth().height(0.dp))
         return
     }
@@ -906,7 +1050,6 @@ private fun YouLyGapDotsLine(
     val gapH = round(fontSizePx * 1.8f)
     val dotSizePx = round(fontSizePx * 0.4f)
     val dotSpacingPx = round(fontSizePx * 0.2f)
-    val sideMarginPx = round(fontSizePx * 0.5f)
     val topInsetPx = round(fontSizePx * 0.4f)
 
     Box(
@@ -923,8 +1066,8 @@ private fun YouLyGapDotsLine(
             modifier = Modifier
                 .padding(
                     top = with(density) { topInsetPx.toDp() },
-                    start = with(density) { if (!lineLayout.originIsRight) sideMarginPx.toDp() else 0.dp },
-                    end = with(density) { if (lineLayout.originIsRight) sideMarginPx.toDp() else 0.dp },
+                    start = with(density) { if (!lineLayout.originIsRight) lineLayout.padLeftPx.toDp() else 0.dp },
+                    end = with(density) { if (lineLayout.originIsRight) lineLayout.padRightPx.toDp() else 0.dp },
                 )
                 .graphicsLayer {
                     frameTickState.value
@@ -1106,24 +1249,102 @@ private fun YouLyLyricLineItem(
                         }
                     },
             ) {
+                val subTopPadDp = with(density) { round(fontSizePx * 0.2f).toDp() }
+                val hasInlineRuby = showTransliteration && lineLayout.rubyTrack.boxes.isNotEmpty()
                 if (isWordByWord && lineLayout.mainTrack.boxes.isNotEmpty()) {
-                    YouLyWordFlowTrack(
-                        lineIndex = lineIdx,
-                        trackLayout = lineLayout.mainTrack,
-                        engine = engine,
-                        maskCache = maskCache,
-                        glowBlurPx = glowBlurPx,
-                        isJoiningScript = lineLayout.isJoiningScript,
-                        frameTickState = frameTickState,
-                        fontSizePx = fontSizePx,
-                        isBackground = false,
-                        isRtl = lineLayout.line.isRtl,
-                        isActive = isActive,
-                        isCatchingUp = isCatchingUp,
-                        isWordByWord = true,
-                        lightweight = reducedMotion,
-                        baseColor = baseColor,
-                    )
+                    if (showTransliteration && lineLayout.isInterleavedRtlSubrows && lineLayout.translitTrack.boxes.isNotEmpty()) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            YouLyWordFlowTrack(
+                                lineIndex = lineIdx,
+                                trackLayout = lineLayout.mainTrack,
+                                engine = engine,
+                                maskCache = maskCache,
+                                glowBlurPx = glowBlurPx,
+                                isJoiningScript = lineLayout.mainTrack.isJoiningScript,
+                                frameTickState = frameTickState,
+                                fontSizePx = fontSizePx,
+                                isBackground = false,
+                                isRtl = lineLayout.mainTrack.isRtl,
+                                isActive = isActive,
+                                isCatchingUp = isCatchingUp,
+                                isWordByWord = true,
+                                lightweight = reducedMotion,
+                                baseColor = baseColor,
+                            )
+                            YouLyWordFlowTrack(
+                                lineIndex = lineIdx,
+                                trackLayout = lineLayout.translitTrack,
+                                engine = engine,
+                                maskCache = maskCache,
+                                glowBlurPx = glowBlurPx,
+                                isJoiningScript = lineLayout.translitTrack.isJoiningScript,
+                                frameTickState = frameTickState,
+                                fontSizePx = round(fontSizePx * 0.6f),
+                                isBackground = false,
+                                isRtl = lineLayout.translitTrack.isRtl,
+                                isActive = isActive,
+                                isCatchingUp = isCatchingUp,
+                                isWordByWord = true,
+                                lightweight = reducedMotion,
+                                baseColor = baseColor.copy(alpha = 0.8f),
+                            )
+                        }
+                    } else if (hasInlineRuby) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            YouLyWordFlowTrack(
+                                lineIndex = lineIdx,
+                                trackLayout = lineLayout.mainTrack,
+                                engine = engine,
+                                maskCache = maskCache,
+                                glowBlurPx = glowBlurPx,
+                                isJoiningScript = lineLayout.mainTrack.isJoiningScript,
+                                frameTickState = frameTickState,
+                                fontSizePx = fontSizePx,
+                                isBackground = false,
+                                isRtl = lineLayout.mainTrack.isRtl,
+                                isActive = isActive,
+                                isCatchingUp = isCatchingUp,
+                                isWordByWord = true,
+                                lightweight = reducedMotion,
+                                baseColor = baseColor,
+                            )
+                            YouLyWordFlowTrack(
+                                lineIndex = lineIdx,
+                                trackLayout = lineLayout.rubyTrack,
+                                engine = engine,
+                                maskCache = maskCache,
+                                glowBlurPx = glowBlurPx,
+                                isJoiningScript = lineLayout.rubyTrack.isJoiningScript,
+                                frameTickState = frameTickState,
+                                fontSizePx = round(fontSizePx * 0.6f),
+                                isBackground = false,
+                                isRtl = lineLayout.rubyTrack.isRtl,
+                                isActive = isActive,
+                                isCatchingUp = isCatchingUp,
+                                isWordByWord = true,
+                                lightweight = reducedMotion,
+                                baseColor = baseColor.copy(alpha = 0.8f),
+                            )
+                        }
+                    } else {
+                        YouLyWordFlowTrack(
+                            lineIndex = lineIdx,
+                            trackLayout = lineLayout.mainTrack,
+                            engine = engine,
+                            maskCache = maskCache,
+                            glowBlurPx = glowBlurPx,
+                            isJoiningScript = lineLayout.mainTrack.isJoiningScript,
+                            frameTickState = frameTickState,
+                            fontSizePx = fontSizePx,
+                            isBackground = false,
+                            isRtl = lineLayout.mainTrack.isRtl,
+                            isActive = isActive,
+                            isCatchingUp = isCatchingUp,
+                            isWordByWord = true,
+                            lightweight = reducedMotion,
+                            baseColor = baseColor,
+                        )
+                    }
                 } else if (lineLayout.line.text.isNotBlank()) {
                     val plainAlpha by animateFloatAsState(
                         targetValue = if (isPlainTextMode || isActive) 1.0f else 0.35f,
@@ -1146,26 +1367,27 @@ private fun YouLyLyricLineItem(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-
-                if (showTransliteration) {
+                if (showTransliteration && !lineLayout.isInterleavedRtlSubrows && !hasInlineRuby) {
                     if (lineLayout.translitTrack.boxes.isNotEmpty()) {
-                        YouLyWordFlowTrack(
-                            lineIndex = lineIdx,
-                            trackLayout = lineLayout.translitTrack,
-                            engine = engine,
-                            maskCache = maskCache,
-                            glowBlurPx = glowBlurPx,
-                            isJoiningScript = lineLayout.isJoiningScript,
-                            frameTickState = frameTickState,
-                            fontSizePx = round(fontSizePx * 0.6f),
-                            isBackground = false,
-                            isRtl = lineLayout.line.isRtl,
-                            isActive = isActive,
-                            isCatchingUp = isCatchingUp,
-                            isWordByWord = isWordByWord,
-                            lightweight = reducedMotion,
-                            baseColor = baseColor.copy(alpha = 0.8f),
-                        )
+                        Box(modifier = Modifier.fillMaxWidth().padding(top = subTopPadDp)) {
+                            YouLyWordFlowTrack(
+                                lineIndex = lineIdx,
+                                trackLayout = lineLayout.translitTrack,
+                                engine = engine,
+                                maskCache = maskCache,
+                                glowBlurPx = glowBlurPx,
+                                isJoiningScript = lineLayout.translitTrack.isJoiningScript,
+                                frameTickState = frameTickState,
+                                fontSizePx = round(fontSizePx * 0.6f),
+                                isBackground = false,
+                                isRtl = lineLayout.translitTrack.isRtl,
+                                isActive = isActive,
+                                isCatchingUp = isCatchingUp,
+                                isWordByWord = isWordByWord,
+                                lightweight = reducedMotion,
+                                baseColor = baseColor.copy(alpha = 0.8f),
+                            )
+                        }
                     } else if (!lineLayout.line.romanizedText.isNullOrBlank()) {
                         val romAlpha = if (!isWordByWord) (if (isActive) 0.8f else 0.48f) else 0.8f
                         Text(
@@ -1175,10 +1397,12 @@ private fun YouLyLyricLineItem(
                                 fontSize = with(density) { round(fontSizePx * 0.6f).toSp() },
                                 lineHeight = with(density) { round(fontSizePx * 0.6f * 1.3f).toSp() },
                                 fontWeight = FontWeight.SemiBold,
-                                textAlign = if (lineLayout.targetRight) TextAlign.End else TextAlign.Start,
+                                textAlign = if (lineLayout.romanizedRightAligned) TextAlign.End else TextAlign.Start,
                             ),
                             color = baseColor.copy(alpha = romAlpha),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = subTopPadDp),
                         )
                     }
                 }
@@ -1191,12 +1415,12 @@ private fun YouLyLyricLineItem(
                             fontSize = with(density) { round(fontSizePx * 0.6f).toSp() },
                             lineHeight = with(density) { round(fontSizePx * 0.6f * 1.3f).toSp() },
                             fontWeight = FontWeight.SemiBold,
-                            textAlign = if (lineLayout.targetRight) TextAlign.End else TextAlign.Start,
+                            textAlign = if (lineLayout.translatedRightAligned) TextAlign.End else TextAlign.Start,
                         ),
                         color = baseColor.copy(alpha = 0.5f),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = with(density) { round(fontSizePx * 0.2f).toDp() }),
+                            .padding(top = subTopPadDp),
                     )
                 }
             }
@@ -1277,26 +1501,66 @@ private fun YouLyBackgroundBlock(
                 bottom = if (lineLayout.line.bgOnTop) bgWrapPadDp else 0.dp,
             ),
     ) {
+        val bgHasInlineRuby = showTransliteration && lineLayout.bgRubyTrack.boxes.isNotEmpty()
         if (lineLayout.bgTrack.boxes.isNotEmpty()) {
-            YouLyWordFlowTrack(
-                lineIndex = lineIdx,
-                trackLayout = lineLayout.bgTrack,
-                engine = engine,
-                maskCache = maskCache,
-                glowBlurPx = glowBlurPx,
-                isJoiningScript = lineLayout.isJoiningScript,
-                frameTickState = frameTickState,
-                fontSizePx = bgFontSizePx,
-                isBackground = true,
-                isRtl = lineLayout.line.isRtl,
-                isActive = isActive,
-                isCatchingUp = isCatchingUp,
-                isWordByWord = isWordByWord,
-                lightweight = false,
-                baseColor = baseColor,
-            )
+            if (bgHasInlineRuby) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    YouLyWordFlowTrack(
+                        lineIndex = lineIdx,
+                        trackLayout = lineLayout.bgTrack,
+                        engine = engine,
+                        maskCache = maskCache,
+                        glowBlurPx = glowBlurPx,
+                        isJoiningScript = lineLayout.bgTrack.isJoiningScript,
+                        frameTickState = frameTickState,
+                        fontSizePx = bgFontSizePx,
+                        isBackground = true,
+                        isRtl = lineLayout.bgTrack.isRtl,
+                        isActive = isActive,
+                        isCatchingUp = isCatchingUp,
+                        isWordByWord = isWordByWord,
+                        lightweight = false,
+                        baseColor = baseColor,
+                    )
+                    YouLyWordFlowTrack(
+                        lineIndex = lineIdx,
+                        trackLayout = lineLayout.bgRubyTrack,
+                        engine = engine,
+                        maskCache = maskCache,
+                        glowBlurPx = glowBlurPx,
+                        isJoiningScript = lineLayout.bgRubyTrack.isJoiningScript,
+                        frameTickState = frameTickState,
+                        fontSizePx = bgSubFontSizePx,
+                        isBackground = true,
+                        isRtl = lineLayout.bgRubyTrack.isRtl,
+                        isActive = isActive,
+                        isCatchingUp = isCatchingUp,
+                        isWordByWord = isWordByWord,
+                        lightweight = false,
+                        baseColor = baseColor.copy(alpha = 0.8f),
+                    )
+                }
+            } else {
+                YouLyWordFlowTrack(
+                    lineIndex = lineIdx,
+                    trackLayout = lineLayout.bgTrack,
+                    engine = engine,
+                    maskCache = maskCache,
+                    glowBlurPx = glowBlurPx,
+                    isJoiningScript = lineLayout.bgTrack.isJoiningScript,
+                    frameTickState = frameTickState,
+                    fontSizePx = bgFontSizePx,
+                    isBackground = true,
+                    isRtl = lineLayout.bgTrack.isRtl,
+                    isActive = isActive,
+                    isCatchingUp = isCatchingUp,
+                    isWordByWord = isWordByWord,
+                    lightweight = false,
+                    baseColor = baseColor,
+                )
+            }
         }
-        if (showTransliteration) {
+        if (showTransliteration && !bgHasInlineRuby) {
             if (lineLayout.bgTranslitTrack.boxes.isNotEmpty()) {
                 YouLyWordFlowTrack(
                     lineIndex = lineIdx,
@@ -1304,11 +1568,11 @@ private fun YouLyBackgroundBlock(
                     engine = engine,
                     maskCache = maskCache,
                     glowBlurPx = glowBlurPx,
-                    isJoiningScript = lineLayout.isJoiningScript,
+                    isJoiningScript = lineLayout.bgTranslitTrack.isJoiningScript,
                     frameTickState = frameTickState,
                     fontSizePx = bgSubFontSizePx,
                     isBackground = true,
-                    isRtl = lineLayout.line.isRtl,
+                    isRtl = lineLayout.bgTranslitTrack.isRtl,
                     isActive = isActive,
                     isCatchingUp = isCatchingUp,
                     isWordByWord = isWordByWord,
@@ -1323,7 +1587,7 @@ private fun YouLyBackgroundBlock(
                         fontSize = with(density) { bgSubFontSizePx.toSp() },
                         lineHeight = with(density) { round(bgSubFontSizePx * 1.3f).toSp() },
                         fontWeight = FontWeight.SemiBold,
-                        textAlign = if (lineLayout.targetRight) TextAlign.End else TextAlign.Start,
+                        textAlign = if (lineLayout.bgRomanizedRightAligned) TextAlign.End else TextAlign.Start,
                     ),
                     color = baseColor.copy(alpha = 0.72f),
                     modifier = Modifier.fillMaxWidth(),
@@ -1338,7 +1602,7 @@ private fun YouLyBackgroundBlock(
                     fontSize = with(density) { round(fontSizePx * 0.52f).toSp() },
                     lineHeight = with(density) { round(fontSizePx * 0.52f * 1.3f).toSp() },
                     fontWeight = FontWeight.SemiBold,
-                    textAlign = if (lineLayout.targetRight) TextAlign.End else TextAlign.Start,
+                    textAlign = if (lineLayout.bgTranslatedRightAligned) TextAlign.End else TextAlign.Start,
                 ),
                 color = baseColor.copy(alpha = 0.5f),
                 modifier = Modifier.fillMaxWidth(),
@@ -1406,7 +1670,7 @@ private fun YouLyWordFlowTrack(
                     val sc = ch.scale.toFloat()
                     val glowEntry = maskCache.peekGlow(g.textLayout) ?: maskCache.obtainGlow(g.textLayout, glowBlurPx, density)
                     withTransform({
-                        translate(left = box.rowX + g.localX + tx, top = box.rowY + ty)
+                        translate(left = box.rowX + box.mainOffsetX + g.localX + tx, top = box.rowY + ty)
                         if (sc != 1f) {
                             scale(scaleX = sc, scaleY = sc, pivot = Offset(g.pivotX, g.pivotY))
                         }
@@ -1443,6 +1707,7 @@ private fun YouLyWordFlowTrack(
             val maskX = eval?.maskPosX?.toFloat() ?: 0f
             val fadeW = (eval?.fadeWidth?.takeIf { it > 0.0 } ?: (0.88 * fontSizePx)).toFloat().coerceAtLeast(1f)
             val rtlSweep = eval?.rtl ?: isRtl
+            val mainDrawX = box.rowX + box.mainOffsetX
 
             val wordAlpha = if (!activeOrCatching) {
                 if (isWordByWord) 0.35f else 1f
@@ -1458,11 +1723,9 @@ private fun YouLyWordFlowTrack(
                     it.scale != 1.0 || it.tyEm != 0.0 || it.txEm != 0.0
                 }
                 val wholeLayout = box.textLayout
-                // When a growable word is not transforming per-grapheme and not sweeping, draw it
-                // as one unbroken layout so overhanging bold/kerned glyphs never double-blend unlit alpha.
                 if (!hasActiveCharTransform && !useSweep && wholeLayout != null) {
                     withTransform({
-                        translate(left = box.rowX, top = box.rowY)
+                        translate(left = mainDrawX, top = box.rowY)
                     }) {
                         drawText(
                             textLayoutResult = wholeLayout,
@@ -1471,109 +1734,112 @@ private fun YouLyWordFlowTrack(
                             shadow = LyricsClearShadow,
                         )
                     }
-                    continue
+                } else {
+                    for (g in box.graphemes) {
+                        val ch = if (activeOrCatching && g.nonSpaceIdx >= 0) emphList?.getOrNull(g.nonSpaceIdx) else null
+                        val tx = ((ch?.txEm ?: 0.0) * fontSizePx).toFloat()
+                        val ty = ((ch?.tyEm ?: 0.0) * fontSizePx).toFloat()
+                        val sc = (ch?.scale ?: 1.0).toFloat()
+                        val isAnimatingGlyph = activeOrCatching && (sc != 1f || ty != 0f || tx != 0f || useSweep)
+                        val cachedMask = if (isAnimatingGlyph) {
+                            maskCache.peekGlyph(g.textLayout) ?: maskCache.obtainGlyph(g.textLayout, density)
+                        } else {
+                            null
+                        }
+                        val gx = mainDrawX + g.localX
+
+                        withTransform({
+                            translate(left = gx + tx, top = box.rowY + ty)
+                            if (sc != 1f) {
+                                scale(scaleX = sc, scaleY = sc, pivot = Offset(g.pivotX, g.pivotY))
+                            }
+                        }) {
+                            if (cachedMask != null) {
+                                if (useSweep) {
+                                    val dimColor = alphaCache.get(baseColor, wordDimAlpha)
+                                    val relOffset = g.localX
+                                    if (!rtlSweep) {
+                                        val rightX = maskX - relOffset
+                                        drawMaskGradient(cachedMask, maskCache.padPx, rightX - fadeW, rightX, baseColor, dimColor)
+                                    } else {
+                                        val leftX = box.widthPx - maskX - relOffset
+                                        drawMaskGradient(cachedMask, maskCache.padPx, leftX, leftX + fadeW, dimColor, baseColor)
+                                    }
+                                } else {
+                                    drawMaskTinted(cachedMask, maskCache.padPx, maskCache.tintCache.get(baseColor), alpha = wordAlpha)
+                                }
+                            } else {
+                                val brush = if (useSweep) {
+                                    val dimColor = alphaCache.get(baseColor, wordDimAlpha)
+                                    val relOffset = g.localX
+                                    if (!rtlSweep) {
+                                        val rightX = maskX - relOffset
+                                        SweepGradientBrush(rightX - fadeW, rightX, baseColor, dimColor)
+                                    } else {
+                                        val leftX = box.widthPx - maskX - relOffset
+                                        SweepGradientBrush(leftX, leftX + fadeW, dimColor, baseColor)
+                                    }
+                                } else {
+                                    solidCache.get(alphaCache.get(baseColor, wordAlpha))
+                                }
+                                drawText(
+                                    textLayoutResult = g.textLayout,
+                                    brush = brush,
+                                    topLeft = Offset.Zero,
+                                    shadow = LyricsClearShadow,
+                                )
+                            }
+                        }
+                    }
                 }
-                for (g in box.graphemes) {
-                    val ch = if (activeOrCatching && g.nonSpaceIdx >= 0) emphList?.getOrNull(g.nonSpaceIdx) else null
-                    val tx = ((ch?.txEm ?: 0.0) * fontSizePx).toFloat()
-                    val ty = ((ch?.tyEm ?: 0.0) * fontSizePx).toFloat()
-                    val sc = (ch?.scale ?: 1.0).toFloat()
-                    val isAnimatingGlyph = activeOrCatching && (sc != 1f || ty != 0f || tx != 0f || useSweep)
-                    val cachedMask = if (isAnimatingGlyph) {
-                        maskCache.peekGlyph(g.textLayout) ?: maskCache.obtainGlyph(g.textLayout, density)
+            } else {
+                val layout = box.textLayout
+                if (layout != null) {
+                    val isElevating = activeOrCatching && liftPx != 0f
+                    val cachedMask = if (activeOrCatching && (isElevating || useSweep)) {
+                        maskCache.peekGlyph(layout)
                     } else {
                         null
                     }
-                    val gx = box.rowX + g.localX
 
                     withTransform({
-                        translate(left = gx + tx, top = box.rowY + ty)
-                        if (sc != 1f) {
-                            scale(scaleX = sc, scaleY = sc, pivot = Offset(g.pivotX, g.pivotY))
-                        }
+                        translate(left = mainDrawX, top = box.rowY + liftPx)
                     }) {
                         if (cachedMask != null) {
                             if (useSweep) {
                                 val dimColor = alphaCache.get(baseColor, wordDimAlpha)
-                                val relOffset = g.localX
                                 if (!rtlSweep) {
-                                    val rightX = maskX - relOffset
-                                    drawMaskGradient(cachedMask, maskCache.padPx, rightX - fadeW, rightX, baseColor, dimColor)
+                                    drawMaskGradient(cachedMask, maskCache.padPx, maskX - fadeW, maskX, baseColor, dimColor)
                                 } else {
-                                    val leftX = box.widthPx - maskX - relOffset
+                                    val leftX = box.widthPx - maskX
                                     drawMaskGradient(cachedMask, maskCache.padPx, leftX, leftX + fadeW, dimColor, baseColor)
                                 }
                             } else {
                                 drawMaskTinted(cachedMask, maskCache.padPx, maskCache.tintCache.get(baseColor), alpha = wordAlpha)
                             }
                         } else {
-                            val brush = if (useSweep) {
+                            val wordBrush: Brush = if (useSweep) {
                                 val dimColor = alphaCache.get(baseColor, wordDimAlpha)
-                                val relOffset = g.localX
                                 if (!rtlSweep) {
-                                    val rightX = maskX - relOffset
-                                    SweepGradientBrush(rightX - fadeW, rightX, baseColor, dimColor)
+                                    SweepGradientBrush(maskX - fadeW, maskX, baseColor, dimColor)
                                 } else {
-                                    val leftX = box.widthPx - maskX - relOffset
+                                    val leftX = box.widthPx - maskX
                                     SweepGradientBrush(leftX, leftX + fadeW, dimColor, baseColor)
                                 }
                             } else {
                                 solidCache.get(alphaCache.get(baseColor, wordAlpha))
                             }
                             drawText(
-                                textLayoutResult = g.textLayout,
-                                brush = brush,
+                                textLayoutResult = layout,
+                                brush = wordBrush,
                                 topLeft = Offset.Zero,
                                 shadow = LyricsClearShadow,
                             )
                         }
                     }
                 }
-            } else {
-                val layout = box.textLayout ?: continue
-                val isElevating = activeOrCatching && liftPx != 0f
-                val cachedMask = if (activeOrCatching && (isElevating || useSweep)) {
-                    maskCache.peekGlyph(layout)
-                } else {
-                    null
-                }
-
-                withTransform({
-                    translate(left = box.rowX, top = box.rowY + liftPx)
-                }) {
-                    if (cachedMask != null) {
-                        if (useSweep) {
-                            val dimColor = alphaCache.get(baseColor, wordDimAlpha)
-                            if (!rtlSweep) {
-                                drawMaskGradient(cachedMask, maskCache.padPx, maskX - fadeW, maskX, baseColor, dimColor)
-                            } else {
-                                val leftX = box.widthPx - maskX
-                                drawMaskGradient(cachedMask, maskCache.padPx, leftX, leftX + fadeW, dimColor, baseColor)
-                            }
-                        } else {
-                            drawMaskTinted(cachedMask, maskCache.padPx, maskCache.tintCache.get(baseColor), alpha = wordAlpha)
-                        }
-                    } else {
-                        val wordBrush: Brush = if (useSweep) {
-                            val dimColor = alphaCache.get(baseColor, wordDimAlpha)
-                            if (!rtlSweep) {
-                                SweepGradientBrush(maskX - fadeW, maskX, baseColor, dimColor)
-                            } else {
-                                val leftX = box.widthPx - maskX
-                                SweepGradientBrush(leftX, leftX + fadeW, dimColor, baseColor)
-                            }
-                        } else {
-                            solidCache.get(alphaCache.get(baseColor, wordAlpha))
-                        }
-                        drawText(
-                            textLayoutResult = layout,
-                            brush = wordBrush,
-                            topLeft = Offset.Zero,
-                            shadow = LyricsClearShadow,
-                        )
-                    }
-                }
             }
+
         }
     }
 }

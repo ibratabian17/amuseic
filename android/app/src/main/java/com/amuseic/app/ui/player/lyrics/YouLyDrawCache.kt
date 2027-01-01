@@ -238,6 +238,8 @@ internal class YouLyMaskCache(
         }
         prewarmTrack(lineLayout.mainTrack, withGlow = true)
         prewarmTrack(lineLayout.bgTrack, withGlow = false)
+        prewarmTrack(lineLayout.rubyTrack, withGlow = false)
+        prewarmTrack(lineLayout.translitTrack, withGlow = false)
     }
 
     private fun finalizeMask(bmp: ImageBitmap): ImageBitmap {

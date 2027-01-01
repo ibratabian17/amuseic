@@ -63,6 +63,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
@@ -297,6 +299,7 @@ fun NowPlayingSheet(
     history: List<TrackUi>,
     lyricsFontSize: Int = 34,
     lyricsBlurInactive: Boolean = true,
+    lyricsOfflineRomanization: Boolean = false,
     reducedMotion: Boolean = false,
     animatedArt: Boolean = true,
     positionMsFlow: StateFlow<Long> = remember(nowPlaying.positionMs) { MutableStateFlow(nowPlaying.positionMs) },
@@ -912,6 +915,11 @@ fun NowPlayingSheet(
                                                 showTranslation = nowPlaying.showTranslation,
                                                 showTransliteration = nowPlaying.showTransliteration,
                                                 songwriters = nowPlaying.lyricsSongwriters,
+                                                lyricsSource = nowPlaying.lyricsSource,
+                                                lyricsSourceUrl = nowPlaying.lyricsSourceUrl,
+                                                lyricsCurator = nowPlaying.lyricsCurator,
+                                                lyricsCuratorUrl = nowPlaying.lyricsCuratorUrl,
+                                                lyricsProvider = nowPlaying.lyricsProvider,
                                                 lyricsFontSize = lyricsFontSize,
                                                 lyricsBlurInactive = lyricsBlurInactive,
                                                 reducedMotion = reducedMotion,
@@ -995,39 +1003,111 @@ fun NowPlayingSheet(
 
                             // Floating Translate / Pronunciation buttons anchored bottom-start directly above `controls`
                             // (Matches `fragment_player_lyrics_sheet.xml` `@id/translations_button`)
+                            val hasLyricsLines = nowPlaying.lyricsLines.isNotEmpty()
+                            val canShowTranslation = nowPlaying.hasTranslations || (lyricsOfflineRomanization && hasLyricsLines)
+                            val canShowTransliteration = nowPlaying.hasTransliterations || (lyricsOfflineRomanization && hasLyricsLines)
                             if (mode == PlayerSheetMode.Lyrics &&
-                                (nowPlaying.hasTranslations || nowPlaying.hasTransliterations) &&
+                                (canShowTranslation || canShowTransliteration) &&
                                 (overlayControlsVisible || controlsAlpha > 0.01f)
                             ) {
-                                Row(
+                                var langMenuExpanded by remember { mutableStateOf(false) }
+                                Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
                                         .padding(start = 24.dp, bottom = overlayControlsHeightDp + 8.dp)
                                         .graphicsLayer { alpha = controlsAlpha },
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (nowPlaying.hasTranslations) {
-                                        FloatingLyricsActionButton(
-                                            active = nowPlaying.showTranslation,
-                                            icon = AmuseicIcons.Translation,
-                                            contentDescription = "Translate",
-                                            onClick = {
-                                                resetAutoHideTimer()
-                                                onToggleTranslation()
+                                    FloatingLyricsActionButton(
+                                        active = langMenuExpanded || nowPlaying.showTranslation || nowPlaying.showTransliteration,
+                                        icon = AmuseicIcons.Translation,
+                                        contentDescription = amuseicString(
+                                            if (nowPlaying.showTranslation) {
+                                                R.string.amuseic_lyrics_hidetranslation
+                                            } else {
+                                                R.string.amuseic_lyrics_showtranslation
                                             },
-                                        )
-                                    }
-                                    if (nowPlaying.hasTransliterations) {
-                                        FloatingLyricsActionButton(
-                                            active = nowPlaying.showTransliteration,
-                                            icon = AmuseicIcons.Pronunciation,
-                                            contentDescription = amuseicString(R.string.amuseic_settings_lyrics_romanization),
-                                            onClick = {
-                                                resetAutoHideTimer()
-                                                onToggleTransliteration()
-                                            },
-                                        )
+                                        ),
+                                        onClick = {
+                                            resetAutoHideTimer()
+                                            langMenuExpanded = !langMenuExpanded
+                                        },
+                                    )
+                                    DropdownMenu(
+                                        expanded = langMenuExpanded,
+                                        onDismissRequest = { langMenuExpanded = false },
+                                    ) {
+                                        if (canShowTranslation) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        amuseicString(
+                                                            if (nowPlaying.showTranslation) {
+                                                                R.string.amuseic_lyrics_hidetranslation
+                                                            } else {
+                                                                R.string.amuseic_lyrics_showtranslation
+                                                            },
+                                                        ),
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = AmuseicIcons.Translation,
+                                                        contentDescription = null,
+                                                    )
+                                                },
+                                                trailingIcon = if (nowPlaying.showTranslation) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = AmuseicIcons.Check,
+                                                            contentDescription = null,
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                                onClick = {
+                                                    langMenuExpanded = false
+                                                    resetAutoHideTimer()
+                                                    onToggleTranslation()
+                                                },
+                                            )
+                                        }
+                                        if (canShowTransliteration) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        amuseicString(
+                                                            if (nowPlaying.showTransliteration) {
+                                                                R.string.amuseic_lyrics_hidepronunciation
+                                                            } else {
+                                                                R.string.amuseic_lyrics_showpronunciation
+                                                            },
+                                                        ),
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = AmuseicIcons.Pronunciation,
+                                                        contentDescription = null,
+                                                    )
+                                                },
+                                                trailingIcon = if (nowPlaying.showTransliteration) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = AmuseicIcons.Check,
+                                                            contentDescription = null,
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                                onClick = {
+                                                    langMenuExpanded = false
+                                                    resetAutoHideTimer()
+                                                    onToggleTransliteration()
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }

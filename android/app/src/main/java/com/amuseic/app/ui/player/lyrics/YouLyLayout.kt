@@ -53,6 +53,13 @@ internal data class MeasuredSyllableBox(
     val isSubSyllable: Boolean,
     val isSplitScript: Boolean,
     val textLayout: TextLayoutResult?,
+    val rubyText: String? = null,
+    val rubyLayout: TextLayoutResult? = null,
+    val rubyWidthPx: Float = 0f,
+    val rubyOffsetX: Float = 0f,
+    val rubyOffsetY: Float = 0f,
+    val mainOffsetX: Float = 0f,
+    val cellWidthPx: Float = widthPx,
 )
 
 internal data class RowSweepTimeline(
@@ -102,6 +109,8 @@ internal data class MeasuredTrackLayout(
     val rows: List<RowSweepTimeline>,
     val growGroups: Map<Int, GrowableWordGroup>,
     val hasGrowable: Boolean,
+    val isRtl: Boolean = false,
+    val isJoiningScript: Boolean = false,
 )
 
 @Immutable
@@ -117,10 +126,17 @@ internal data class MeasuredLineLayout(
     val originIsRight: Boolean,
     val targetRight: Boolean,
     val isJoiningScript: Boolean,
+    val isInterleavedRtlSubrows: Boolean,
+    val romanizedRightAligned: Boolean,
+    val translatedRightAligned: Boolean,
+    val bgRomanizedRightAligned: Boolean,
+    val bgTranslatedRightAligned: Boolean,
     val bgHeightPx: Float,
     val bgTrack: MeasuredTrackLayout,
+    val bgRubyTrack: MeasuredTrackLayout = EmptyTrackLayout,
     val bgTranslitTrack: MeasuredTrackLayout,
     val mainTrack: MeasuredTrackLayout,
+    val rubyTrack: MeasuredTrackLayout = EmptyTrackLayout,
     val translitTrack: MeasuredTrackLayout,
     val plainTextHeightPx: Float,
     val romanizedHeightPx: Float,
@@ -135,6 +151,7 @@ internal data class MeasuredSongLayout(
     val scrollHeightPx: Float,
     val scrollPaddingTopPx: Float,
     val fontSizePx: Float,
+    val baseSidePadPx: Float,
     val isPlainTextMode: Boolean,
 )
 
@@ -172,8 +189,9 @@ internal fun measureYouLySongLayout(
         round(fontSizePx + scrollPaddingTopPx)
     }
 
-    // Match lyrics.css: padding: 10px (10dp on mobile) on all 4 sides, 0px margin-bottom.
-    val linePadPx = round(with(density) { 10.dp.toPx() })
+    // Match YouLyLyricsView.qml: base horizontal padding = max(16dp, ceil(fontSizePx * 0.45)), vertical = 10dp.
+    val baseSidePadPx = max(round(with(density) { 16.dp.toPx() }), ceil(fontSizePx * 0.45f))
+    val linePadVertPx = round(with(density) { 10.dp.toPx() })
     val dualSidePad = round(safeWidth * 0.20f)
 
     val mainFontSizeSp = with(density) { fontSizePx.toSp() }
@@ -261,6 +279,7 @@ internal fun measureYouLySongLayout(
 
     for (line in assembled.lines) {
         val isRightAligned = line.singerSide == "singer-right"
+        val isSingerLeft = line.singerSide == "singer-left"
         val originIsRight = (isRightAligned && !line.isRtl) ||
             (line.isRtl && !isRightAligned && !isMixedDual) ||
             (isMixedDual && line.isRtl && isRightAligned)
@@ -273,17 +292,17 @@ internal fun measureYouLySongLayout(
         }
 
         val padRight20 = assembled.isDualSide && (
-            (!line.isRtl && !isRightAligned) ||
+            (!line.isRtl && !isRightAligned && isSingerLeft) ||
                 (!isMixedDual && line.isRtl && isRightAligned) ||
-                (isMixedDual && line.isRtl && !isRightAligned)
+                (isMixedDual && line.isRtl && !isRightAligned && isSingerLeft)
             )
         val padLeft20 = assembled.isDualSide && (
             (!line.isRtl && isRightAligned) ||
-                (!isMixedDual && line.isRtl && !isRightAligned) ||
+                (!isMixedDual && line.isRtl && !isRightAligned && isSingerLeft) ||
                 (isMixedDual && line.isRtl && isRightAligned)
             )
-        val padLeft = if (padLeft20) max(linePadPx, dualSidePad) else linePadPx
-        val padRight = if (padRight20) max(linePadPx, dualSidePad) else linePadPx
+        val padLeft = if (padLeft20) max(baseSidePadPx, dualSidePad) else baseSidePadPx
+        val padRight = if (padRight20) max(baseSidePadPx, dualSidePad) else baseSidePadPx
         val flowWidth = max(40f, safeWidth - padLeft - padRight)
 
         if (line.isMetadata) {
@@ -293,13 +312,18 @@ internal fun measureYouLySongLayout(
                     offsetTopPx = runningY,
                     offsetHeightPx = 0f,
                     contentWidthPx = flowWidth,
-                    padLeftPx = padLeft,
-                    padRightPx = padRight,
+                    padLeftPx = baseSidePadPx,
+                    padRightPx = baseSidePadPx,
                     linePadVerticalPx = 0f,
                     isRightAligned = isRightAligned,
                     originIsRight = originIsRight,
                     targetRight = targetRight,
                     isJoiningScript = false,
+                    isInterleavedRtlSubrows = false,
+                    romanizedRightAligned = targetRight,
+                    translatedRightAligned = targetRight,
+                    bgRomanizedRightAligned = targetRight,
+                    bgTranslatedRightAligned = targetRight,
                     bgHeightPx = 0f,
                     bgTrack = EmptyTrackLayout,
                     bgTranslitTrack = EmptyTrackLayout,
@@ -330,6 +354,11 @@ internal fun measureYouLySongLayout(
                     originIsRight = originIsRight,
                     targetRight = targetRight,
                     isJoiningScript = false,
+                    isInterleavedRtlSubrows = false,
+                    romanizedRightAligned = targetRight,
+                    translatedRightAligned = targetRight,
+                    bgRomanizedRightAligned = targetRight,
+                    bgTranslatedRightAligned = targetRight,
                     bgHeightPx = 0f,
                     bgTrack = EmptyTrackLayout,
                     bgTranslitTrack = EmptyTrackLayout,
@@ -350,85 +379,261 @@ internal fun measureYouLySongLayout(
         val bgStyle = if (isJoining) bgStyleRtl else bgStyleLtr
         val lineWordByWord = assembled.isWordByWord && !isPlainTextMode && line.syllables.isNotEmpty()
 
-        val mainTrack = if (lineWordByWord) {
-            layoutTrackSyllables(
-                syllables = line.syllables,
-                isBackground = false,
-                isPronunciation = false,
-                track = 0,
-                style = mainStyle,
+        val mainTranslitSource = when {
+            !showTransliteration -> emptyList()
+            line.translitSyllables.isNotEmpty() -> line.translitSyllables
+            lineWordByWord && line.syllables.any { !it.isBackground && !it.romanizedText.isNullOrBlank() } -> line.syllables
+            else -> emptyList()
+        }
+        val mainTranslitSample = buildString {
+            for (s in mainTranslitSource) {
+                if (!s.isBackground) append(s.romanizedText ?: s.text)
+            }
+        }.ifBlank { line.romanizedText.orEmpty() }
+        val mainTranslitIsRtl = isRtlText(mainTranslitSample)
+        val mainTranslitJoining = hasJoiningScript(mainTranslitSample) || mainTranslitIsRtl
+        val mainTranslitTargetRight = resolveSubtextRightAligned(
+            subText = mainTranslitSample,
+            isRom = true,
+            lineIsRtl = line.isRtl,
+            isRightAligned = isRightAligned,
+            isDualSide = assembled.isDualSide,
+            isMixedDirection = assembled.isMixedDirection,
+        )
+
+        val hasInlinePerSylTranslit = showTransliteration &&
+            lineWordByWord &&
+            !line.isRtl &&
+            !mainTranslitIsRtl &&
+            line.translitSyllables.isEmpty() &&
+            line.syllables.any { !it.isBackground && !it.romanizedText.isNullOrBlank() }
+
+        val useRtlSubrows = showTransliteration &&
+            lineWordByWord &&
+            mainTranslitSource.isNotEmpty() &&
+            !hasInlinePerSylTranslit &&
+            (line.isRtl || mainTranslitIsRtl)
+
+        val mainTrack: MeasuredTrackLayout
+        val rubyTrack: MeasuredTrackLayout
+        val translitTrack: MeasuredTrackLayout
+        if (useRtlSubrows) {
+            val (mTrack, tTrack) = layoutInterleavedRtlTracks(
+                mainSyllables = line.syllables,
+                translitSyllables = mainTranslitSource,
+                mainStyle = mainStyle,
+                subStyle = subStyle,
                 textMeasurer = textMeasurer,
                 flowWidth = flowWidth,
                 padX = sylPadX,
                 growPadX = growSylPadX,
-                spaceWidth = spaceWidthMain,
-                rowHeightPx = round(fontSizePx * 1.22f),
+                subPadX = bgSubPadX,
+                spaceWidthMain = spaceWidthMain,
+                spaceWidthSub = spaceWidthSub,
+                mainRowHeightPx = round(fontSizePx * 1.22f),
+                subRowHeightPx = round(subFontSizePx * 1.3f),
+                fontSizePx = fontSizePx,
+                subFontSizePx = subFontSizePx,
+                fadeWidth = mainFadeWidth,
+                lineStartMs = line.startTimeMs,
+                mainTargetRight = targetRight,
+                translitTargetRight = mainTranslitTargetRight,
+                mainIsRtl = line.isRtl,
+                mainIsJoining = isJoining,
+                translitIsRtl = mainTranslitIsRtl,
+                translitIsJoining = mainTranslitJoining,
+                lightweight = lightweight,
+            )
+            mainTrack = mTrack
+            rubyTrack = EmptyTrackLayout
+            translitTrack = tTrack
+        } else if (hasInlinePerSylTranslit) {
+            val (mTrack, rTrack) = layoutMainWithInlineRuby(
+                syllables = line.syllables,
+                isBackground = false,
+                mainTrackId = 0,
+                rubyTrackId = 3,
+                mainStyle = mainStyle,
+                rubyStyle = subStyle,
+                rubyGapPx = round(fontSizePx * 0.06f),
+                textMeasurer = textMeasurer,
+                flowWidth = flowWidth,
+                padX = sylPadX,
+                growPadX = growSylPadX,
+                rubyPadX = bgSubPadX,
+                spaceWidthMain = spaceWidthMain,
+                spaceWidthRuby = spaceWidthSub,
+                mainRowHeightPx = round(fontSizePx * 1.22f),
+                rubyRowHeightPx = round(subFontSizePx * 1.3f),
                 fontSizePx = fontSizePx.toDouble(),
                 fadeWidth = mainFadeWidth,
                 lineStartMs = line.startTimeMs,
                 targetRight = targetRight,
                 isRtl = line.isRtl,
+                isJoiningScript = isJoining,
+                rubyIsRtl = mainTranslitIsRtl,
+                rubyIsJoining = mainTranslitJoining,
                 lightweight = lightweight,
             )
+            mainTrack = mTrack
+            rubyTrack = rTrack
+            translitTrack = EmptyTrackLayout
         } else {
-            EmptyTrackLayout
+            mainTrack = if (lineWordByWord) {
+                layoutTrackSyllables(
+                    syllables = line.syllables,
+                    isBackground = false,
+                    isPronunciation = false,
+                    track = 0,
+                    style = mainStyle,
+                    rubyStyle = null,
+                    rubyGapPx = 0f,
+                    textMeasurer = textMeasurer,
+                    flowWidth = flowWidth,
+                    padX = sylPadX,
+                    growPadX = growSylPadX,
+                    spaceWidth = spaceWidthMain,
+                    rowHeightPx = round(fontSizePx * 1.22f),
+                    fontSizePx = fontSizePx.toDouble(),
+                    fadeWidth = mainFadeWidth,
+                    lineStartMs = line.startTimeMs,
+                    targetRight = targetRight,
+                    isRtl = line.isRtl,
+                    isJoiningScript = isJoining,
+                    lightweight = lightweight,
+                )
+            } else {
+                EmptyTrackLayout
+            }
+            rubyTrack = EmptyTrackLayout
+            translitTrack = if (mainTranslitSource.isNotEmpty()) {
+                layoutTrackSyllables(
+                    syllables = mainTranslitSource,
+                    isBackground = false,
+                    isPronunciation = true,
+                    track = 2,
+                    style = subStyle,
+                    rubyStyle = null,
+                    rubyGapPx = 0f,
+                    textMeasurer = textMeasurer,
+                    flowWidth = flowWidth,
+                    padX = bgSubPadX,
+                    growPadX = bgSubPadX,
+                    spaceWidth = spaceWidthSub,
+                    rowHeightPx = round(subFontSizePx * 1.3f),
+                    fontSizePx = subFontSizePx.toDouble(),
+                    fadeWidth = mainFadeWidth,
+                    lineStartMs = line.startTimeMs,
+                    targetRight = mainTranslitTargetRight,
+                    isRtl = mainTranslitIsRtl,
+                    isJoiningScript = mainTranslitJoining,
+                    lightweight = lightweight,
+                )
+            } else {
+                EmptyTrackLayout
+            }
         }
 
-        val bgTrack = if (lineWordByWord && line.hasBackgroundVocals) {
-            layoutTrackSyllables(
+        val bgTranslitSource = when {
+            !showTransliteration || !line.hasBackgroundVocals -> emptyList()
+            line.translitSyllables.isNotEmpty() -> line.translitSyllables
+            lineWordByWord && line.syllables.any { it.isBackground && !it.romanizedText.isNullOrBlank() } -> line.syllables
+            else -> emptyList()
+        }
+        val bgTranslitSample = buildString {
+            for (s in bgTranslitSource) {
+                if (s.isBackground) append(s.romanizedText ?: s.text)
+            }
+        }.ifBlank { line.bgRomanizedText.orEmpty() }
+        val bgTranslitIsRtl = isRtlText(bgTranslitSample)
+        val bgTranslitJoining = hasJoiningScript(bgTranslitSample) || bgTranslitIsRtl
+        val bgTranslitTargetRight = resolveSubtextRightAligned(
+            subText = bgTranslitSample,
+            isRom = true,
+            lineIsRtl = line.isRtl,
+            isRightAligned = isRightAligned,
+            isDualSide = assembled.isDualSide,
+            isMixedDirection = assembled.isMixedDirection,
+        )
+        val bgHasInlinePerSylTranslit = showTransliteration &&
+            lineWordByWord &&
+            line.hasBackgroundVocals &&
+            !line.isRtl &&
+            !bgTranslitIsRtl &&
+            line.translitSyllables.isEmpty() &&
+            line.syllables.any { it.isBackground && !it.romanizedText.isNullOrBlank() }
+
+        val bgTrack: MeasuredTrackLayout
+        val bgRubyTrack: MeasuredTrackLayout
+        if (bgHasInlinePerSylTranslit) {
+            val (bTrack, brTrack) = layoutMainWithInlineRuby(
                 syllables = line.syllables,
                 isBackground = true,
-                isPronunciation = false,
-                track = 1,
-                style = bgStyle,
+                mainTrackId = 1,
+                rubyTrackId = 4,
+                mainStyle = bgStyle,
+                rubyStyle = bgSubStyle,
+                rubyGapPx = round(bgFontSizePx * 0.06f),
                 textMeasurer = textMeasurer,
                 flowWidth = flowWidth,
                 padX = bgPadX,
                 growPadX = bgPadX,
-                spaceWidth = spaceWidthBg,
-                rowHeightPx = round(bgFontSizePx * 1.2f),
+                rubyPadX = bgSubPadX,
+                spaceWidthMain = spaceWidthBg,
+                spaceWidthRuby = spaceWidthBgSub,
+                mainRowHeightPx = round(bgFontSizePx * 1.2f),
+                rubyRowHeightPx = round(bgSubFontSizePx * 1.3f),
                 fontSizePx = bgFontSizePx.toDouble(),
                 fadeWidth = mainFadeWidth,
                 lineStartMs = line.startTimeMs,
                 targetRight = targetRight,
                 isRtl = line.isRtl,
-                lightweight = true,
+                isJoiningScript = isJoining,
+                rubyIsRtl = bgTranslitIsRtl,
+                rubyIsJoining = bgTranslitJoining,
+                lightweight = lightweight,
             )
+            bgTrack = bTrack
+            bgRubyTrack = brTrack
         } else {
-            EmptyTrackLayout
+            bgTrack = if (lineWordByWord && line.hasBackgroundVocals) {
+                layoutTrackSyllables(
+                    syllables = line.syllables,
+                    isBackground = true,
+                    isPronunciation = false,
+                    track = 1,
+                    style = bgStyle,
+                    rubyStyle = null,
+                    rubyGapPx = 0f,
+                    textMeasurer = textMeasurer,
+                    flowWidth = flowWidth,
+                    padX = bgPadX,
+                    growPadX = bgPadX,
+                    spaceWidth = spaceWidthBg,
+                    rowHeightPx = round(bgFontSizePx * 1.2f),
+                    fontSizePx = bgFontSizePx.toDouble(),
+                    fadeWidth = mainFadeWidth,
+                    lineStartMs = line.startTimeMs,
+                    targetRight = targetRight,
+                    isRtl = line.isRtl,
+                    isJoiningScript = isJoining,
+                    lightweight = true,
+                )
+            } else {
+                EmptyTrackLayout
+            }
+            bgRubyTrack = EmptyTrackLayout
         }
 
-        val translitTrack = if (showTransliteration && line.translitSyllables.isNotEmpty()) {
+        val bgTranslitTrack = if (bgTranslitSource.isNotEmpty() && !bgHasInlinePerSylTranslit) {
             layoutTrackSyllables(
-                syllables = line.translitSyllables,
-                isBackground = false,
-                isPronunciation = true,
-                track = 2,
-                style = subStyle,
-                textMeasurer = textMeasurer,
-                flowWidth = flowWidth,
-                padX = bgSubPadX,
-                growPadX = bgSubPadX,
-                spaceWidth = spaceWidthSub,
-                rowHeightPx = round(subFontSizePx * 1.3f),
-                fontSizePx = subFontSizePx.toDouble(),
-                fadeWidth = mainFadeWidth,
-                lineStartMs = line.startTimeMs,
-                targetRight = targetRight,
-                isRtl = line.isRtl,
-                lightweight = true,
-            )
-        } else {
-            EmptyTrackLayout
-        }
-
-        val bgTranslitTrack = if (showTransliteration && line.hasBackgroundVocals && line.translitSyllables.isNotEmpty()) {
-            layoutTrackSyllables(
-                syllables = line.translitSyllables,
+                syllables = bgTranslitSource,
                 isBackground = true,
                 isPronunciation = true,
                 track = 5,
                 style = bgSubStyle,
+                rubyStyle = null,
+                rubyGapPx = 0f,
                 textMeasurer = textMeasurer,
                 flowWidth = flowWidth,
                 padX = bgSubPadX,
@@ -438,33 +643,68 @@ internal fun measureYouLySongLayout(
                 fontSizePx = bgSubFontSizePx.toDouble(),
                 fadeWidth = mainFadeWidth,
                 lineStartMs = line.startTimeMs,
-                targetRight = targetRight,
-                isRtl = line.isRtl,
-                lightweight = true,
+                targetRight = bgTranslitTargetRight,
+                isRtl = bgTranslitIsRtl,
+                isJoiningScript = bgTranslitJoining,
+                lightweight = lightweight,
             )
         } else {
             EmptyTrackLayout
         }
 
+        val subTopPadPx = round(fontSizePx * 0.2f)
         val plainTextHeightPx = if (!lineWordByWord && line.text.isNotBlank()) {
             measureWrappedHeight(textMeasurer, line.text, mainStyle, flowWidth)
         } else {
             0f
         }
 
-        val romanizedHeightPx = if (showTransliteration && translitTrack.boxes.isEmpty() && !line.romanizedText.isNullOrBlank()) {
-            measureWrappedHeight(textMeasurer, line.romanizedText, subStyle, flowWidth)
+        val romanizedRightAligned = resolveSubtextRightAligned(
+            subText = line.romanizedText.orEmpty(),
+            isRom = true,
+            lineIsRtl = line.isRtl,
+            isRightAligned = isRightAligned,
+            isDualSide = assembled.isDualSide,
+            isMixedDirection = assembled.isMixedDirection,
+        )
+        val translatedRightAligned = resolveSubtextRightAligned(
+            subText = line.translatedText.orEmpty(),
+            isRom = false,
+            lineIsRtl = line.isRtl,
+            isRightAligned = isRightAligned,
+            isDualSide = assembled.isDualSide,
+            isMixedDirection = assembled.isMixedDirection,
+        )
+        val bgRomanizedRightAligned = resolveSubtextRightAligned(
+            subText = line.bgRomanizedText.orEmpty(),
+            isRom = true,
+            lineIsRtl = line.isRtl,
+            isRightAligned = isRightAligned,
+            isDualSide = assembled.isDualSide,
+            isMixedDirection = assembled.isMixedDirection,
+        )
+        val bgTranslatedRightAligned = resolveSubtextRightAligned(
+            subText = line.bgTranslatedText.orEmpty(),
+            isRom = false,
+            lineIsRtl = line.isRtl,
+            isRightAligned = isRightAligned,
+            isDualSide = assembled.isDualSide,
+            isMixedDirection = assembled.isMixedDirection,
+        )
+
+        val romanizedHeightPx = if (showTransliteration && !hasInlinePerSylTranslit && translitTrack.boxes.isEmpty() && !line.romanizedText.isNullOrBlank()) {
+            measureWrappedHeight(textMeasurer, line.romanizedText, subStyle, flowWidth) + subTopPadPx
         } else {
             0f
         }
 
         val translatedHeightPx = if (showTranslation && !line.translatedText.isNullOrBlank()) {
-            measureWrappedHeight(textMeasurer, line.translatedText, subStyle, flowWidth) + round(fontSizePx * 0.2f)
+            measureWrappedHeight(textMeasurer, line.translatedText, subStyle, flowWidth) + subTopPadPx
         } else {
             0f
         }
 
-        val bgRomanizedHeightPx = if (showTransliteration && line.hasBackgroundVocals && bgTranslitTrack.boxes.isEmpty() && !line.bgRomanizedText.isNullOrBlank()) {
+        val bgRomanizedHeightPx = if (showTransliteration && line.hasBackgroundVocals && !bgHasInlinePerSylTranslit && bgTranslitTrack.boxes.isEmpty() && !line.bgRomanizedText.isNullOrBlank()) {
             measureWrappedHeight(textMeasurer, line.bgRomanizedText, bgSubStyle, flowWidth)
         } else {
             0f
@@ -481,12 +721,17 @@ internal fun measureYouLySongLayout(
         val bgContentH = bgTrack.totalHeightPx + bgTranslitTrack.totalHeightPx + bgRomanizedHeightPx + bgTranslatedHeightPx
         val bgHeightPx = if (bgContentH > 0f) bgContentH + bgWrapPadPx else 0f
 
+        val separateTranslitH = if (!useRtlSubrows && translitTrack.boxes.isNotEmpty()) {
+            translitTrack.totalHeightPx + subTopPadPx
+        } else {
+            0f
+        }
         val mainContentH = max(mainTrack.totalHeightPx, plainTextHeightPx) +
-            translitTrack.totalHeightPx +
+            separateTranslitH +
             romanizedHeightPx +
             translatedHeightPx
 
-        val linePadVerticalPx = if (isPlainTextMode) round(fontSizePx * 0.3f) else linePadPx
+        val linePadVerticalPx = if (isPlainTextMode) round(fontSizePx * 0.3f) else linePadVertPx
         val lineHeightPx = mainContentH + linePadVerticalPx * 2f
 
         measuredLines.add(
@@ -502,10 +747,17 @@ internal fun measureYouLySongLayout(
                 originIsRight = originIsRight,
                 targetRight = targetRight,
                 isJoiningScript = isJoining,
+                isInterleavedRtlSubrows = useRtlSubrows,
+                romanizedRightAligned = romanizedRightAligned,
+                translatedRightAligned = translatedRightAligned,
+                bgRomanizedRightAligned = bgRomanizedRightAligned,
+                bgTranslatedRightAligned = bgTranslatedRightAligned,
                 bgHeightPx = bgHeightPx,
                 bgTrack = bgTrack,
+                bgRubyTrack = bgRubyTrack,
                 bgTranslitTrack = bgTranslitTrack,
                 mainTrack = mainTrack,
+                rubyTrack = rubyTrack,
                 translitTrack = translitTrack,
                 plainTextHeightPx = plainTextHeightPx,
                 romanizedHeightPx = romanizedHeightPx,
@@ -524,6 +776,7 @@ internal fun measureYouLySongLayout(
         scrollHeightPx = scrollHeightPx,
         scrollPaddingTopPx = scrollPaddingTopPx,
         fontSizePx = fontSizePx,
+        baseSidePadPx = baseSidePadPx,
         isPlainTextMode = isPlainTextMode,
     )
 }
@@ -534,6 +787,8 @@ private fun layoutTrackSyllables(
     isPronunciation: Boolean,
     track: Int,
     style: TextStyle,
+    rubyStyle: TextStyle? = null,
+    rubyGapPx: Float = 0f,
     textMeasurer: TextMeasurer,
     flowWidth: Float,
     padX: Float,
@@ -545,6 +800,7 @@ private fun layoutTrackSyllables(
     lineStartMs: Double,
     targetRight: Boolean,
     isRtl: Boolean,
+    isJoiningScript: Boolean = false,
     lightweight: Boolean,
 ): MeasuredTrackLayout {
     data class RawPiece(
@@ -552,6 +808,9 @@ private fun layoutTrackSyllables(
         val syl: YouLyTimedSyllable,
         val displayText: String,
         val widthPx: Float,
+        val cellWidthPx: Float,
+        val mainOffsetX: Float,
+        val mainHeightPx: Float,
         val heightPx: Float,
         val padPx: Float,
         val gapAfterPx: Float,
@@ -563,6 +822,10 @@ private fun layoutTrackSyllables(
         val isSubSyllable: Boolean,
         val isSplitScript: Boolean,
         val textLayout: TextLayoutResult?,
+        val rubyText: String?,
+        val rubyLayout: TextLayoutResult?,
+        val rubyWidthPx: Float,
+        val rubyOffsetX: Float,
     )
 
     val groupStartMap = HashMap<Int, Double>()
@@ -575,14 +838,17 @@ private fun layoutTrackSyllables(
         val sEnd = max(sStart + max(1.0, syl.durationMs), syl.endTimeMs)
         groupStartMap[gid] = minOf(groupStartMap[gid] ?: sStart, sStart)
         groupEndMap[gid] = max(groupEndMap[gid] ?: sEnd, sEnd)
-        groupCharLenMap[gid] = (groupCharLenMap[gid] ?: 0) + syl.text.trimEnd(' ').length
+        val rawText = if (isPronunciation) (syl.romanizedText ?: syl.text) else syl.text
+        groupCharLenMap[gid] = (groupCharLenMap[gid] ?: 0) + rawText.trimEnd(' ', '\u00A0').length
     }
 
     val pieces = ArrayList<RawPiece>(syllables.size)
     for ((idx, syl) in syllables.withIndex()) {
         if (syl.isBackground != isBackground) continue
-        val hasTrailingSpace = syl.text.endsWith(" ")
-        val trimmed = if (hasTrailingSpace) syl.text.trimEnd(' ') else syl.text
+        val rawText = if (isPronunciation) (syl.romanizedText ?: syl.text) else syl.text
+        val hasTrailingSpace = rawText.endsWith(' ') || rawText.endsWith('\u00A0') ||
+            (isPronunciation && (syl.text.endsWith(' ') || syl.text.endsWith('\u00A0')))
+        val trimmed = rawText.trimEnd(' ', '\u00A0')
         if (trimmed.isEmpty() && !hasTrailingSpace) continue
 
         val measured = if (trimmed.isNotEmpty()) {
@@ -596,7 +862,25 @@ private fun layoutTrackSyllables(
             null
         }
         val w = measured?.size?.width?.toFloat() ?: 0f
-        val h = measured?.size?.height?.toFloat()?.coerceAtLeast(rowHeightPx) ?: rowHeightPx
+        val mainH = measured?.size?.height?.toFloat()?.coerceAtLeast(rowHeightPx) ?: rowHeightPx
+        val rubyRaw = if (rubyStyle != null && !isPronunciation) syl.romanizedText?.trim() else null
+        val rubyMeasured = if (rubyStyle != null && !rubyRaw.isNullOrEmpty()) {
+            textMeasurer.measure(
+                text = rubyRaw,
+                style = rubyStyle,
+                maxLines = 1,
+                softWrap = false,
+            )
+        } else {
+            null
+        }
+        val rubyW = rubyMeasured?.size?.width?.toFloat() ?: 0f
+        val rubyH = rubyMeasured?.size?.height?.toFloat() ?: 0f
+        val cellW = max(w, rubyW)
+        // Match lyrics.css .lyrics-syllable-wrap.has-translit: align-items: start (left for LTR, end/right for RTL).
+        val mainOffX = if (isRtl && cellW > w) cellW - w else 0f
+        val rubyOffX = if (isRtl && cellW > rubyW) cellW - rubyW else 0f
+        val h = if (rubyMeasured != null) mainH + rubyGapPx + rubyH else mainH
         val gapAfter = if (hasTrailingSpace) spaceWidth else 0f
 
         val isGrow = !lightweight && !isBackground && !isPronunciation && syl.isGrowable && syl.graphemes.isNotEmpty()
@@ -663,6 +947,9 @@ private fun layoutTrackSyllables(
                 syl = syl,
                 displayText = trimmed,
                 widthPx = w,
+                cellWidthPx = cellW,
+                mainOffsetX = mainOffX,
+                mainHeightPx = mainH,
                 heightPx = h,
                 padPx = pad,
                 gapAfterPx = gapAfter,
@@ -674,6 +961,10 @@ private fun layoutTrackSyllables(
                 isSubSyllable = isSubSyl,
                 isSplitScript = syl.isSplitScript,
                 textLayout = measured,
+                rubyText = rubyRaw,
+                rubyLayout = rubyMeasured,
+                rubyWidthPx = rubyW,
+                rubyOffsetX = rubyOffX,
             )
         )
     }
@@ -703,20 +994,20 @@ private fun layoutTrackSyllables(
     var cursorX = 0f
 
     for (grp in groups) {
-        val groupWidth = grp.sumOf { (it.widthPx + it.gapAfterPx).toDouble() }.toFloat()
+        val groupWidth = grp.sumOf { (it.cellWidthPx + it.gapAfterPx).toDouble() }.toFloat()
         if (activeRow.isNotEmpty() && cursorX + groupWidth > flowWidth) {
             rows.add(activeRow)
             activeRow = ArrayList()
             cursorX = 0f
         }
         for (p in grp) {
-            if (activeRow.isNotEmpty() && cursorX + p.widthPx > flowWidth) {
+            if (activeRow.isNotEmpty() && cursorX + p.cellWidthPx > flowWidth) {
                 rows.add(activeRow)
                 activeRow = ArrayList()
                 cursorX = 0f
             }
             activeRow.add(p to cursorX)
-            cursorX += p.widthPx + p.gapAfterPx
+            cursorX += p.cellWidthPx + p.gapAfterPx
         }
     }
     if (activeRow.isNotEmpty()) rows.add(activeRow)
@@ -727,7 +1018,8 @@ private fun layoutTrackSyllables(
 
     for ((rowIdx, row) in rows.withIndex()) {
         val last = row.last()
-        val rowContentW = last.second + last.first.widthPx
+        val rowContentW = last.second + last.first.cellWidthPx
+        val rowMainH = row.maxOfOrNull { it.first.mainHeightPx } ?: rowHeightPx
         val rowH = row.maxOfOrNull { it.first.heightPx } ?: rowHeightPx
         val shift = if (targetRight) max(0f, flowWidth - rowContentW) else 0f
 
@@ -735,16 +1027,16 @@ private fun layoutTrackSyllables(
         for ((i, entry) in row.withIndex()) {
             val (p, localX) = entry
             val alignedX = if (isRtl) {
-                (rowContentW - (localX + p.widthPx)) + shift
+                (rowContentW - (localX + p.cellWidthPx)) + shift
             } else {
                 localX + shift
             }
             val readingDist = localX.toDouble()
             val nextLocalX = row.getOrNull(i + 1)?.second?.toDouble()
             val spanW = if (nextLocalX != null) {
-                max(p.widthPx.toDouble(), nextLocalX - readingDist)
+                max(p.cellWidthPx.toDouble(), nextLocalX - readingDist)
             } else {
-                p.widthPx.toDouble()
+                p.cellWidthPx.toDouble()
             }
             val box = MeasuredSyllableBox(
                 arrayIndex = p.arrayIdx,
@@ -768,6 +1060,13 @@ private fun layoutTrackSyllables(
                 isSubSyllable = p.isSubSyllable,
                 isSplitScript = p.isSplitScript,
                 textLayout = p.textLayout,
+                rubyText = p.rubyText,
+                rubyLayout = p.rubyLayout,
+                rubyWidthPx = p.rubyWidthPx,
+                rubyOffsetX = p.rubyOffsetX,
+                rubyOffsetY = if (p.rubyLayout != null) rowMainH + rubyGapPx else 0f,
+                mainOffsetX = p.mainOffsetX,
+                cellWidthPx = p.cellWidthPx,
             )
             rowBoxes.add(box)
             allBoxes.add(box)
@@ -872,7 +1171,864 @@ private fun layoutTrackSyllables(
         rows = timelines,
         growGroups = growGroups,
         hasGrowable = growGroups.isNotEmpty(),
+        isRtl = isRtl,
+        isJoiningScript = isJoiningScript,
     )
+}
+
+/**
+ * Lays out main (or background) lyrics paired with inline per-syllable ruby/romanization
+ * as two aligned MeasuredTrackLayout instances (mainTrack + rubyTrack), preserving trailing
+ * spaces in romanization, merging split CJK pieces under one ruby wrap, and giving rubyTrack
+ * the exact same RowSweepTimeline + spring-damper wipe pipeline as mainTrack.
+ */
+private fun layoutMainWithInlineRuby(
+    syllables: List<YouLyTimedSyllable>,
+    isBackground: Boolean,
+    mainTrackId: Int,
+    rubyTrackId: Int,
+    mainStyle: TextStyle,
+    rubyStyle: TextStyle,
+    rubyGapPx: Float,
+    textMeasurer: TextMeasurer,
+    flowWidth: Float,
+    padX: Float,
+    growPadX: Float,
+    rubyPadX: Float,
+    spaceWidthMain: Float,
+    spaceWidthRuby: Float,
+    mainRowHeightPx: Float,
+    rubyRowHeightPx: Float,
+    fontSizePx: Double,
+    fadeWidth: Double,
+    lineStartMs: Double,
+    targetRight: Boolean,
+    isRtl: Boolean,
+    isJoiningScript: Boolean,
+    rubyIsRtl: Boolean,
+    rubyIsJoining: Boolean,
+    lightweight: Boolean,
+): Pair<MeasuredTrackLayout, MeasuredTrackLayout> {
+    data class RawMainMember(
+        val arrayIdx: Int,
+        val syl: YouLyTimedSyllable,
+        val displayText: String,
+        val widthPx: Float,
+        val heightPx: Float,
+        val padPx: Float,
+        val gapAfterPx: Float,
+        val graphemes: List<MeasuredGrapheme>,
+        val wordGroupStartMs: Double,
+        val wordGroupDurationMs: Double,
+        val wordCharLen: Int,
+        val sylCharLen: Int,
+        val isSubSyllable: Boolean,
+        val isSplitScript: Boolean,
+        val textLayout: TextLayoutResult?,
+    )
+
+    data class RubyWrap(
+        val mainMembers: List<RawMainMember>,
+        val mainGroupW: Float,
+        val mainGroupGapAfter: Float,
+        val mainGroupH: Float,
+        val rubyArrayIdx: Int,
+        val rubySyl: YouLyTimedSyllable?,
+        val rubyTrimmed: String,
+        val rubyMeasured: TextLayoutResult?,
+        val rubyW: Float,
+        val rubyH: Float,
+        val rubyGapAfter: Float,
+        val cellContentW: Float,
+        val cellAdvanceW: Float,
+        val wordGroupIdx: Int,
+        val endsWord: Boolean,
+    )
+
+    val groupStartMap = HashMap<Int, Double>()
+    val groupEndMap = HashMap<Int, Double>()
+    val groupCharLenMap = HashMap<Int, Int>()
+    for (syl in syllables) {
+        if (syl.isBackground != isBackground) continue
+        val gid = syl.wordGroupIdx
+        val sStart = syl.startTimeMs
+        val sEnd = max(sStart + max(1.0, syl.durationMs), syl.endTimeMs)
+        groupStartMap[gid] = minOf(groupStartMap[gid] ?: sStart, sStart)
+        groupEndMap[gid] = max(groupEndMap[gid] ?: sEnd, sEnd)
+        groupCharLenMap[gid] = (groupCharLenMap[gid] ?: 0) + syl.text.trimEnd(' ', '\u00A0').length
+    }
+
+    val rawMembers = ArrayList<RawMainMember>(syllables.size)
+    for ((idx, syl) in syllables.withIndex()) {
+        if (syl.isBackground != isBackground) continue
+        val rawText = syl.text
+        val hasTrailingSpace = rawText.endsWith(' ') || rawText.endsWith('\u00A0')
+        val trimmed = rawText.trimEnd(' ', '\u00A0')
+        if (trimmed.isEmpty() && !hasTrailingSpace && syl.romanizedText.isNullOrBlank()) continue
+
+        val measured = if (trimmed.isNotEmpty()) {
+            textMeasurer.measure(
+                text = trimmed,
+                style = mainStyle,
+                maxLines = 1,
+                softWrap = false,
+            )
+        } else {
+            null
+        }
+        val w = measured?.size?.width?.toFloat() ?: 0f
+        val h = measured?.size?.height?.toFloat()?.coerceAtLeast(mainRowHeightPx) ?: mainRowHeightPx
+        val gapAfter = if (hasTrailingSpace) spaceWidthMain else 0f
+
+        val isGrow = !lightweight && !isBackground && syl.isGrowable && syl.graphemes.isNotEmpty()
+        val pad = if (isGrow) growPadX else padX
+
+        val graphemeList = ArrayList<MeasuredGrapheme>()
+        if (isGrow && measured != null && trimmed.isNotEmpty()) {
+            var nonSpaceIdx = 0
+            var charCursor = 0
+            for (g in syl.graphemes) {
+                if (charCursor >= trimmed.length) break
+                val stepLen = g.length.coerceAtMost(trimmed.length - charCursor)
+                val sub = trimmed.substring(charCursor, charCursor + stepLen)
+                val startX = measured.getHorizontalPosition(charCursor, usePrimaryDirection = true)
+                val endX = measured.getHorizontalPosition(charCursor + stepLen, usePrimaryDirection = true)
+                val localX = minOf(startX, endX)
+                val advW = abs(endX - startX).coerceAtLeast(1f)
+                charCursor += stepLen
+
+                val isSpace = sub.isBlank()
+                val gm = textMeasurer.measure(
+                    text = sub,
+                    style = mainStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                val gw = gm.size.width.toFloat().coerceAtLeast(1f)
+                val gh = gm.size.height.toFloat().coerceAtLeast(h)
+                graphemeList.add(
+                    MeasuredGrapheme(
+                        text = sub,
+                        isSpace = isSpace,
+                        localX = localX,
+                        widthPx = advW,
+                        heightPx = gh,
+                        pivotX = gw * 0.5f,
+                        pivotY = gh * 0.8f,
+                        nonSpaceIdx = if (isSpace) -1 else nonSpaceIdx++,
+                        textLayout = gm,
+                    )
+                )
+            }
+        }
+
+        val gid = syl.wordGroupIdx
+        val grpStart = if (syl.wordDurationMs > 0.0) syl.wordStartMs else (groupStartMap[gid] ?: syl.startTimeMs)
+        val grpDur = if (syl.wordDurationMs > 0.0) {
+            syl.wordDurationMs
+        } else {
+            val grpEnd = groupEndMap[gid] ?: max(syl.startTimeMs + syl.durationMs, syl.endTimeMs)
+            max(1.0, grpEnd - grpStart)
+        }
+        val sylCharLen = if (syl.sylCharLen > 0) syl.sylCharLen else max(1, trimmed.length)
+        val wordCharLen = if (syl.wordCharLen > 0) syl.wordCharLen else max(1, groupCharLenMap[gid] ?: sylCharLen)
+        val isSubSyl = if (syl.isSubSyllable || syl.isStandaloneSyl) {
+            syl.isSubSyllable
+        } else {
+            gapAfter <= 0f && !syl.isWordEnd
+        }
+
+        rawMembers.add(
+            RawMainMember(
+                arrayIdx = idx,
+                syl = syl,
+                displayText = trimmed,
+                widthPx = w,
+                heightPx = h,
+                padPx = pad,
+                gapAfterPx = gapAfter,
+                graphemes = graphemeList,
+                wordGroupStartMs = grpStart,
+                wordGroupDurationMs = grpDur,
+                wordCharLen = wordCharLen,
+                sylCharLen = sylCharLen,
+                isSubSyllable = isSubSyl,
+                isSplitScript = syl.isSplitScript,
+                textLayout = measured,
+            )
+        )
+    }
+
+    if (rawMembers.isEmpty()) return EmptyTrackLayout to EmptyTrackLayout
+
+    // Merge split CJK pieces sharing origSylIdx into one RubyWrap (matching YouLyLyricsView.qml:1170-1185).
+    val wraps = ArrayList<RubyWrap>(rawMembers.size)
+    var iMember = 0
+    while (iMember < rawMembers.size) {
+        val first = rawMembers[iMember]
+        val members = ArrayList<RawMainMember>()
+        members.add(first)
+        iMember++
+        if (first.syl.isSplitPiece && first.syl.origSylIdx >= 0) {
+            val origIdx = first.syl.origSylIdx
+            while (iMember < rawMembers.size) {
+                val next = rawMembers[iMember]
+                if (next.syl.isSplitPiece && next.syl.origSylIdx == origIdx) {
+                    members.add(next)
+                    iMember++
+                } else {
+                    break
+                }
+            }
+        }
+
+        var mainGroupW = 0f
+        for ((mIdx, m) in members.withIndex()) {
+            mainGroupW += m.widthPx
+            if (mIdx < members.lastIndex) mainGroupW += m.gapAfterPx
+        }
+        val mainGroupGapAfter = members.last().gapAfterPx
+        val mainGroupH = members.maxOf { it.heightPx }
+
+        val rubyRaw = members.firstNotNullOfOrNull { it.syl.romanizedText?.takeIf { r -> r.isNotEmpty() } }
+        val rubyHasTrailingSpace = rubyRaw != null && (rubyRaw.endsWith(' ') || rubyRaw.endsWith('\u00A0'))
+        val rubyTrimmed = rubyRaw?.trimEnd(' ', '\u00A0') ?: ""
+        val rubyMeasured = if (rubyTrimmed.isNotEmpty()) {
+            textMeasurer.measure(
+                text = rubyTrimmed,
+                style = rubyStyle,
+                maxLines = 1,
+                softWrap = false,
+            )
+        } else {
+            null
+        }
+        val rubyW = rubyMeasured?.size?.width?.toFloat() ?: 0f
+        val rubyH = rubyMeasured?.size?.height?.toFloat()?.coerceAtLeast(rubyRowHeightPx) ?: 0f
+        val rubyGapAfter = if (rubyHasTrailingSpace || (rubyMeasured != null && mainGroupGapAfter > 0f)) {
+            spaceWidthRuby
+        } else {
+            0f
+        }
+
+        val rubySyl = if (rubyMeasured != null) {
+            val rStart = members.minOf { it.syl.startTimeMs }
+            val rEnd = members.maxOf { max(it.syl.startTimeMs + max(0.0, it.syl.durationMs), it.syl.endTimeMs) }
+            val rDur = max(0.0, rEnd - rStart)
+            first.syl.copy(
+                text = rubyRaw ?: rubyTrimmed,
+                startTimeMs = rStart,
+                durationMs = rDur,
+                endTimeMs = rEnd,
+                segments = if (members.size == 1) first.syl.segments else null,
+                isGrowable = false,
+                graphemes = emptyList(),
+            )
+        } else {
+            null
+        }
+
+        val cellContentW = max(mainGroupW, rubyW)
+        val cellAdvanceW = max(mainGroupW + mainGroupGapAfter, rubyW + rubyGapAfter)
+        val endsWord = mainGroupGapAfter > 0f || rubyGapAfter > 0f || members.last().syl.isWordEnd
+
+        wraps.add(
+            RubyWrap(
+                mainMembers = members,
+                mainGroupW = mainGroupW,
+                mainGroupGapAfter = mainGroupGapAfter,
+                mainGroupH = mainGroupH,
+                rubyArrayIdx = first.arrayIdx,
+                rubySyl = rubySyl,
+                rubyTrimmed = rubyTrimmed,
+                rubyMeasured = rubyMeasured,
+                rubyW = rubyW,
+                rubyH = rubyH,
+                rubyGapAfter = rubyGapAfter,
+                cellContentW = cellContentW,
+                cellAdvanceW = cellAdvanceW,
+                wordGroupIdx = first.syl.wordGroupIdx,
+                endsWord = endsWord,
+            )
+        )
+    }
+
+    // Group wraps into word groups so multi-syllable words never break mid-word.
+    val wordGroups = ArrayList<List<RubyWrap>>()
+    var currentGrp = ArrayList<RubyWrap>()
+    var currentGrpId: Int? = null
+    for (w in wraps) {
+        if (currentGrpId != null && w.wordGroupIdx != currentGrpId && currentGrp.isNotEmpty()) {
+            wordGroups.add(currentGrp)
+            currentGrp = ArrayList()
+        }
+        currentGrpId = w.wordGroupIdx
+        currentGrp.add(w)
+        if (w.endsWord) {
+            wordGroups.add(currentGrp)
+            currentGrp = ArrayList()
+            currentGrpId = null
+        }
+    }
+    if (currentGrp.isNotEmpty()) wordGroups.add(currentGrp)
+
+    val rows = ArrayList<MutableList<Pair<RubyWrap, Float>>>()
+    var activeRow = ArrayList<Pair<RubyWrap, Float>>()
+    var cursorX = 0f
+    for (grp in wordGroups) {
+        val groupAdvance = grp.sumOf { it.cellAdvanceW.toDouble() }.toFloat()
+        val lastTrail = grp.last().cellAdvanceW - grp.last().cellContentW
+        val groupVisibleW = (groupAdvance - lastTrail).coerceAtLeast(0f)
+        if (activeRow.isNotEmpty() && cursorX + groupVisibleW > flowWidth) {
+            rows.add(activeRow)
+            activeRow = ArrayList()
+            cursorX = 0f
+        }
+        for (w in grp) {
+            if (activeRow.isNotEmpty() && cursorX + w.cellContentW > flowWidth) {
+                rows.add(activeRow)
+                activeRow = ArrayList()
+                cursorX = 0f
+            }
+            activeRow.add(w to cursorX)
+            cursorX += w.cellAdvanceW
+        }
+    }
+    if (activeRow.isNotEmpty()) rows.add(activeRow)
+
+    val allMainBoxes = ArrayList<MeasuredSyllableBox>(rawMembers.size)
+    val mainRowLists = ArrayList<List<MeasuredSyllableBox>>(rows.size)
+    val allRubyBoxes = ArrayList<MeasuredSyllableBox>(wraps.size)
+    val rubyRowLists = ArrayList<List<MeasuredSyllableBox>>(rows.size)
+    var runningY = 0f
+    var rubyRowCounter = 0
+
+    for ((rowIdx, row) in rows.withIndex()) {
+        val last = row.last()
+        val rowContentW = last.second + last.first.cellContentW
+        val rowMainH = row.maxOfOrNull { it.first.mainGroupH } ?: mainRowHeightPx
+        val rowHasRuby = row.any { it.first.rubyMeasured != null }
+        val rowRubyH = if (rowHasRuby) (row.maxOfOrNull { it.first.rubyH } ?: rubyRowHeightPx) else 0f
+        val rowTotalH = if (rowHasRuby) rowMainH + rubyGapPx + rowRubyH else rowMainH
+        val shift = if (targetRight) max(0f, flowWidth - rowContentW) else 0f
+
+        val mainRowBoxes = ArrayList<MeasuredSyllableBox>(row.size)
+        val rubyRowBoxes = ArrayList<MeasuredSyllableBox>(row.size)
+
+        for ((entryIdx, entry) in row.withIndex()) {
+            val (wrap, localX) = entry
+            val nextWrapLocalX = row.getOrNull(entryIdx + 1)?.second?.toDouble()
+            val wrapAlignedX = if (isRtl) {
+                (rowContentW - (localX + wrap.cellContentW)) + shift
+            } else {
+                localX + shift
+            }
+            val mainOffX = if (isRtl && wrap.cellContentW > wrap.mainGroupW) wrap.cellContentW - wrap.mainGroupW else 0f
+            val rubyOffX = if (isRtl && wrap.cellContentW > wrap.rubyW) wrap.cellContentW - wrap.rubyW else 0f
+
+            var memberCursor = 0f
+            for ((mIdx, m) in wrap.mainMembers.withIndex()) {
+                val mReadingDist = (localX + memberCursor).toDouble()
+                val mAlignedX = if (isRtl) {
+                    wrapAlignedX + (wrap.cellContentW - (memberCursor + m.widthPx))
+                } else {
+                    wrapAlignedX + mainOffX + memberCursor
+                }
+                val nextMemberReadingDist = if (mIdx < wrap.mainMembers.lastIndex) {
+                    (localX + memberCursor + m.widthPx + m.gapAfterPx).toDouble()
+                } else {
+                    nextWrapLocalX
+                }
+                val mSpanW = if (nextMemberReadingDist != null) {
+                    max(m.widthPx.toDouble(), nextMemberReadingDist - mReadingDist)
+                } else {
+                    m.widthPx.toDouble()
+                }
+                val mainBox = MeasuredSyllableBox(
+                    arrayIndex = m.arrayIdx,
+                    track = mainTrackId,
+                    syllable = m.syl,
+                    displayText = m.displayText,
+                    widthPx = m.widthPx,
+                    heightPx = rowMainH,
+                    paddingPx = m.padPx,
+                    gapAfterPx = if (mIdx == wrap.mainMembers.lastIndex) (wrap.cellAdvanceW - wrap.mainGroupW).coerceAtLeast(m.gapAfterPx) else m.gapAfterPx,
+                    rowIndex = rowIdx,
+                    rowX = mAlignedX,
+                    rowY = runningY,
+                    readingDistPx = mReadingDist,
+                    spanWidthPx = mSpanW,
+                    graphemes = m.graphemes,
+                    wordGroupStartMs = m.wordGroupStartMs,
+                    wordGroupDurationMs = m.wordGroupDurationMs,
+                    wordCharLen = m.wordCharLen,
+                    sylCharLen = m.sylCharLen,
+                    isSubSyllable = m.isSubSyllable,
+                    isSplitScript = m.isSplitScript,
+                    textLayout = m.textLayout,
+                )
+                mainRowBoxes.add(mainBox)
+                allMainBoxes.add(mainBox)
+                memberCursor += m.widthPx + m.gapAfterPx
+            }
+
+            val rubySyl = wrap.rubySyl
+            val rubyMeasured = wrap.rubyMeasured
+            if (rubySyl != null && rubyMeasured != null) {
+                val rReadingDist = localX.toDouble()
+                val rAlignedX = wrapAlignedX + rubyOffX
+                val rSpanW = if (nextWrapLocalX != null) {
+                    max(wrap.rubyW.toDouble(), nextWrapLocalX - rReadingDist)
+                } else {
+                    wrap.rubyW.toDouble()
+                }
+                val rubyBox = MeasuredSyllableBox(
+                    arrayIndex = wrap.rubyArrayIdx,
+                    track = rubyTrackId,
+                    syllable = rubySyl,
+                    displayText = wrap.rubyTrimmed,
+                    widthPx = wrap.rubyW,
+                    heightPx = rowRubyH,
+                    paddingPx = rubyPadX,
+                    gapAfterPx = wrap.rubyGapAfter,
+                    rowIndex = rubyRowCounter,
+                    rowX = rAlignedX,
+                    rowY = runningY + rowMainH + rubyGapPx,
+                    readingDistPx = rReadingDist,
+                    spanWidthPx = rSpanW,
+                    graphemes = emptyList(),
+                    wordGroupStartMs = wrap.mainMembers.first().wordGroupStartMs,
+                    wordGroupDurationMs = wrap.mainMembers.first().wordGroupDurationMs,
+                    wordCharLen = max(1, wrap.rubyTrimmed.length),
+                    sylCharLen = max(1, wrap.rubyTrimmed.length),
+                    isSubSyllable = wrap.rubyGapAfter <= 0f && !wrap.endsWord,
+                    isSplitScript = false,
+                    textLayout = rubyMeasured,
+                )
+                rubyRowBoxes.add(rubyBox)
+                allRubyBoxes.add(rubyBox)
+            }
+        }
+
+        mainRowLists.add(mainRowBoxes)
+        if (rubyRowBoxes.isNotEmpty()) {
+            rubyRowLists.add(rubyRowBoxes)
+            rubyRowCounter++
+        }
+        runningY += rowTotalH
+    }
+
+    // Main track timelines
+    var mainLineStart = lineStartMs
+    var mainLineEnd = lineStartMs
+    for (box in allMainBoxes) {
+        val s = box.syllable
+        if (mainLineStart <= 0.0 || s.startTimeMs < mainLineStart) mainLineStart = min(mainLineStart, s.startTimeMs)
+        val end = max(s.startTimeMs + max(0.0, s.durationMs), s.endTimeMs)
+        if (end > mainLineEnd) mainLineEnd = end
+    }
+    for (rBoxes in mainRowLists) {
+        val lastBox = rBoxes.lastOrNull() ?: continue
+        if (lastBox.isSplitScript) {
+            val end = max(lastBox.syllable.startTimeMs + max(0.0, lastBox.syllable.durationMs), lastBox.syllable.endTimeMs)
+            val tailEnd = end + 500.0
+            if (tailEnd > mainLineEnd) mainLineEnd = tailEnd
+        }
+    }
+    val mainTotalFadeDur = max(1.0, mainLineEnd - mainLineStart)
+    val mainTimelines = ArrayList<RowSweepTimeline>(mainRowLists.size)
+    for (r in mainRowLists.indices) {
+        val rBoxes = mainRowLists[r]
+        if (rBoxes.isEmpty()) continue
+        val nextRowFirst = mainRowLists.getOrNull(r + 1)?.firstOrNull()
+        val nextRowSnapMs = if (nextRowFirst != null && !nextRowFirst.isSplitScript) {
+            nextRowFirst.syllable.startTimeMs
+        } else {
+            Double.POSITIVE_INFINITY
+        }
+        mainTimelines.add(
+            buildRowSweepTimeline(
+                rowIndex = r,
+                boxes = rBoxes,
+                fadeWidth = fadeWidth,
+                lineStartMs = mainLineStart,
+                totalFadeDurationMs = mainTotalFadeDur,
+                rowContainerWidth = flowWidth.toDouble(),
+                nextRowSnapMs = nextRowSnapMs,
+                isPronunciation = false,
+                applySpring = !lightweight,
+            )
+        )
+    }
+
+    // Ruby track timelines (identical RowSweepTimeline + spring-damper pipeline as mainTrack)
+    var rubyLineStart = lineStartMs
+    var rubyLineEnd = lineStartMs
+    for (box in allRubyBoxes) {
+        val s = box.syllable
+        if (rubyLineStart <= 0.0 || s.startTimeMs < rubyLineStart) rubyLineStart = min(rubyLineStart, s.startTimeMs)
+        val end = max(s.startTimeMs + max(0.0, s.durationMs), s.endTimeMs)
+        if (end > rubyLineEnd) rubyLineEnd = end
+    }
+    val rubyTotalFadeDur = max(1.0, rubyLineEnd - rubyLineStart)
+    val rubyTimelines = ArrayList<RowSweepTimeline>(rubyRowLists.size)
+    for (r in rubyRowLists.indices) {
+        val rBoxes = rubyRowLists[r]
+        if (rBoxes.isEmpty()) continue
+        val nextRowFirst = rubyRowLists.getOrNull(r + 1)?.firstOrNull()
+        val nextRowSnapMs = nextRowFirst?.syllable?.startTimeMs ?: Double.POSITIVE_INFINITY
+        rubyTimelines.add(
+            buildRowSweepTimeline(
+                rowIndex = r,
+                boxes = rBoxes,
+                fadeWidth = fadeWidth,
+                lineStartMs = rubyLineStart,
+                totalFadeDurationMs = rubyTotalFadeDur,
+                rowContainerWidth = flowWidth.toDouble(),
+                nextRowSnapMs = nextRowSnapMs,
+                isPronunciation = true,
+                applySpring = !lightweight,
+            )
+        )
+    }
+
+    val growGroups = HashMap<Int, GrowableWordGroup>()
+    if (!lightweight && !isBackground) {
+        val groupChars = HashMap<Int, ArrayList<Pair<Int, Double>>>()
+        val groupTiming = HashMap<Int, Pair<Double, Double>>()
+        for (box in allMainBoxes) {
+            if (!box.syllable.isGrowable || box.graphemes.isEmpty()) continue
+            val gid = box.syllable.wordGroupIdx
+            val list = groupChars.getOrPut(gid) { ArrayList() }
+            var localNonSpace = 0
+            for (g in box.graphemes) {
+                if (!g.isSpace) {
+                    list.add((box.syllable.charIndexOffset + localNonSpace) to (g.widthPx.toDouble() / max(1.0, fontSizePx)))
+                    localNonSpace++
+                }
+            }
+            if (!groupTiming.containsKey(gid)) {
+                groupTiming[gid] = box.wordGroupStartMs to box.wordGroupDurationMs
+            }
+        }
+        for ((gid, indexed) in groupChars) {
+            val timing = groupTiming[gid] ?: continue
+            if (indexed.isEmpty()) continue
+            indexed.sortBy { it.first }
+            val count = indexed.size
+            val widthsEm = DoubleArray(count) { indexed[it].second }
+            val rawDur = max(0.001, timing.second / 1000.0)
+            val phaseDur = min(3.0, rawDur)
+            val delay = min((0.4 * rawDur) / count, 0.4)
+            val hold = (2.0 * rawDur) / count
+            val wordSpanMs = ((count - 1) * delay + hold + phaseDur) * 1000.0
+            growGroups[gid] = GrowableWordGroup(
+                wordGroupIdx = gid,
+                startMs = timing.first,
+                durationMs = timing.second,
+                charWidthsEm = widthsEm,
+                wordSpanDurationMs = wordSpanMs,
+            )
+        }
+    }
+
+    val mainTrack = MeasuredTrackLayout(
+        rowsCount = mainRowLists.size,
+        totalHeightPx = runningY,
+        fadeWidthPx = fadeWidth,
+        boxes = allMainBoxes,
+        rows = mainTimelines,
+        growGroups = growGroups,
+        hasGrowable = growGroups.isNotEmpty(),
+        isRtl = isRtl,
+        isJoiningScript = isJoiningScript,
+    )
+    val rubyTrack = if (allRubyBoxes.isNotEmpty()) {
+        MeasuredTrackLayout(
+            rowsCount = rubyRowLists.size,
+            totalHeightPx = runningY,
+            fadeWidthPx = fadeWidth,
+            boxes = allRubyBoxes,
+            rows = rubyTimelines,
+            growGroups = emptyMap(),
+            hasGrowable = false,
+            isRtl = rubyIsRtl,
+            isJoiningScript = rubyIsJoining,
+        )
+    } else {
+        EmptyTrackLayout
+    }
+    return mainTrack to rubyTrack
+}
+
+/**
+ * Interleaves visual rows of main RTL/bidi lyrics with their corresponding romanization subrows,
+ * matching LyricsPlusRenderer._layoutAllRtlVisualRowRomanizations & YouLyLyricsView.qml rtlSubrowRepeater.
+ */
+private fun layoutInterleavedRtlTracks(
+    mainSyllables: List<YouLyTimedSyllable>,
+    translitSyllables: List<YouLyTimedSyllable>,
+    mainStyle: TextStyle,
+    subStyle: TextStyle,
+    textMeasurer: TextMeasurer,
+    flowWidth: Float,
+    padX: Float,
+    growPadX: Float,
+    subPadX: Float,
+    spaceWidthMain: Float,
+    spaceWidthSub: Float,
+    mainRowHeightPx: Float,
+    subRowHeightPx: Float,
+    fontSizePx: Float,
+    subFontSizePx: Float,
+    fadeWidth: Double,
+    lineStartMs: Double,
+    mainTargetRight: Boolean,
+    translitTargetRight: Boolean,
+    mainIsRtl: Boolean,
+    mainIsJoining: Boolean,
+    translitIsRtl: Boolean,
+    translitIsJoining: Boolean,
+    lightweight: Boolean,
+): Pair<MeasuredTrackLayout, MeasuredTrackLayout> {
+    val rawMain = layoutTrackSyllables(
+        syllables = mainSyllables,
+        isBackground = false,
+        isPronunciation = false,
+        track = 0,
+        style = mainStyle,
+        rubyStyle = null,
+        rubyGapPx = 0f,
+        textMeasurer = textMeasurer,
+        flowWidth = flowWidth,
+        padX = padX,
+        growPadX = growPadX,
+        spaceWidth = spaceWidthMain,
+        rowHeightPx = mainRowHeightPx,
+        fontSizePx = fontSizePx.toDouble(),
+        fadeWidth = fadeWidth,
+        lineStartMs = lineStartMs,
+        targetRight = mainTargetRight,
+        isRtl = mainIsRtl,
+        isJoiningScript = mainIsJoining,
+        lightweight = lightweight,
+    )
+    val rawTranslit = layoutTrackSyllables(
+        syllables = translitSyllables,
+        isBackground = false,
+        isPronunciation = true,
+        track = 2,
+        style = subStyle,
+        rubyStyle = null,
+        rubyGapPx = 0f,
+        textMeasurer = textMeasurer,
+        flowWidth = flowWidth,
+        padX = subPadX,
+        growPadX = subPadX,
+        spaceWidth = spaceWidthSub,
+        rowHeightPx = subRowHeightPx,
+        fontSizePx = subFontSizePx.toDouble(),
+        fadeWidth = fadeWidth,
+        lineStartMs = lineStartMs,
+        targetRight = translitTargetRight,
+        isRtl = translitIsRtl,
+        isJoiningScript = translitIsJoining,
+        lightweight = lightweight,
+    )
+    if (rawMain.boxes.isEmpty() || rawTranslit.boxes.isEmpty()) {
+        return rawMain to rawTranslit
+    }
+
+    val mainRowsByIdx = rawMain.boxes.groupBy { it.rowIndex }.toSortedMap()
+    val rowCount = mainRowsByIdx.size
+    val rowKeys = mainRowsByIdx.keys.toList()
+
+    val wgToVisualRow = HashMap<Int, Int>()
+    val rowTimeBounds = ArrayList<Pair<Double, Double>>(rowCount)
+    for ((vIdx, rKey) in rowKeys.withIndex()) {
+        val rBoxes = mainRowsByIdx[rKey].orEmpty()
+        var rStart = Double.POSITIVE_INFINITY
+        var rEnd = Double.NEGATIVE_INFINITY
+        for (b in rBoxes) {
+            wgToVisualRow[b.syllable.wordGroupIdx] = vIdx
+            if (b.syllable.startTimeMs < rStart) rStart = b.syllable.startTimeMs
+            val bEnd = max(b.syllable.startTimeMs + max(0.0, b.syllable.durationMs), b.syllable.endTimeMs)
+            if (bEnd > rEnd) rEnd = bEnd
+        }
+        rowTimeBounds.add(rStart to rEnd)
+    }
+
+    val subrowAssigned = Array(rowCount) { ArrayList<MeasuredSyllableBox>() }
+    for (tb in rawTranslit.boxes) {
+        val linkedWg = tb.syllable.linkedWordGroupIdx ?: tb.syllable.wordGroupIdx
+        val mappedRow = wgToVisualRow[linkedWg] ?: run {
+            val tMid = tb.syllable.startTimeMs + max(0.0, tb.syllable.durationMs) * 0.5
+            var bestRow = 0
+            var bestDist = Double.POSITIVE_INFINITY
+            for (vIdx in rowTimeBounds.indices) {
+                val (rs, re) = rowTimeBounds[vIdx]
+                if (tMid >= rs && tMid <= re) {
+                    bestRow = vIdx
+                    break
+                }
+                val dist = min(abs(tMid - rs), abs(tMid - re))
+                if (dist < bestDist) {
+                    bestDist = dist
+                    bestRow = vIdx
+                }
+            }
+            bestRow
+        }
+        subrowAssigned[mappedRow.coerceIn(0, rowCount - 1)].add(tb)
+    }
+
+    val subrowTopPad = round(fontSizePx * 0.1f)
+    val subrowBottomPad = round(fontSizePx * 0.25f)
+    val finalMainBoxes = ArrayList<MeasuredSyllableBox>(rawMain.boxes.size)
+    val finalMainRowLists = ArrayList<List<MeasuredSyllableBox>>(rowCount)
+    val finalTranslitBoxes = ArrayList<MeasuredSyllableBox>(rawTranslit.boxes.size)
+    val finalTranslitRowLists = ArrayList<List<MeasuredSyllableBox>>()
+    var runningY = 0f
+    var translitRowCounter = 0
+
+    for ((vIdx, rKey) in rowKeys.withIndex()) {
+        val mainRow = mainRowsByIdx[rKey].orEmpty()
+        val mainH = mainRow.maxOfOrNull { it.heightPx } ?: mainRowHeightPx
+        val shiftedMainRow = mainRow.map { it.copy(rowY = runningY) }
+        finalMainBoxes.addAll(shiftedMainRow)
+        finalMainRowLists.add(shiftedMainRow)
+        runningY += mainH
+
+        val subBoxes = subrowAssigned[vIdx]
+        if (subBoxes.isNotEmpty()) {
+            runningY += subrowTopPad
+            val subGroups = ArrayList<List<MeasuredSyllableBox>>()
+            var curSubGrp = ArrayList<MeasuredSyllableBox>()
+            var curSubGid: Int? = null
+            for (sb in subBoxes) {
+                if (curSubGid != null && sb.syllable.wordGroupIdx != curSubGid && curSubGrp.isNotEmpty()) {
+                    subGroups.add(curSubGrp)
+                    curSubGrp = ArrayList()
+                }
+                curSubGid = sb.syllable.wordGroupIdx
+                curSubGrp.add(sb)
+                if (sb.gapAfterPx > 0f || sb.syllable.isWordEnd) {
+                    subGroups.add(curSubGrp)
+                    curSubGrp = ArrayList()
+                    curSubGid = null
+                }
+            }
+            if (curSubGrp.isNotEmpty()) subGroups.add(curSubGrp)
+
+            val wrappedSubRows = ArrayList<MutableList<Pair<MeasuredSyllableBox, Float>>>()
+            var curSubRow = ArrayList<Pair<MeasuredSyllableBox, Float>>()
+            var cx = 0f
+            for (grp in subGroups) {
+                val grpAdv = grp.sumOf { (it.widthPx + it.gapAfterPx).toDouble() }.toFloat()
+                val grpVis = (grpAdv - grp.last().gapAfterPx).coerceAtLeast(0f)
+                if (curSubRow.isNotEmpty() && cx + grpVis > flowWidth) {
+                    wrappedSubRows.add(curSubRow)
+                    curSubRow = ArrayList()
+                    cx = 0f
+                }
+                for (sb in grp) {
+                    if (curSubRow.isNotEmpty() && cx + sb.widthPx > flowWidth) {
+                        wrappedSubRows.add(curSubRow)
+                        curSubRow = ArrayList()
+                        cx = 0f
+                    }
+                    curSubRow.add(sb to cx)
+                    cx += sb.widthPx + sb.gapAfterPx
+                }
+            }
+            if (curSubRow.isNotEmpty()) wrappedSubRows.add(curSubRow)
+
+            for (wSubRow in wrappedSubRows) {
+                val last = wSubRow.last()
+                val rowContentW = last.second + last.first.widthPx
+                val subH = wSubRow.maxOfOrNull { it.first.heightPx } ?: subRowHeightPx
+                val shift = if (translitTargetRight) max(0f, flowWidth - rowContentW) else 0f
+                val placedSubRow = ArrayList<MeasuredSyllableBox>(wSubRow.size)
+                for ((i, entry) in wSubRow.withIndex()) {
+                    val (sb, localX) = entry
+                    val alignedX = if (translitIsRtl) {
+                        (rowContentW - (localX + sb.widthPx)) + shift
+                    } else {
+                        localX + shift
+                    }
+                    val readingDist = localX.toDouble()
+                    val nextLocalX = wSubRow.getOrNull(i + 1)?.second?.toDouble()
+                    val spanW = if (nextLocalX != null) {
+                        max(sb.widthPx.toDouble(), nextLocalX - readingDist)
+                    } else {
+                        sb.widthPx.toDouble()
+                    }
+                    val placed = sb.copy(
+                        rowIndex = translitRowCounter,
+                        rowX = alignedX,
+                        rowY = runningY,
+                        readingDistPx = readingDist,
+                        spanWidthPx = spanW,
+                    )
+                    placedSubRow.add(placed)
+                    finalTranslitBoxes.add(placed)
+                }
+                finalTranslitRowLists.add(placedSubRow)
+                translitRowCounter++
+                runningY += subH
+            }
+        }
+        if (vIdx < rowCount - 1) {
+            runningY += subrowBottomPad
+        }
+    }
+
+    val mainTimelines = rawMain.rows.mapIndexed { idx, tl ->
+        tl.copy(boxes = finalMainRowLists.getOrElse(idx) { tl.boxes })
+    }
+
+    var tLineStart = lineStartMs
+    var tLineEnd = lineStartMs
+    for (box in finalTranslitBoxes) {
+        val s = box.syllable
+        if (tLineStart <= 0.0 || s.startTimeMs < tLineStart) tLineStart = min(tLineStart, s.startTimeMs)
+        val end = max(s.startTimeMs + max(0.0, s.durationMs), s.endTimeMs)
+        if (end > tLineEnd) tLineEnd = end
+    }
+    val tTotalFadeDur = max(1.0, tLineEnd - tLineStart)
+    val translitTimelines = ArrayList<RowSweepTimeline>(finalTranslitRowLists.size)
+    for (r in finalTranslitRowLists.indices) {
+        val rBoxes = finalTranslitRowLists[r]
+        if (rBoxes.isEmpty()) continue
+        val nextFirst = finalTranslitRowLists.getOrNull(r + 1)?.firstOrNull()
+        val nextSnap = nextFirst?.syllable?.startTimeMs ?: Double.POSITIVE_INFINITY
+        translitTimelines.add(
+            buildRowSweepTimeline(
+                rowIndex = r,
+                boxes = rBoxes,
+                fadeWidth = fadeWidth,
+                lineStartMs = tLineStart,
+                totalFadeDurationMs = tTotalFadeDur,
+                rowContainerWidth = flowWidth.toDouble(),
+                nextRowSnapMs = nextSnap,
+                isPronunciation = true,
+                applySpring = !lightweight,
+            )
+        )
+    }
+
+    val finalMain = rawMain.copy(
+        totalHeightPx = runningY,
+        boxes = finalMainBoxes,
+        rows = mainTimelines,
+    )
+    val finalTranslit = rawTranslit.copy(
+        rowsCount = finalTranslitRowLists.size,
+        totalHeightPx = runningY,
+        boxes = finalTranslitBoxes,
+        rows = translitTimelines,
+    )
+    return finalMain to finalTranslit
 }
 
 private data class SweepPiece(
@@ -1165,6 +2321,40 @@ private fun applySpringToRowTimeline(
     }
 
     return DoubleArray(outTimes.size) { outTimes[it] } to DoubleArray(outPos.size) { outPos[it] }
+}
+
+internal fun isRtlText(text: String): Boolean {
+    for (ch in text) {
+        val code = ch.code
+        if (code in 0x0590..0x08FF || code in 0xFB1D..0xFDFF || code in 0xFE70..0xFEFF) {
+            return true
+        }
+    }
+    return false
+}
+
+internal fun resolveSubtextRightAligned(
+    subText: String,
+    isRom: Boolean,
+    lineIsRtl: Boolean,
+    isRightAligned: Boolean,
+    isDualSide: Boolean,
+    isMixedDirection: Boolean,
+): Boolean {
+    val subRtl = isRtlText(subText)
+    val isMixedDual = isMixedDirection && isDualSide
+    if (isMixedDual) {
+        if (isRom && lineIsRtl) {
+            return if (isRightAligned) !subRtl else subRtl
+        }
+        return isRightAligned
+    }
+    if (isRom && isDualSide && lineIsRtl) {
+        return if (isRightAligned) subRtl else !subRtl
+    }
+    if (subRtl) return true
+    if (lineIsRtl) return !isRightAligned
+    return isRightAligned
 }
 
 private fun hasJoiningScript(text: String): Boolean {

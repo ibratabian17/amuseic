@@ -583,15 +583,16 @@ internal class YouLyEngine {
             }
             if (hasBgAnim) anyActiveAnim = true
 
-            val hasGapAnim = line.isGap && ((idx in openGapIndices && isActive) || gapExitWallMs.containsKey(idx))
+            val hasGapAnim = line.isGap && (idx in openGapIndices || gapExitWallMs.containsKey(idx))
             val alreadySettled = !isActive && !isCatchingUp && !hasBgAnim && !hasGapAnim && !lifecycleChanged && idx in resetLinesDone
             if (alreadySettled) continue
 
             val posClass = positionClassFor(idx, firstActive, lastActive, song.lines)
             val scrollTy = 0.0
 
-            // Gap dots matching lyrics.css:445-545, 858-878 & line.gapDots timestamps
-            var isGapOpen = false
+            // Gap dots matching lyrics.css:445-545, 858-878 & line.gapDots timestamps.
+            // Keep isGapOpen true for the entire 850ms exit window so height collapses synchronously with onLayoutShift.
+            val isGapOpen = line.isGap && idx in openGapIndices
             var gapOpacity = 0.0
             var gapLoopScale = 1.0
             var gapEndedScale = 0.0
@@ -599,7 +600,6 @@ internal class YouLyEngine {
 
             if (line.isGap) {
                 if (idx in openGapIndices && isActive) {
-                    isGapOpen = true
                     anyActiveAnim = true
                     val enterT0 = gapEnterWallMs[idx] ?: wallTimeMs
                     val el = max(0.0, wallTimeMs - enterT0)
@@ -647,8 +647,11 @@ internal class YouLyEngine {
                         for (d in 0 until 3) gapAlphas.add(1.0)
                     } else {
                         gapExitWallMs.remove(idx)
+                        if (isGapOpen) anyActiveAnim = true
                         lifecycleChanged = true
                     }
+                } else if (isGapOpen) {
+                    anyActiveAnim = true
                 }
             }
 
@@ -689,16 +692,20 @@ internal class YouLyEngine {
                 anyActiveAnim = true
                 resetLinesDone.remove(idx)
                 val deactArg = if (isActive) null else deact
-                evaluateTrackWords(measuredLine.mainTrack, line.isRtl, wordClockMs, lightweight, deactArg, wallTimeMs, lineWords)
-                evaluateTrackWords(measuredLine.bgTrack, line.isRtl, wordClockMs, true, deactArg, wallTimeMs, lineWords)
-                evaluateTrackWords(measuredLine.translitTrack, line.isRtl, wordClockMs, true, deactArg, wallTimeMs, lineWords)
-                evaluateTrackWords(measuredLine.bgTranslitTrack, line.isRtl, wordClockMs, true, deactArg, wallTimeMs, lineWords)
+                evaluateTrackWords(measuredLine.mainTrack, measuredLine.mainTrack.isRtl, wordClockMs, lightweight, deactArg, wallTimeMs, lineWords)
+                evaluateTrackWords(measuredLine.bgTrack, measuredLine.bgTrack.isRtl, wordClockMs, true, deactArg, wallTimeMs, lineWords)
+                evaluateTrackWords(measuredLine.translitTrack, measuredLine.translitTrack.isRtl, wordClockMs, true, deactArg, wallTimeMs, lineWords)
+                evaluateTrackWords(measuredLine.bgTranslitTrack, measuredLine.bgTranslitTrack.isRtl, wordClockMs, true, deactArg, wallTimeMs, lineWords)
+                evaluateTrackWords(measuredLine.rubyTrack, measuredLine.rubyTrack.isRtl, wordClockMs, true, deactArg, wallTimeMs, lineWords)
+                evaluateTrackWords(measuredLine.bgRubyTrack, measuredLine.bgRubyTrack.isRtl, wordClockMs, true, deactArg, wallTimeMs, lineWords)
             } else if (idx !in resetLinesDone) {
                 resetLinesDone.add(idx)
-                resetTrackWords(measuredLine.mainTrack, line.isRtl, lineWords)
-                resetTrackWords(measuredLine.bgTrack, line.isRtl, lineWords)
-                resetTrackWords(measuredLine.translitTrack, line.isRtl, lineWords)
-                resetTrackWords(measuredLine.bgTranslitTrack, line.isRtl, lineWords)
+                resetTrackWords(measuredLine.mainTrack, measuredLine.mainTrack.isRtl, lineWords)
+                resetTrackWords(measuredLine.bgTrack, measuredLine.bgTrack.isRtl, lineWords)
+                resetTrackWords(measuredLine.translitTrack, measuredLine.translitTrack.isRtl, lineWords)
+                resetTrackWords(measuredLine.bgTranslitTrack, measuredLine.bgTranslitTrack.isRtl, lineWords)
+                resetTrackWords(measuredLine.rubyTrack, measuredLine.rubyTrack.isRtl, lineWords)
+                resetTrackWords(measuredLine.bgRubyTrack, measuredLine.bgRubyTrack.isRtl, lineWords)
             }
         }
 

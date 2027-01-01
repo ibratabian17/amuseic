@@ -177,10 +177,17 @@ internal class YouLyScrollStagger(
     }
 }
 
-internal fun buildYouLyLinesBefore(items: List<MeasuredLineLayout>): IntArray {
-    val out = IntArray(items.size + 1)
+internal fun buildYouLyLinesBefore(
+    items: List<MeasuredLineLayout>,
+    hasFooter: Boolean = false,
+): IntArray {
+    val extra = if (hasFooter) 1 else 0
+    val out = IntArray(items.size + 1 + extra)
     for (i in items.indices) {
         out[i + 1] = out[i] + if (!items[i].line.isGap && !items[i].line.isMetadata) 1 else 0
+    }
+    if (hasFooter) {
+        out[items.size + 1] = out[items.size] + 1
     }
     return out
 }

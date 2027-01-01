@@ -231,6 +231,11 @@ data class NowPlayingUi(
     val hasTransliterations: Boolean = false,
     val showTranslation: Boolean = false,
     val showTransliteration: Boolean = false,
+    val lyricsProvider: String = "",
+    val lyricsSource: String = "",
+    val lyricsSourceUrl: String = "",
+    val lyricsCurator: String = "",
+    val lyricsCuratorUrl: String = "",
     val lyricsSongwriters: List<String> = emptyList(),
     val lyricsLines: List<LyricLineUi> = emptyList(),
     val youlyPayloadJson: String = "",
@@ -387,35 +392,21 @@ data class AmuseicUiState(
     val previousRoute: String?
         get() = if (canGoBack) backStack.lastOrNull() else null
 
-    val activePage: RoutePageUi?
-        get() {
-            val route = if (currentTab == NavTab.Search && activeSearchRoute != null) {
-                activeSearchRoute
-            } else {
-                currentRoute
-            }
-            return pages[route]
+    val effectiveRoute: String
+        get() = if (currentRoute.substringBefore("?").trimEnd('/') == "/search" && activeSearchRoute != null) {
+            activeSearchRoute
+        } else {
+            currentRoute
         }
+
+    val activePage: RoutePageUi?
+        get() = pages[effectiveRoute]
 
     val isCurrentRouteLoading: Boolean
-        get() {
-            val route = if (currentTab == NavTab.Search && activeSearchRoute != null) {
-                activeSearchRoute
-            } else {
-                currentRoute
-            }
-            return loadingRoutes.contains(route)
-        }
+        get() = loadingRoutes.contains(effectiveRoute)
 
     val currentRouteError: String?
-        get() {
-            val route = if (currentTab == NavTab.Search && activeSearchRoute != null) {
-                activeSearchRoute
-            } else {
-                currentRoute
-            }
-            return routeErrors[route]
-        }
+        get() = routeErrors[effectiveRoute]
 }
 
 private val ROOT_TAB_ROUTES = setOf("/home", "/new", "/radio", "/library", "/search", "")
@@ -630,13 +621,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refreshCurrentRoute() {
-        val state = _uiState.value
-        val route = if (state.currentTab == NavTab.Search && state.activeSearchRoute != null) {
-            state.activeSearchRoute
-        } else {
-            state.currentRoute
-        }
-        loadRoute(route, force = true)
+        loadRoute(_uiState.value.effectiveRoute, force = true)
     }
 
     fun setSearchActive(active: Boolean) {
@@ -1008,7 +993,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             val sameTrack = existing?.track?.id == track.id
             state.copy(
                 queue = nextQueue,
-                nowPlaying = (existing ?: NowPlayingUi(track = track)).copy(
+                nowPlaying = (existing ?: NowPlayingUi(
+                    track = track,
+                    showTranslation = state.settings.lyricsShowTranslation,
+                    showTransliteration = state.settings.lyricsShowTransliteration,
+                )).copy(
                     track = track,
                     isPlaying = false,
                     isLoading = true,
@@ -1018,6 +1007,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     lyricsSynced = if (sameTrack) existing.lyricsSynced else false,
                     hasTranslations = if (sameTrack) existing.hasTranslations else false,
                     hasTransliterations = if (sameTrack) existing.hasTransliterations else false,
+                    lyricsProvider = if (sameTrack) existing.lyricsProvider else "",
+                    lyricsSource = if (sameTrack) existing.lyricsSource else "",
+                    lyricsSourceUrl = if (sameTrack) existing.lyricsSourceUrl else "",
+                    lyricsCurator = if (sameTrack) existing.lyricsCurator else "",
+                    lyricsCuratorUrl = if (sameTrack) existing.lyricsCuratorUrl else "",
                     lyricsSongwriters = if (sameTrack) existing.lyricsSongwriters else emptyList(),
                     lyricsLines = if (sameTrack) existing.lyricsLines else emptyList(),
                     youlyPayloadJson = if (sameTrack) existing.youlyPayloadJson else "",
@@ -1039,7 +1033,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             val sameTrack = existing?.track?.id == firstPlayable.id
             state.copy(
                 queue = tracks,
-                nowPlaying = (existing ?: NowPlayingUi(track = firstPlayable)).copy(
+                nowPlaying = (existing ?: NowPlayingUi(
+                    track = firstPlayable,
+                    showTranslation = state.settings.lyricsShowTranslation,
+                    showTransliteration = state.settings.lyricsShowTransliteration,
+                )).copy(
                     track = firstPlayable,
                     isPlaying = false,
                     isLoading = true,
@@ -1050,6 +1048,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     lyricsSynced = if (sameTrack) existing.lyricsSynced else false,
                     hasTranslations = if (sameTrack) existing.hasTranslations else false,
                     hasTransliterations = if (sameTrack) existing.hasTransliterations else false,
+                    lyricsProvider = if (sameTrack) existing.lyricsProvider else "",
+                    lyricsSource = if (sameTrack) existing.lyricsSource else "",
+                    lyricsSourceUrl = if (sameTrack) existing.lyricsSourceUrl else "",
+                    lyricsCurator = if (sameTrack) existing.lyricsCurator else "",
+                    lyricsCuratorUrl = if (sameTrack) existing.lyricsCuratorUrl else "",
                     lyricsSongwriters = if (sameTrack) existing.lyricsSongwriters else emptyList(),
                     lyricsLines = if (sameTrack) existing.lyricsLines else emptyList(),
                     youlyPayloadJson = if (sameTrack) existing.youlyPayloadJson else "",
@@ -1071,7 +1074,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             val sameTrack = existing?.track?.id == first.id
             state.copy(
                 queue = playable,
-                nowPlaying = (existing ?: NowPlayingUi(track = first)).copy(
+                nowPlaying = (existing ?: NowPlayingUi(
+                    track = first,
+                    showTranslation = state.settings.lyricsShowTranslation,
+                    showTransliteration = state.settings.lyricsShowTransliteration,
+                )).copy(
                     track = first,
                     isPlaying = false,
                     isLoading = true,
@@ -1082,6 +1089,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     lyricsSynced = if (sameTrack) existing.lyricsSynced else false,
                     hasTranslations = if (sameTrack) existing.hasTranslations else false,
                     hasTransliterations = if (sameTrack) existing.hasTransliterations else false,
+                    lyricsProvider = if (sameTrack) existing.lyricsProvider else "",
+                    lyricsSource = if (sameTrack) existing.lyricsSource else "",
+                    lyricsSourceUrl = if (sameTrack) existing.lyricsSourceUrl else "",
+                    lyricsCurator = if (sameTrack) existing.lyricsCurator else "",
+                    lyricsCuratorUrl = if (sameTrack) existing.lyricsCuratorUrl else "",
                     lyricsSongwriters = if (sameTrack) existing.lyricsSongwriters else emptyList(),
                     lyricsLines = if (sameTrack) existing.lyricsLines else emptyList(),
                     youlyPayloadJson = if (sameTrack) existing.youlyPayloadJson else "",
@@ -2400,7 +2412,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                         _uiState.update { state ->
                             val existing = state.nowPlaying
                             val sameTrack = existing?.track?.id == track.id
-                            val updated = (existing ?: NowPlayingUi(track = track)).copy(
+                            val updated = (existing ?: NowPlayingUi(
+                                track = track,
+                                showTranslation = state.settings.lyricsShowTranslation,
+                                showTransliteration = state.settings.lyricsShowTransliteration,
+                            )).copy(
                                 track = track,
                                 isPlaying = isPlaying,
                                 isLoading = isLoading,
@@ -2418,6 +2434,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                                 lyricsSynced = if (sameTrack) existing.lyricsSynced else false,
                                 hasTranslations = if (sameTrack) existing.hasTranslations else false,
                                 hasTransliterations = if (sameTrack) existing.hasTransliterations else false,
+                                lyricsProvider = if (sameTrack) existing.lyricsProvider else "",
+                                lyricsSource = if (sameTrack) existing.lyricsSource else "",
+                                lyricsSourceUrl = if (sameTrack) existing.lyricsSourceUrl else "",
+                                lyricsCurator = if (sameTrack) existing.lyricsCurator else "",
+                                lyricsCuratorUrl = if (sameTrack) existing.lyricsCuratorUrl else "",
                                 lyricsSongwriters = if (sameTrack) existing.lyricsSongwriters else emptyList(),
                                 lyricsLines = if (sameTrack) existing.lyricsLines else emptyList(),
                                 youlyPayloadJson = if (sameTrack) existing.youlyPayloadJson else "",
@@ -2508,6 +2529,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     }
                     "lyricsData" -> {
                         val songId = obj.str("song_id")
+                        val provider = obj.str("provider")
+                        val lyricsSource = obj.str("lyrics_source")
+                        val lyricsSourceUrl = obj.str("lyrics_source_url")
+                        val lyricsCurator = obj.str("lyrics_curator")
+                        val lyricsCuratorUrl = obj.str("lyrics_curator_url")
                         val synced = obj.bool("is_synced")
                         val hasTrans = obj.bool("has_translations")
                         val hasTranslit = obj.bool("has_transliterations")
@@ -2553,6 +2579,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                                     lyricsSynced = synced,
                                     hasTranslations = hasTrans,
                                     hasTransliterations = hasTranslit,
+                                    lyricsProvider = provider,
+                                    lyricsSource = lyricsSource,
+                                    lyricsSourceUrl = lyricsSourceUrl,
+                                    lyricsCurator = lyricsCurator,
+                                    lyricsCuratorUrl = lyricsCuratorUrl,
                                     lyricsSongwriters = songwriters,
                                     lyricsLines = lines,
                                     youlyPayloadJson = youlyPayloadJson,

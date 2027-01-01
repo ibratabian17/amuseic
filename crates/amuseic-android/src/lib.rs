@@ -10,7 +10,10 @@ use amuseic_engine::integrations::{IntegrationConfig, TrackSnapshot, shared_inte
 use amuseic_engine::library_sync::{
     reset_library_sync, spawn_library_sync, spawn_library_sync_after_change,
 };
-use amuseic_engine::lyrics::{LyricsLoadOutcome, LyricsLoadRequest, load_lyrics};
+use amuseic_engine::lyrics::{
+    LyricsLoadOutcome, LyricsLoadRequest, load_lyrics, merge_translation, merge_transliteration,
+    needs_transliteration_fetch, romanize_track_lyrics, translate_track_lyrics,
+};
 use amuseic_engine::page::{LIBRARY_SONGS_WINDOW, load_route_page};
 use amuseic_engine::platform::{PlatformContext, init_platform};
 use amuseic_engine::player::{self, RESTRICT_MUSIC_VIDEOS, is_music_video_track};
@@ -18,8 +21,8 @@ use amuseic_engine::settings::CoreSettings;
 use amuseic_engine::state::{
     current_locale, load_persisted_playback_state, mark_session_boot_ready,
     save_persisted_playback_state, search_history_file_path, set_shared_storefront,
-    settings_file_path, shared_client, shared_controller, shared_hls_backend,
-    shared_library_store, shared_runtime, shared_storekit, sync_storefront_supported_languages,
+    settings_file_path, shared_client, shared_controller, shared_hls_backend, shared_library_store,
+    shared_runtime, shared_storekit, sync_storefront_supported_languages,
 };
 use amuseic_lyrics::youly::model::from_parsed_lyrics;
 use amuseic_lyrics::{LyricsTiming, ParsedLyrics};
@@ -38,6 +41,18 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static LYRICS_LOAD_GEN: AtomicU64 = AtomicU64::new(0);
+
+struct AndroidLyricsState {
+    song_id: String,
+    provider: String,
+    parsed: ParsedLyrics,
+}
+
+static CURRENT_LYRICS: OnceLock<Mutex<Option<AndroidLyricsState>>> = OnceLock::new();
+
+fn current_lyrics_store() -> &'static Mutex<Option<AndroidLyricsState>> {
+    CURRENT_LYRICS.get_or_init(|| Mutex::new(None))
+}
 use std::sync::{Arc, Mutex, Once, OnceLock};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -226,6 +241,14 @@ pub enum AndroidCommand {
     },
     LoadLyrics {
         song_id: String,
+    },
+    RequestLyricsTranslation {
+        #[serde(default)]
+        force_reload: bool,
+    },
+    RequestLyricsTransliteration {
+        #[serde(default)]
+        force_reload: bool,
     },
     UpdateSettings {
         #[serde(default)]
@@ -550,6 +573,10 @@ pub enum AndroidEventDto {
     LyricsData {
         song_id: String,
         provider: String,
+        lyrics_source: String,
+        lyrics_source_url: String,
+        lyrics_curator: String,
+        lyrics_curator_url: String,
         is_synced: bool,
         has_translations: bool,
         has_transliterations: bool,
@@ -868,7 +895,10 @@ fn apply_settings_to_controller(settings: &CoreSettings) {
     let use_listening_history = settings.use_listening_history;
     let song_cache_enabled = settings.song_cache_enabled;
     let song_cache_max_bytes = settings.song_cache_max_mb.saturating_mul(1024 * 1024);
-    RESTRICT_MUSIC_VIDEOS.store(settings.restrictions_restrict_music_videos, Ordering::Release);
+    RESTRICT_MUSIC_VIDEOS.store(
+        settings.restrictions_restrict_music_videos,
+        Ordering::Release,
+    );
     let crossfade = CrossfadeConfig {
         mode: match settings.crossfade_mode.as_str() {
             "off" => CrossfadeMode::Off,
@@ -974,6 +1004,13 @@ struct SettingsPatch {
 
 fn update_settings(patch: SettingsPatch) {
     let mut locale_changed = false;
+    let reload_lyrics = patch.lyrics_preferred_provider.is_some()
+        || patch.lyrics_provider_order.is_some()
+        || patch.lyrics_external_enabled.is_some()
+        || patch.lyrics_prefer_external.is_some();
+    let show_tr_enabled = patch.lyrics_show_translation == Some(true);
+    let show_tl_enabled = patch.lyrics_show_transliteration == Some(true);
+    let offline_rom_enabled = patch.lyrics_offline_romanization == Some(true);
     let snapshot = {
         let mut guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(q) = patch.audio_quality {
@@ -1161,6 +1198,38 @@ fn update_settings(patch: SettingsPatch) {
     }
     apply_settings_to_controller(&snapshot);
     emit_settings_state(&snapshot);
+    let current_song_info = {
+        let guard = current_lyrics_store()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map(|st| {
+            let cfg = current_lyrics_config(&snapshot);
+            (
+                st.song_id.clone(),
+                !st.parsed.lines.is_empty(),
+                st.parsed.has_translations,
+                needs_transliteration_fetch(&st.parsed, &cfg),
+            )
+        })
+    };
+    if let Some((song_id, has_lines, has_tr, needs_tl)) = current_song_info {
+        if reload_lyrics {
+            spawn_load_lyrics(song_id);
+        } else if has_lines && snapshot.lyrics_offline_romanization {
+            if snapshot.lyrics_show_translation
+                && (show_tr_enabled || offline_rom_enabled)
+                && (!has_tr || snapshot.lyrics_override_translate_target)
+            {
+                spawn_request_translation(false);
+            }
+            if snapshot.lyrics_show_transliteration
+                && (show_tl_enabled || offline_rom_enabled)
+                && needs_tl
+            {
+                spawn_request_transliteration(false);
+            }
+        }
+    }
 }
 
 fn push_android_event(dto: AndroidEventDto) {
@@ -1233,11 +1302,7 @@ fn start_event_pump() {
     });
 }
 
-fn spawn_track_metadata_hydration(
-    track_id: String,
-    track_kind: String,
-    album_id: String,
-) {
+fn spawn_track_metadata_hydration(track_id: String, track_kind: String, album_id: String) {
     if track_id.is_empty() || track_id.starts_with("daap.") {
         return;
     }
@@ -1386,9 +1451,21 @@ fn start_playback_pump() {
                         }
                     });
                     let track_changed = !snap.track_id.is_empty() && snap.track_id != last_track_id;
-                    let next_tid = if track_changed { snap.track_id.clone() } else { String::new() };
-                    let next_kind = if track_changed { snap.track_kind.clone() } else { String::new() };
-                    let next_album_id = if track_changed { snap.track_album_id.clone() } else { String::new() };
+                    let next_tid = if track_changed {
+                        snap.track_id.clone()
+                    } else {
+                        String::new()
+                    };
+                    let next_kind = if track_changed {
+                        snap.track_kind.clone()
+                    } else {
+                        String::new()
+                    };
+                    let next_album_id = if track_changed {
+                        snap.track_album_id.clone()
+                    } else {
+                        String::new()
+                    };
                     push_android_event(AndroidEventDto::PlaybackSnapshot {
                         snapshot: Box::new(snap),
                     });
@@ -1897,36 +1974,194 @@ fn build_youly_payload_json(parsed: &ParsedLyrics) -> String {
     serde_json::to_string(&assembled).unwrap_or_else(|_| "{}".to_owned())
 }
 
+fn current_lyrics_config(guard: &CoreSettings) -> LyricsConfig {
+    LyricsConfig {
+        lyrics_provider_order: guard.lyrics_provider_order.clone(),
+        lyrics_source_order: guard.lyrics_source_order.clone(),
+        custom_kpoe_url: guard.lyrics_custom_kpoe_url.clone(),
+        prefer_unison_video: guard.lyrics_prefer_unison_video,
+        cache_strategy: guard.lyrics_cache_strategy.clone(),
+        translation_provider: guard.lyrics_translation_provider.clone(),
+        romanization_provider: guard.lyrics_romanization_provider.clone(),
+        transliteration_target_script: guard.lyrics_transliteration_target_script.clone(),
+        override_translate_target: guard.lyrics_override_translate_target,
+        custom_translate_target: guard.lyrics_custom_translate_target.clone(),
+        gemini_api_key: guard.lyrics_gemini_api_key.clone(),
+        gemini_model: guard.lyrics_gemini_model.clone(),
+        gemini_romanization_model: guard.lyrics_gemini_romanization_model.clone(),
+        open_router_api_key: guard.lyrics_open_router_api_key.clone(),
+        open_router_model: guard.lyrics_open_router_model.clone(),
+        deepl_api_key: guard.lyrics_deepl_api_key.clone(),
+        override_gemini_prompt: guard.lyrics_override_gemini_prompt,
+        custom_gemini_prompt: guard.lyrics_custom_gemini_prompt.clone(),
+        override_gemini_romanize_prompt: guard.lyrics_override_gemini_romanize_prompt,
+        custom_gemini_romanize_prompt: guard.lyrics_custom_gemini_romanize_prompt.clone(),
+    }
+}
+
+fn emit_parsed_lyrics(song_id: String, provider: String, parsed: ParsedLyrics) {
+    let youly_payload_json = build_youly_payload_json(&parsed);
+    let is_synced = parsed.lines.iter().any(|l| l.end_ms > l.begin_ms);
+    let has_translations = parsed.has_translations;
+    let has_transliterations = parsed.has_transliterations;
+    let songwriters = parsed.songwriters;
+    let lyrics_source = parsed.source_name.unwrap_or_default();
+    let lyrics_source_url = parsed.source_url.unwrap_or_default();
+    let lyrics_curator = parsed.curator_name.unwrap_or_default();
+    let lyrics_curator_url = parsed.curator_url.unwrap_or_default();
+    let lines = parsed
+        .lines
+        .into_iter()
+        .map(|l| LyricLineDto {
+            begin_ms: l.begin_ms,
+            end_ms: l.end_ms,
+            text: l.content,
+            align_right: l.align_right,
+            words: l
+                .words
+                .into_iter()
+                .map(|w| LyricWordDto {
+                    begin_ms: w.begin_ms,
+                    end_ms: w.end_ms,
+                    content: w.content,
+                    has_trailing_whitespace: w.has_trailing_whitespace,
+                })
+                .collect(),
+            translation: l.translation,
+            transliteration: l.transliteration_text,
+        })
+        .collect();
+    push_android_event(AndroidEventDto::LyricsData {
+        song_id,
+        provider,
+        lyrics_source,
+        lyrics_source_url,
+        lyrics_curator,
+        lyrics_curator_url,
+        is_synced,
+        has_translations,
+        has_transliterations,
+        songwriters,
+        lines,
+        youly_payload_json,
+    });
+}
+
+fn spawn_request_translation(force_reload: bool) {
+    let snapshot = {
+        let guard = current_lyrics_store()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .map(|st| (st.song_id.clone(), st.provider.clone(), st.parsed.clone()))
+    };
+    let Some((song_id, provider, parsed)) = snapshot else {
+        return;
+    };
+    if parsed.lines.is_empty() {
+        return;
+    }
+    let load_gen = LYRICS_LOAD_GEN.load(Ordering::Acquire);
+    let (offline_rom, cfg) = {
+        let guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+        (
+            guard.lyrics_offline_romanization,
+            current_lyrics_config(&guard),
+        )
+    };
+    if !offline_rom {
+        return;
+    }
+    shared_runtime().spawn(async move {
+        let res = translate_track_lyrics(&parsed, &song_id, &provider, &cfg, force_reload).await;
+        if LYRICS_LOAD_GEN.load(Ordering::Acquire) != load_gen {
+            return;
+        }
+        if let Ok(translated) = res {
+            let merged_to_emit = {
+                let mut guard = current_lyrics_store()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let Some(st) = guard.as_mut() else {
+                    return;
+                };
+                if st.song_id != song_id {
+                    return;
+                }
+                merge_translation(&mut st.parsed, translated);
+                (st.provider.clone(), st.parsed.clone())
+            };
+            emit_parsed_lyrics(song_id, merged_to_emit.0, merged_to_emit.1);
+        }
+    });
+}
+
+fn spawn_request_transliteration(force_reload: bool) {
+    let snapshot = {
+        let guard = current_lyrics_store()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .map(|st| (st.song_id.clone(), st.provider.clone(), st.parsed.clone()))
+    };
+    let Some((song_id, provider, parsed)) = snapshot else {
+        return;
+    };
+    if parsed.lines.is_empty() {
+        return;
+    }
+    let load_gen = LYRICS_LOAD_GEN.load(Ordering::Acquire);
+    let (offline_rom, cfg) = {
+        let guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+        (
+            guard.lyrics_offline_romanization,
+            current_lyrics_config(&guard),
+        )
+    };
+    if !offline_rom {
+        return;
+    }
+    shared_runtime().spawn(async move {
+        let res = romanize_track_lyrics(&parsed, &song_id, &provider, &cfg, force_reload).await;
+        if LYRICS_LOAD_GEN.load(Ordering::Acquire) != load_gen {
+            return;
+        }
+        if let Ok(romanized) = res {
+            let merged_to_emit = {
+                let mut guard = current_lyrics_store()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let Some(st) = guard.as_mut() else {
+                    return;
+                };
+                if st.song_id != song_id {
+                    return;
+                }
+                merge_transliteration(&mut st.parsed, romanized);
+                (st.provider.clone(), st.parsed.clone())
+            };
+            emit_parsed_lyrics(song_id, merged_to_emit.0, merged_to_emit.1);
+        }
+    });
+}
+
 fn spawn_load_lyrics(song_id: String) {
     if song_id.trim().is_empty() {
         return;
     }
     let load_gen = LYRICS_LOAD_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    {
+        let mut guard = current_lyrics_store()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+    }
     let requested_song_id = song_id.clone();
     let (source_mode, external_enabled, prefer_external, offline_romanization, lyrics_config) = {
         let guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
-        let cfg = LyricsConfig {
-            lyrics_provider_order: guard.lyrics_provider_order.clone(),
-            lyrics_source_order: guard.lyrics_source_order.clone(),
-            custom_kpoe_url: guard.lyrics_custom_kpoe_url.clone(),
-            prefer_unison_video: guard.lyrics_prefer_unison_video,
-            cache_strategy: guard.lyrics_cache_strategy.clone(),
-            translation_provider: guard.lyrics_translation_provider.clone(),
-            romanization_provider: guard.lyrics_romanization_provider.clone(),
-            transliteration_target_script: guard.lyrics_transliteration_target_script.clone(),
-            override_translate_target: guard.lyrics_override_translate_target,
-            custom_translate_target: guard.lyrics_custom_translate_target.clone(),
-            gemini_api_key: guard.lyrics_gemini_api_key.clone(),
-            gemini_model: guard.lyrics_gemini_model.clone(),
-            gemini_romanization_model: guard.lyrics_gemini_romanization_model.clone(),
-            open_router_api_key: guard.lyrics_open_router_api_key.clone(),
-            open_router_model: guard.lyrics_open_router_model.clone(),
-            deepl_api_key: guard.lyrics_deepl_api_key.clone(),
-            override_gemini_prompt: guard.lyrics_override_gemini_prompt,
-            custom_gemini_prompt: guard.lyrics_custom_gemini_prompt.clone(),
-            override_gemini_romanize_prompt: guard.lyrics_override_gemini_romanize_prompt,
-            custom_gemini_romanize_prompt: guard.lyrics_custom_gemini_romanize_prompt.clone(),
-        };
+        let cfg = current_lyrics_config(&guard);
         let mode = if guard.lyrics_preferred_provider.trim().is_empty() {
             "auto".to_owned()
         } else {
@@ -1961,48 +2196,51 @@ fn spawn_load_lyrics(song_id: String) {
                 provider,
                 parsed,
             } => {
-                let youly_payload_json = build_youly_payload_json(&parsed);
-                let is_synced = parsed.lines.iter().any(|l| l.end_ms > l.begin_ms);
-                let has_translations = parsed.has_translations;
-                let has_transliterations = parsed.has_transliterations;
-                let songwriters = parsed.songwriters;
-                let lines = parsed
-                    .lines
-                    .into_iter()
-                    .map(|l| LyricLineDto {
-                        begin_ms: l.begin_ms,
-                        end_ms: l.end_ms,
-                        text: l.content,
-                        align_right: l.align_right,
-                        words: l
-                            .words
-                            .into_iter()
-                            .map(|w| LyricWordDto {
-                                begin_ms: w.begin_ms,
-                                end_ms: w.end_ms,
-                                content: w.content,
-                                has_trailing_whitespace: w.has_trailing_whitespace,
-                            })
-                            .collect(),
-                        translation: l.translation,
-                        transliteration: l.transliteration_text,
-                    })
-                    .collect();
-                push_android_event(AndroidEventDto::LyricsData {
-                    song_id: requested_song_id,
-                    provider,
-                    is_synced,
-                    has_translations,
-                    has_transliterations,
-                    songwriters,
-                    lines,
-                    youly_payload_json,
-                });
+                {
+                    let mut guard = current_lyrics_store()
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    *guard = Some(AndroidLyricsState {
+                        song_id: requested_song_id.clone(),
+                        provider: provider.clone(),
+                        parsed: parsed.clone(),
+                    });
+                }
+                let has_lines = !parsed.lines.is_empty();
+                let has_tr = parsed.has_translations;
+                let (show_tr, show_tl, offline_rom, cfg) = {
+                    let guard = shared_settings().lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        guard.lyrics_show_translation,
+                        guard.lyrics_show_transliteration,
+                        guard.lyrics_offline_romanization,
+                        current_lyrics_config(&guard),
+                    )
+                };
+                let need_tl = has_lines
+                    && offline_rom
+                    && show_tl
+                    && needs_transliteration_fetch(&parsed, &cfg);
+                let need_tr = has_lines
+                    && offline_rom
+                    && show_tr
+                    && (!has_tr || cfg.override_translate_target);
+                emit_parsed_lyrics(requested_song_id, provider, parsed);
+                if need_tr {
+                    spawn_request_translation(false);
+                }
+                if need_tl {
+                    spawn_request_transliteration(false);
+                }
             }
             LyricsLoadOutcome::NotFound | LyricsLoadOutcome::Error(_) => {
                 push_android_event(AndroidEventDto::LyricsData {
                     song_id: requested_song_id,
                     provider: String::new(),
+                    lyrics_source: String::new(),
+                    lyrics_source_url: String::new(),
+                    lyrics_curator: String::new(),
+                    lyrics_curator_url: String::new(),
                     is_synced: false,
                     has_translations: false,
                     has_transliterations: false,
@@ -2564,7 +2802,8 @@ fn spawn_save_social_profile(
         }
 
         let id_refs: Vec<&str> = shared_playlist_ids.iter().map(String::as_str).collect();
-        if let Err(err) = extended_endpoints::update_shared_playlists(&client, &lang, &id_refs).await
+        if let Err(err) =
+            extended_endpoints::update_shared_playlists(&client, &lang, &id_refs).await
         {
             emit_action_result(
                 "saveSocialProfile",
@@ -2903,6 +3142,12 @@ pub fn handle_command(cmd: AndroidCommand) {
         } => spawn_play_tracks(tracks, start_index, shuffled, context_title),
         AndroidCommand::PlayQueueIndex { index } => spawn_play_queue_index(index),
         AndroidCommand::LoadLyrics { song_id } => spawn_load_lyrics(song_id),
+        AndroidCommand::RequestLyricsTranslation { force_reload } => {
+            spawn_request_translation(force_reload);
+        }
+        AndroidCommand::RequestLyricsTransliteration { force_reload } => {
+            spawn_request_transliteration(force_reload);
+        }
         AndroidCommand::UpdateSettings {
             audio_quality,
             sound_check,
@@ -3097,10 +3342,8 @@ pub fn handle_command(cmd: AndroidCommand) {
         }
         AndroidCommand::SaveSearchHistory { history_json } => {
             if let Some(path) = search_history_file_path() {
-                let _ = amuseic_engine::external_lyrics::atomic_write(
-                    &path,
-                    history_json.as_bytes(),
-                );
+                let _ =
+                    amuseic_engine::external_lyrics::atomic_write(&path, history_json.as_bytes());
             }
         }
         AndroidCommand::RemoveQueueItem { index } => {
@@ -3596,7 +3839,7 @@ mod tests {
             r#"{"type":"addPin","id":"l.123"}"#,
             r#"{"type":"removePin","id":"l.123"}"#,
             r#"{"type":"loadLibrarySongsWindow","offset":100,"sort_key":"dateAdded","ascending":false}"#,
-            r#"{"type":"loadSocialProfileEditor"}"#, 
+            r#"{"type":"loadSocialProfileEditor"}"#,
             r#"{"type":"saveSocialProfile","name":"Alice","handle":"alice","is_private":false,"hide_listening_to":false,"shared_playlist_ids":["p.1"],"avatar_mode":"keep","avatar_image_path":""}"#,
             r#"{"type":"uploadPlaylistArtwork","playlist_id":"p.1","playlist_name":"Roadtrip","image_path":"/tmp/cover.jpg"}"#,
             r#"{"type":"setPlaylistCoverRecipe","playlist_id":"p.1","playlist_name":"Roadtrip","recipe_id":9,"palette_json":"{\"color1\":\"F5F5F5\",\"color2\":\"FF33BF\",\"color3\":\"FA233B\",\"color4\":\"990006\",\"textColor\":\"FFFFFF\"}"}"#,
@@ -3615,6 +3858,10 @@ mod tests {
         let lyrics = AndroidEventDto::LyricsData {
             song_id: "123".into(),
             provider: "apple".into(),
+            lyrics_source: "Apple Music".into(),
+            lyrics_source_url: String::new(),
+            lyrics_curator: String::new(),
+            lyrics_curator_url: String::new(),
             is_synced: true,
             has_translations: true,
             has_transliterations: true,
