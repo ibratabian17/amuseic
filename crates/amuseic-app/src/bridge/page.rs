@@ -1,7 +1,8 @@
 use super::qobject;
 use super::state::{
-    current_locale, log_error, mock_auth_state, shared_client, shared_hls_backend,
-    shared_library_store, shared_runtime, wait_for_session_boot,
+    current_locale, is_mock_auth_enabled, log_error, mock_auth_state, shared_client,
+    shared_hls_backend, shared_library_store, shared_runtime, shared_storekit,
+    wait_for_session_boot,
 };
 use amuseic_api::endpoints;
 use amuseic_core::models::{LockupItem, PageData, ShelfSection, TrackItem};
@@ -9,19 +10,232 @@ use amuseic_core::pool::PagedText;
 use amuseic_core::router::Route;
 pub(super) use amuseic_engine::page::mock_playlists_list;
 use amuseic_engine::page::{
-    FOUND_SONGS_LIMIT, LIBRARY_SONGS_WINDOW, catalog_path, enrich_library_album_with_catalog,
-    load_route_page, merge_catalog_album_metadata, missing_from_library, new_songs_json,
-    page_route, route_kind_name, search_path, track_ids,
+    FOUND_SONGS_LIMIT, LIBRARY_SONGS_WINDOW, RouteLoadOutcome, catalog_path,
+    enrich_library_album_with_catalog, load_route_page, merge_catalog_album_metadata,
+    missing_from_library, new_songs_json, page_route, route_kind_name, search_path, track_ids,
 };
 use amuseic_musickit::library_store::{LibraryDetailKind, SongSort};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+const HOME_CACHE_VERSION: u32 = 2;
+const HOME_SIGNED_OUT_KEY: &str = "signed-out";
+const HOME_PREFETCH_TTL: Duration = Duration::from_secs(30);
+const HOME_PREFETCH_WAIT: Duration = Duration::from_secs(8);
+
+#[derive(Serialize, Deserialize)]
+struct HomePageCache {
+    version: u32,
+    account: String,
+    storefront: String,
+    language: String,
+    data: PageData,
+}
+
+fn home_cache_path() -> Option<PathBuf> {
+    super::state::app_support_dir().map(|dir| dir.join("cache").join("home-page.json"))
+}
+
+fn current_home_cache_key() -> (String, String, String) {
+    let account = shared_storekit().cached_account_key();
+    let (storefront, language) = current_locale();
+    (account, storefront, language)
+}
+
+fn load_home_cache_from(
+    path: &Path,
+    account: &str,
+    storefront: &str,
+    language: &str,
+) -> Option<PageData> {
+    let raw = std::fs::read(path).ok()?;
+    let cache: HomePageCache = serde_json::from_slice(&raw).ok()?;
+    if cache.version != HOME_CACHE_VERSION
+        || cache.account != account
+        || cache.storefront != storefront
+        || cache.language != language
+    {
+        return None;
+    }
+    Some(cache.data)
+}
+
+fn load_home_cache(account: &str, storefront: &str, language: &str) -> Option<PageData> {
+    load_home_cache_from(&home_cache_path()?, account, storefront, language)
+}
+
+fn save_home_cache_to(
+    path: &Path,
+    data: &PageData,
+    account: &str,
+    storefront: &str,
+    language: &str,
+) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("create cache dir {}: {e}", parent.display()))?;
+    }
+    let cache = HomePageCache {
+        version: HOME_CACHE_VERSION,
+        account: account.to_owned(),
+        storefront: storefront.to_owned(),
+        language: language.to_owned(),
+        data: data.clone(),
+    };
+    let bytes = serde_json::to_vec(&cache).map_err(|e| format!("encode home cache: {e}"))?;
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    if let Err(e) = std::fs::write(&tmp, bytes) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("write home cache {}: {e}", tmp.display()));
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("replace home cache {}: {e}", path.display()));
+    }
+    Ok(())
+}
+
+fn save_home_cache(
+    data: &PageData,
+    account: &str,
+    storefront: &str,
+    language: &str,
+) -> Result<(), String> {
+    let path =
+        home_cache_path().ok_or_else(|| "no app support directory for home cache".to_owned())?;
+    save_home_cache_to(&path, data, account, storefront, language)
+}
+
+pub(super) fn clear_home_cache() {
+    let Some(path) = home_cache_path() else {
+        return;
+    };
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => log_error(
+            "page",
+            &format!("delete home cache {}: {e}", path.display()),
+        ),
+    }
+}
+
+#[derive(Clone)]
+struct PrefetchedHome {
+    fetched_at: Instant,
+    result: Arc<Result<PageData, String>>,
+}
+
+struct HomePrefetch {
+    key: (String, String, String),
+    tx: tokio::sync::watch::Sender<Option<PrefetchedHome>>,
+    consumed: AtomicBool,
+}
+
+static HOME_PREFETCH: OnceLock<HomePrefetch> = OnceLock::new();
+
+fn prefetched_home_is_fresh(fetched_at: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(fetched_at) <= HOME_PREFETCH_TTL
+}
+
+fn home_prefetch_eligible(startup_route: &str, signed_in: bool, has_cache: bool) -> bool {
+    signed_in && startup_route.trim() == "/home" && !has_cache
+}
+
+async fn fetch_home_data(
+    client: &amuseic_api::client::AmpClient,
+    language: &str,
+) -> Result<PageData, String> {
+    endpoints::fetch_home_recommendations(client, language)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Starts the first Home fetch while the QML engine is still loading so the network request
+/// overlaps QML initialization, and the first `load_route("/home")` can reuse it.
+pub(super) fn prefetch_home_cache() {
+    if is_mock_auth_enabled() || HOME_PREFETCH.get().is_some() {
+        return;
+    }
+    let startup_route = super::state::settings_file_path()
+        .filter(|path| path.exists())
+        .map(|path| {
+            crate::settings::AppSettings::load_from_path(&path)
+                .startup_route
+                .clone()
+        })
+        .unwrap_or_else(|| "/home".to_owned());
+    let client = Arc::clone(shared_client());
+    let has_user = shared_runtime().block_on(client.has_user_token());
+    let (account, sf, lang) = current_home_cache_key();
+    let signed_in = has_user && account != HOME_SIGNED_OUT_KEY;
+    let has_cache = signed_in && load_home_cache(&account, &sf, &lang).is_some();
+    if !home_prefetch_eligible(&startup_route, signed_in, has_cache) {
+        return;
+    }
+    let (tx, _) = tokio::sync::watch::channel(None);
+    let key = (account.clone(), sf.clone(), lang.clone());
+    if HOME_PREFETCH
+        .set(HomePrefetch {
+            key,
+            tx: tx.clone(),
+            consumed: AtomicBool::new(false),
+        })
+        .is_err()
+    {
+        return;
+    }
+    shared_runtime().spawn(async move {
+        let data = fetch_home_data(&client, &lang).await;
+        if let Ok(ref page) = data
+            && let Err(err) = save_home_cache(page, &account, &sf, &lang)
+        {
+            log_error("page", &err);
+        }
+        let _ = tx.send(Some(PrefetchedHome {
+            fetched_at: Instant::now(),
+            result: Arc::new(data),
+        }));
+    });
+}
+
+async fn prefetched_home_result(
+    account: &str,
+    storefront: &str,
+    language: &str,
+) -> Option<Result<PageData, String>> {
+    let prefetch = HOME_PREFETCH.get()?;
+    if prefetch.key.0 != account || prefetch.key.1 != storefront || prefetch.key.2 != language {
+        return None;
+    }
+    if prefetch.consumed.swap(true, Ordering::AcqRel) {
+        return None;
+    }
+    let mut rx = prefetch.tx.subscribe();
+    loop {
+        if let Some(prefetched) = rx.borrow_and_update().clone() {
+            if !prefetched_home_is_fresh(prefetched.fetched_at, Instant::now()) {
+                return None;
+            }
+            return Some((*prefetched.result).clone());
+        }
+        match tokio::time::timeout(HOME_PREFETCH_WAIT, rx.changed()).await {
+            Ok(Ok(())) => continue,
+            _ => return None,
+        }
+    }
+}
 
 pub struct PageModelRust {
     pub(super) loading: bool,
     pub(super) error_message: QString,
+    pub(super) refresh_error: QString,
     pub(super) route_kind: QString,
     pub(super) title: QString,
     pub(super) subtitle: QString,
@@ -94,6 +308,7 @@ impl Default for PageModelRust {
         Self {
             loading: false,
             error_message: QString::default(),
+            refresh_error: QString::default(),
             route_kind: QString::from("new"),
             title: QString::default(),
             subtitle: QString::default(),
@@ -387,6 +602,7 @@ impl qobject::PageModel {
         self.as_mut().rust_mut().active_request_id = next_id;
         self.as_mut().rust_mut().active_suggestion_id = next_sug_id;
         self.as_mut().set_error_message(QString::default());
+        self.as_mut().set_refresh_error(QString::default());
         self.as_mut().set_suggestions_json(QString::from("[]"));
         let route_kind = route_kind_name(&route);
         self.as_mut().set_route_kind(QString::from(route_kind));
@@ -596,7 +812,26 @@ impl qobject::PageModel {
             }
         }
 
-        if !reloads_shown_page {
+        let is_home_route = matches!(&route, Route::Home) && !is_mock_auth_enabled();
+        let home_cache_key = is_home_route.then(current_home_cache_key);
+        let cache_shown = if let Some((account, sf_cache, lang_cache)) = home_cache_key.as_ref() {
+            if let Some(data) = load_home_cache(account, sf_cache, lang_cache) {
+                let shelves = serde_json::to_string(&data.shelves).unwrap_or_else(|_| "[]".into());
+                let tracks = serde_json::to_string(&data.tracks).unwrap_or_else(|_| "[]".into());
+                apply_page_data_to_qt(self.as_mut(), &data, &shelves, &tracks);
+                self.as_mut().set_loading(false);
+                self.as_mut().set_loading_more(false);
+                self.as_mut().set_library_more_available(false);
+                mirror_page(self.as_ref());
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
+        if !reloads_shown_page && !cache_shown {
             self.as_mut().set_loading(true);
         }
         super::debug_server::update_page(|page| page.path = path_str);
@@ -613,7 +848,20 @@ impl qobject::PageModel {
                 Route::Playlist { id } => Some((None, id.clone())),
                 _ => None,
             };
-            let outcome = load_route_page(route, songs_sort).await;
+            let outcome = if let Some((account, sf_key, lang_key)) = &home_cache_key {
+                if let Some(result) = prefetched_home_result(account, sf_key, lang_key).await {
+                    RouteLoadOutcome {
+                        result,
+                        library_songs_raw_count: None,
+                        storefront: sf_key.clone(),
+                        language: lang_key.clone(),
+                    }
+                } else {
+                    load_route_page(route, songs_sort).await
+                }
+            } else {
+                load_route_page(route, songs_sort).await
+            };
             let res = outcome.result;
             let library_songs_raw_count = outcome.library_songs_raw_count;
             let sf = outcome.storefront;
@@ -634,6 +882,18 @@ impl qobject::PageModel {
                         })
                     })
                 });
+
+            if let (Some((account, sf_key, lang_key)), Ok(data)) = (&home_cache_key, &res) {
+                let data = data.clone();
+                let account = account.clone();
+                let sf_key = sf_key.clone();
+                let lang_key = lang_key.clone();
+                drop(tokio::task::spawn_blocking(move || {
+                    if let Err(err) = save_home_cache(&data, &account, &sf_key, &lang_key) {
+                        log_error("page", &err);
+                    }
+                }));
+            }
 
             let prepared = res.map(|mut data| {
                 if is_library_playlist {
@@ -658,10 +918,15 @@ impl qobject::PageModel {
                             false
                         };
                         qobj.as_mut().set_library_more_available(more_available);
+                        qobj.as_mut().set_refresh_error(QString::default());
                     }
                     Err(err) => {
                         log_error("page", &err);
-                        qobj.as_mut().set_error_message(QString::from(&err));
+                        if cache_shown {
+                            qobj.as_mut().set_refresh_error(QString::from(&err));
+                        } else {
+                            qobj.as_mut().set_error_message(QString::from(&err));
+                        }
                         qobj.as_mut().set_library_more_available(false);
                     }
                 }
@@ -1288,5 +1553,67 @@ mod tests {
         let more = new_songs_json(&[], vec![song("i.1")]).unwrap();
         append_json_array(&mut json, &QString::from(&more));
         assert_eq!(json.to_string(), more);
+    }
+
+    #[test]
+    fn home_cache_round_trips_only_for_matching_account_and_locale() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cache").join("home-page.json");
+        let page = PageData {
+            title: "Home".into(),
+            subtitle: "For you".into(),
+            ..Default::default()
+        };
+        save_home_cache_to(&path, &page, "acct-a", "us", "en-GB").unwrap();
+        assert_eq!(
+            load_home_cache_from(&path, "acct-a", "us", "en-GB").unwrap(),
+            page
+        );
+        assert!(load_home_cache_from(&path, "acct-b", "us", "en-GB").is_none());
+        assert!(load_home_cache_from(&path, "acct-a", "gb", "en-GB").is_none());
+        assert!(load_home_cache_from(&path, "acct-a", "us", "en-US").is_none());
+    }
+
+    #[test]
+    fn home_cache_ignores_an_older_cache_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("home-page.json");
+        let cache = HomePageCache {
+            version: HOME_CACHE_VERSION - 1,
+            account: "acct-a".into(),
+            storefront: "us".into(),
+            language: "en-GB".into(),
+            data: PageData::default(),
+        };
+        std::fs::write(&path, serde_json::to_vec(&cache).unwrap()).unwrap();
+        assert!(load_home_cache_from(&path, "acct-a", "us", "en-GB").is_none());
+    }
+
+    #[test]
+    fn home_cache_save_reports_write_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("not-a-dir");
+        std::fs::write(&blocker, b"x").unwrap();
+        let path = blocker.join("home-page.json");
+        assert!(save_home_cache_to(&path, &PageData::default(), "a", "us", "en-GB").is_err());
+    }
+
+    #[test]
+    fn prefetched_home_expires_after_its_ttl() {
+        let now = Instant::now();
+        assert!(prefetched_home_is_fresh(now, now));
+        assert!(prefetched_home_is_fresh(now, now + HOME_PREFETCH_TTL));
+        assert!(!prefetched_home_is_fresh(
+            now,
+            now + HOME_PREFETCH_TTL + Duration::from_millis(1)
+        ));
+    }
+
+    #[test]
+    fn home_prefetch_skips_signed_out_and_cached_starts() {
+        assert!(!home_prefetch_eligible("/home", false, false));
+        assert!(!home_prefetch_eligible("/new", true, false));
+        assert!(!home_prefetch_eligible("/home", true, true));
+        assert!(home_prefetch_eligible("/home", true, false));
     }
 }

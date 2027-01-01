@@ -3512,7 +3512,10 @@ void DualKawaseRhiBackdrop::setSourceRect(const QRectF &r) {
     update();
 }
 
+extern "C" void amuseic_force_link_qml_cache();
+
 extern "C" void youly_register_rhi_qml_types() {
+    (void)amuseic_force_link_qml_cache();
     qmlRegisterType<YouLyRhiBkg>("com.amuseic.rhi", 1, 0, "YouLyRhiBkg");
     qmlRegisterType<RoundedArtworkItem>("com.amuseic.rhi", 1, 0, "RoundedArtworkItem");
     qmlRegisterType<DualKawaseRhiBackdrop>("com.amuseic.rhi", 1, 0, "DualKawaseRhiBackdrop");

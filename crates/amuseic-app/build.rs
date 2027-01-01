@@ -351,6 +351,7 @@ fn main() {
     }
     qrc.push_str("    </qresource>\n    <qresource prefix=\"/qt/qml/com/amuseic/app\">\n");
 
+    let mut qml_aot_sources: Vec<(String, PathBuf)> = Vec::new();
     const QML_FILES: &[&str] = &[
         "qml/Main.qml",
         "qml/singletons/Theme.qml",
@@ -467,7 +468,11 @@ fn main() {
             "        <file alias=\"{qml}\">{}</file>\n",
             dest_path.display()
         ));
+        qml_aot_sources.push((format!("/qt/qml/com/amuseic/app/{qml}"), dest_path.clone()));
     }
+    // QML_FILES lists a few components twice; compile each resource path once.
+    qml_aot_sources.sort_by(|a, b| a.0.cmp(&b.0));
+    qml_aot_sources.dedup_by(|a, b| a.0 == b.0);
     const JS_FILES: &[&str] = &[
         "qml/js/ShelfScroll.js",
         "qml/js/MediaFormat.js",
@@ -480,6 +485,7 @@ fn main() {
             "        <file alias=\"{js}\">{}</file>\n",
             src_path.display()
         ));
+        qml_aot_sources.push((format!("/qt/qml/com/amuseic/app/{js}"), src_path));
     }
     qrc.push_str("    </qresource>\n</RCC>\n");
     // Only rewrite when content changed: cxx-qt-build tracks this file, so an
@@ -490,6 +496,8 @@ fn main() {
     if qrc_changed {
         std::fs::write(&qrc_path, qrc).expect("write generated qrc");
     }
+
+    let aot_qml_cpp = build_qml_aot(&out_dir, &qml_aot_sources);
 
     let qml_module = QmlModule::new("com.amuseic.app")
         .version(1, 0)
@@ -634,6 +642,9 @@ fn main() {
                 .file(&moc_icon_out)
                 .include("src")
                 .includes(&private_includes);
+            for f in &aot_qml_cpp {
+                cc.file(f);
+            }
             if target_os == "macos" {
                 cc.file("src/macos_window.mm");
             } else {
@@ -735,4 +746,122 @@ fn compile_windows_resources(rc_path: &Path, out_dir: &Path, target_env: &str) {
             }
         }
     }
+}
+
+fn write_if_changed(path: &Path, bytes: &[u8]) {
+    let unchanged = std::fs::read(path)
+        .map(|existing| existing == bytes)
+        .unwrap_or(false);
+    if !unchanged {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .unwrap_or_else(|e| panic!("Failed to create {}: {e}", parent.display()));
+        }
+        std::fs::write(path, bytes)
+            .unwrap_or_else(|e| panic!("Failed to write {}: {e}", path.display()));
+    }
+}
+
+/// Precompile the bundled QML/JS resources to bytecode so the engine does not parse and compile
+/// ~2 MB of QML source on every launch. Generated sources stay in OUT_DIR and are only rewritten
+/// when their content changes, keeping incremental builds cheap.
+fn build_qml_aot(out_dir: &Path, sources: &[(String, PathBuf)]) -> Vec<PathBuf> {
+    let cachegen = find_qt_tool("qmlcachegen", "QMLCACHEGEN_PATH");
+    let aot_dir = out_dir.join("aot_qml");
+    let tmp_dir = out_dir.join("aot_qml_tmp");
+    std::fs::create_dir_all(&aot_dir).expect("create aot_qml dir");
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).expect("create aot_qml_tmp dir");
+
+    let mut cpp_files = Vec::with_capacity(sources.len() + 1);
+    let mut list = String::new();
+    for (idx, (resource_path, src_path)) in sources.iter().enumerate() {
+        let stem = src_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("qml");
+        let safe: String = stem
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let out_name = format!("aot_{idx:03}_{safe}.cpp");
+        let final_path = aot_dir.join(&out_name);
+        let tmp_path = tmp_dir.join(&out_name);
+        let output = Command::new(&cachegen)
+            .arg("--bare")
+            .arg("--only-bytecode")
+            .arg("--resource-path")
+            .arg(resource_path)
+            .arg("-o")
+            .arg(&tmp_path)
+            .arg(src_path)
+            .output()
+            .unwrap_or_else(|e| {
+                panic!("Failed to run qmlcachegen (`{}`): {e}", cachegen.display())
+            });
+        if !output.status.success() {
+            panic!(
+                "qmlcachegen failed for {}:\n{}\n{}",
+                src_path.display(),
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        let bytes = std::fs::read(&tmp_path)
+            .unwrap_or_else(|e| panic!("Failed to read {}: {e}", tmp_path.display()));
+        write_if_changed(&final_path, &bytes);
+        cpp_files.push(final_path);
+        list.push_str(resource_path);
+        list.push('\n');
+    }
+
+    let list_path = tmp_dir.join("qml_aot_files.txt");
+    std::fs::write(&list_path, list.as_bytes()).expect("write qmlcachegen source list");
+    let loader_tmp = tmp_dir.join("qmlcache_loader.cpp");
+    let output = Command::new(&cachegen)
+        .arg("--resource-name")
+        .arg("qmlcache_com_amuseic_app")
+        .arg("-o")
+        .arg(&loader_tmp)
+        .arg(format!("@{}", list_path.display()))
+        .output()
+        .unwrap_or_else(|e| {
+            panic!(
+                "Failed to run qmlcachegen for loader (`{}`): {e}",
+                cachegen.display()
+            )
+        });
+    if !output.status.success() {
+        panic!(
+            "qmlcachegen loader generation failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let loader_final = aot_dir.join("qmlcache_loader.cpp");
+    let generated = std::fs::read(&loader_tmp).expect("read generated qmlcache_loader.cpp");
+    // The loader registers the cache hook from a static constructor, but linker archives only
+    // pull objects that are referenced. Expose an anchor that the app calls at startup so the
+    // loader (and every compiled QML unit it references) is linked into the executable.
+    let anchor_src = aot_dir.join("qml_cache_anchor.cpp");
+    let anchor_code = b"extern int qInitResources_qmlcache_com_amuseic_app();\n\
+extern \"C\" void amuseic_force_link_qml_cache() {\n\
+    (void)qInitResources_qmlcache_com_amuseic_app();\n\
+}\n";
+    write_if_changed(&anchor_src, anchor_code);
+    write_if_changed(&loader_final, &generated);
+    cpp_files.push(loader_final);
+    cpp_files.push(anchor_src);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    if let Ok(entries) = std::fs::read_dir(&aot_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("cpp")
+                && !cpp_files.iter().any(|kept| kept == &path)
+            {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    cpp_files
 }

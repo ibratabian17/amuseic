@@ -103,13 +103,26 @@ pub struct AuthBridgeRust {
 impl Default for AuthBridgeRust {
     fn default() -> Self {
         let (sf, lang) = current_locale();
+        let (cached_token, cached_status, cached_storefront) =
+            super::state::shared_storekit().cached_session();
+        let is_authenticated =
+            !is_mock_auth_enabled() && cached_token.is_some() && cached_status.is_authorized();
+        let storefront = cached_storefront
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or(sf);
+        let authorization_status = if is_authenticated {
+            cached_status as i32
+        } else {
+            AuthorizationStatus::NotDetermined as i32
+        };
         Self {
-            is_authenticated: false,
-            authorization_status: AuthorizationStatus::NotDetermined as i32,
+            is_authenticated,
+            authorization_status,
             auth_busy: false,
             apple_store_needs_2fa: false,
             auth_error: QString::default(),
-            storefront: QString::from(&sf),
+            storefront: QString::from(&storefront),
             language: QString::from(&lang),
             user_display_name: QString::default(),
             user_handle: QString::default(),
@@ -208,10 +221,19 @@ impl qobject::AuthBridge {
                 let sf = sk.storefront_country_code().await;
                 set_shared_storefront(&sf);
                 client.set_user_token(Some(tok)).await;
-                sync_storefront_supported_languages(&client).await;
                 let (eff_sf, eff_lang) = current_locale();
                 shared_controller().set_locale(&eff_sf, &eff_lang).await;
                 mark_session_boot_ready();
+                let client_langs = Arc::clone(&client);
+                let lang_sf = eff_sf.clone();
+                let lang_lang = eff_lang.clone();
+                shared_runtime().spawn(async move {
+                    sync_storefront_supported_languages(&client_langs).await;
+                    let (sf_now, lang_now) = current_locale();
+                    if sf_now != lang_sf || lang_now != lang_lang {
+                        shared_controller().set_locale(&sf_now, &lang_now).await;
+                    }
+                });
                 shared_controller().resume_pending_offline_redownloads();
                 let cached_playlists_json = super::state::shared_library_store()
                     .playlists_items()
@@ -526,6 +548,7 @@ impl qobject::AuthBridge {
             shared_hls_backend().fairplay_cdm().set_apple_store(None);
             sk.revoke_user_token().await;
             client.set_user_token(None).await;
+            super::page::clear_home_cache();
             // Invalidate a running sync first so it cannot save after the clear.
             super::library_sync::reset_library_sync();
             let _ = qt_thread.queue(move |mut qobj| {
