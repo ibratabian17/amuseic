@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -431,7 +432,7 @@ private fun ConcertPosterShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
             val bg = parseHexColor(item.bgColor, Color(0xFF1C1C1E))
             val imageUrl = item.heroArtworkUrl.ifBlank { item.artworkUrl }
             val (month, day) = parseConcertMonthDay(item)
@@ -1056,7 +1057,7 @@ private fun CircleLockupShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
             ArtistCircleTile(item = item, primaryText = primaryText, onClick = { onItemClick(item) })
         }
     }
@@ -1074,7 +1075,7 @@ private fun BrickShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
             SquareArtworkTile(
                 item = item,
                 onClick = { invokeLockupClick(item, onItemClick, onPlayStation) },
@@ -1132,7 +1133,7 @@ private fun TopSearchLockupShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
             val isArtist = isCircularLockupKind(item.kind)
             val kindLabel = when (item.kind) {
                 "songs", "library-songs" -> "Song"
@@ -1341,7 +1342,7 @@ private fun DefaultLockupShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
             if (isCircularLockupKind(item.kind)) {
                 ArtistCircleTile(item = item, primaryText = primaryText, onClick = { onItemClick(item) })
             } else {
