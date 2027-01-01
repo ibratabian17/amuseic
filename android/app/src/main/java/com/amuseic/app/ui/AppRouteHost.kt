@@ -410,6 +410,10 @@ internal fun RouteScreenContent(
             } else {
                 null
             },
+            songUploadCurrent = state.songUploadCurrent,
+            songUploadTotal = state.songUploadTotal,
+            canUploadSongs = viewModel::canUploadSongs,
+            onUploadSongs = viewModel::uploadSongs,
             librarySongFilterResults = state.librarySongFilterResults,
             libraryArtistFilterIds = state.libraryArtistFilterIds,
             onFindLibrarySongs = viewModel::findLibrarySongs,

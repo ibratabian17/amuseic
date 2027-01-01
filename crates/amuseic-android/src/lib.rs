@@ -19,6 +19,7 @@ use amuseic_engine::page::{LIBRARY_SONGS_WINDOW, load_route_page};
 use amuseic_engine::platform::{PlatformContext, init_platform};
 use amuseic_engine::player::{self, RESTRICT_MUSIC_VIDEOS, is_music_video_track};
 use amuseic_engine::settings::CoreSettings;
+use amuseic_engine::song_upload;
 use amuseic_engine::state::{
     current_locale, detect_system_locale, load_persisted_playback_state, mark_session_boot_ready,
     save_persisted_playback_state, search_history_file_path, set_shared_locale,
@@ -39,7 +40,7 @@ use jni::objects::{JClass, JFloatArray, JObject, JString};
 use jni::sys::jboolean;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static LYRICS_LOAD_GEN: AtomicU64 = AtomicU64::new(0);
@@ -930,6 +931,7 @@ pub enum AndroidCommand {
         daap_id: u32,
         image_path: String,
     },
+    SyncLibraryAfterChange,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2657,7 +2659,10 @@ fn spawn_play_container(kind: String, id: String, shuffled: bool) {
                 .iter()
                 .find(|t| t.id == id || (!t.catalog_id.is_empty() && t.catalog_id == id))
         {
-            if let Err(err) = ctrl.play_tracks(vec![found.clone()], 0, shuffled, None).await {
+            if let Err(err) = ctrl
+                .play_tracks(vec![found.clone()], 0, shuffled, None)
+                .await
+            {
                 push_android_event(AndroidEventDto::Log {
                     level: "error",
                     scope: "playback".to_owned(),
@@ -5548,6 +5553,7 @@ pub fn handle_command(cmd: AndroidCommand) {
             daap_id,
             image_path,
         } => spawn_upload_song_artwork(track_id, daap_id, image_path),
+        AndroidCommand::SyncLibraryAfterChange => spawn_library_sync_after_change(),
     }
 }
 
@@ -6804,6 +6810,44 @@ pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativeSea
     env.new_string(json).unwrap_or_else(|_| JString::default())
 }
 
+/// The account to pass to `nativeUploadSong`, or an empty string without an Apple Account.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativeSongUploadAccount<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> JString<'local> {
+    let account = std::panic::catch_unwind(|| song_upload::upload_account().unwrap_or_default())
+        .unwrap_or_default();
+    env.new_string(account)
+        .unwrap_or_else(|_| JString::default())
+}
+
+/// Blocks until the song is uploaded. Returns an empty string, or the string key of what to
+/// tell the user.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_amuseic_app_bridge_AmuseicEngineNative_nativeUploadSong<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    path: JString<'local>,
+    account: JString<'local>,
+) -> JString<'local> {
+    let key = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let (Some(path), Some(account)) = (
+            read_jstring(&mut env, &path),
+            read_jstring(&mut env, &account),
+        ) else {
+            return song_upload::FAILED;
+        };
+        song_upload::upload_song_file(Path::new(&path), Some(&account))
+            .err()
+            .unwrap_or_default()
+    }))
+    .unwrap_or(song_upload::FAILED);
+    env.new_string(key).unwrap_or_else(|_| JString::default())
+}
+
 const AUDIO_RELEASE_TAU: f64 = 0.28;
 const AUDIO_BASELINE_TAU: f64 = 0.65;
 
@@ -6929,6 +6973,7 @@ mod tests {
             r#"{"type":"setStorefront","storefront":"jp"}"#,
             r#"{"type":"syncLibrary","force_full":true}"#,
             r#"{"type":"resetLibrarySync"}"#,
+            r#"{"type":"syncLibraryAfterChange"}"#,
             r#"{"type":"togglePlay"}"#,
             r#"{"type":"pause"}"#,
             r#"{"type":"nextTrack"}"#,

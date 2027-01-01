@@ -3,6 +3,8 @@ package com.amuseic.app.bridge
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
@@ -290,6 +292,8 @@ data class SingUi(
     val status: String = "",
 )
 
+data class SongUploadErrorUi(val file: String, val key: String)
+
 data class SongTagsUi(
     val title: String = "",
     val artist: String = "",
@@ -545,6 +549,9 @@ data class AmuseicUiState(
     val editSongCustomLyricsLoading: Boolean = false,
     val editSongCustomLyricsSaving: Boolean = false,
     val editSongArtworkUploading: Boolean = false,
+    val songUploadCurrent: Int = 0,
+    val songUploadTotal: Int = 0,
+    val songUploadErrors: List<SongUploadErrorUi> = emptyList(),
     val showLyricsSnippetDialog: Boolean = false,
     val lyricsSnippet: LyricsSnippetUi = LyricsSnippetUi(),
     val showPlaylistAddSearchSheet: Boolean = false,
@@ -648,6 +655,9 @@ fun parseHexColor(hex: String, fallback: Color): Color {
         Color(value)
     }
 }
+
+/** Apple's limit for a song, checked before the song is copied. */
+private const val MAX_SONG_UPLOAD_BYTES = 200_000_000L
 
 class AmuseicViewModel(application: Application) : AndroidViewModel(application) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -2567,6 +2577,78 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                 }.toString(),
             )
         }
+    }
+
+    /** Opens the sign-in sheet when there is no Apple Account to upload to. */
+    fun canUploadSongs(): Boolean {
+        if (AmuseicEngineNative.songUploadAccount().isNotEmpty()) return true
+        setSignInSheetVisible(true)
+        return false
+    }
+
+    fun uploadSongs(uris: List<Uri>) {
+        if (uris.isEmpty() || _uiState.value.songUploadTotal > 0) return
+        val account = AmuseicEngineNative.songUploadAccount()
+        if (account.isEmpty()) return
+        _uiState.update {
+            it.copy(songUploadCurrent = 1, songUploadTotal = uris.size, songUploadErrors = emptyList())
+        }
+        viewModelScope.launch {
+            val errors = mutableListOf<SongUploadErrorUi>()
+            var uploaded = false
+            for ((index, uri) in uris.withIndex()) {
+                // The rest must not end up in the library of the next account.
+                if (AmuseicEngineNative.songUploadAccount() != account) break
+                _uiState.update { it.copy(songUploadCurrent = index + 1) }
+                val error = withContext(Dispatchers.IO) { uploadSong(uri, account) }
+                if (error == null || error.key == "Amuseic.SongUpload.CoverFailed") uploaded = true
+                if (error != null) errors += error
+            }
+            val sameAccount = AmuseicEngineNative.songUploadAccount() == account
+            if (uploaded && sameAccount) {
+                AmuseicEngineNative.dispatchCommand("""{"type":"syncLibraryAfterChange"}""")
+            }
+            _uiState.update {
+                it.copy(
+                    songUploadCurrent = 0,
+                    songUploadTotal = 0,
+                    songUploadErrors = if (sameAccount) errors else emptyList(),
+                )
+            }
+        }
+    }
+
+    fun dismissSongUploadErrors() {
+        _uiState.update { it.copy(songUploadErrors = emptyList()) }
+    }
+
+    private fun uploadSong(uri: Uri, account: String): SongUploadErrorUi? {
+        val app = getApplication<Application>()
+        val dir = File(app.cacheDir, "song_upload")
+        var name = uri.lastPathSegment ?: uri.toString()
+        val key = try {
+            val size = app.contentResolver.query(uri, null, null, null, null)?.use { row ->
+                check(row.moveToFirst()) { "no such file" }
+                name = row.getString(row.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+                row.getLong(row.getColumnIndexOrThrow(OpenableColumns.SIZE))
+            } ?: error("no answer from the file provider")
+            if (size > MAX_SONG_UPLOAD_BYTES) {
+                "Amuseic.SongUpload.TooLarge"
+            } else {
+                dir.mkdirs()
+                // An untagged song is named after its file.
+                val copy = File(dir, name.replace('/', '_'))
+                val input = app.contentResolver.openInputStream(uri) ?: error("cannot open the file")
+                input.use { from -> copy.outputStream().use { to -> from.copyTo(to) } }
+                AmuseicEngineNative.uploadSong(copy.absolutePath, account)
+            }
+        } catch (err: Exception) {
+            Log.e("AMuseic", "Upload of $uri", err)
+            "Amuseic.SongUpload.Unreadable"
+        } finally {
+            dir.deleteRecursively()
+        }
+        return if (key.isEmpty()) null else SongUploadErrorUi(name, key)
     }
 
     fun closeVideo() {

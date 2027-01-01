@@ -1,5 +1,8 @@
 package com.amuseic.app.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -214,6 +217,10 @@ fun CatalogTabScreen(
     onPlayAll: ((List<TrackUi>) -> Unit)? = null,
     onPlayShuffled: ((List<TrackUi>) -> Unit)? = null,
     onPlayLibrarySongsShuffled: (() -> Unit)? = null,
+    songUploadCurrent: Int = 0,
+    songUploadTotal: Int = 0,
+    canUploadSongs: () -> Boolean = { false },
+    onUploadSongs: (List<Uri>) -> Unit = {},
     librarySongFilterResults: List<TrackUi> = emptyList(),
     libraryArtistFilterIds: Set<String> = emptySet(),
     onFindLibrarySongs: (String) -> Unit = {},
@@ -284,6 +291,10 @@ fun CatalogTabScreen(
     var showConcertDatePicker by remember { mutableStateOf(false) }
     var showConcertGenrePicker by remember { mutableStateOf(false) }
     var showSongSortPicker by remember { mutableStateOf(false) }
+    val songPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+        onUploadSongs,
+    )
 
     val displayedTracks = remember(
         page?.tracks,
@@ -512,7 +523,7 @@ fun CatalogTabScreen(
                 }
             }
 
-            if (isLibraryList && page != null && (page.tracks.isNotEmpty() || page.shelves.isNotEmpty())) {
+            if (isLibraryList && page != null && (isLibrarySongs || page.tracks.isNotEmpty() || page.shelves.isNotEmpty())) {
                 item {
                     Column(
                         modifier = Modifier.padding(horizontal = HorizontalGutter),
@@ -632,6 +643,25 @@ fun CatalogTabScreen(
                             FilterPickerTrigger(
                                 label = "Sort: $activeSortLabel ${if (librarySongsSortAsc) "↑" else "↓"}",
                                 onClick = { showSongSortPicker = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+
+                            ExpressiveActionPill(
+                                label = if (songUploadTotal > 0) {
+                                    amuseicString(
+                                        R.string.amuseic_songupload_progress,
+                                        "current" to songUploadCurrent,
+                                        "total" to songUploadTotal,
+                                    )
+                                } else {
+                                    amuseicString(R.string.amuseic_songupload_button)
+                                },
+                                icon = AmuseicIcons.Add,
+                                onClick = { if (canUploadSongs()) songPicker.launch(arrayOf("audio/*")) },
+                                enabled = songUploadTotal == 0,
+                                containerColor = colorScheme.secondaryContainer,
+                                contentColor = colorScheme.onSecondaryContainer,
+                                height = 48.dp,
                                 modifier = Modifier.fillMaxWidth(),
                             )
 
