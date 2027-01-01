@@ -811,6 +811,10 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "Prijavite se za pristup svojoj medijateci, personaliziranim miksevima, pribadačama i preporukama Slušaj odmah."
   },
+  "Amuseic.Home.RefreshFailed": {
+    "description": "Banner shown when a saved Home page is displayed because the background refresh failed.",
+    "value": "Naslovnicu nije moguće osvježiti. Prikazuje se spremljena stranica."
+  },
   "Amuseic.Library.Added": {
     "description": "Toast confirming an item was added to the user's library.",
     "value": "Dodano u medijateku"

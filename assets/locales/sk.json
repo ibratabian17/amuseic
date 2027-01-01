@@ -811,6 +811,10 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "Prihláste sa a získajte prístup k svojej knižnici, osobným mixom, pripnutým položkám a odporúčaniam v sekcii Pustiť teraz."
   },
+  "Amuseic.Home.RefreshFailed": {
+    "description": "Banner shown when a saved Home page is displayed because the background refresh failed.",
+    "value": "Domovskú stránku sa nepodarilo obnoviť. Zobrazuje sa uložená stránka."
+  },
   "Amuseic.Library.Added": {
     "description": "Toast confirming an item was added to the user's library.",
     "value": "Pridané do knižnice"

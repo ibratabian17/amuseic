@@ -21,13 +21,16 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const HOME_CACHE_VERSION: u32 = 2;
 const HOME_SIGNED_OUT_KEY: &str = "signed-out";
 const HOME_PREFETCH_TTL: Duration = Duration::from_secs(30);
 const HOME_PREFETCH_WAIT: Duration = Duration::from_secs(8);
+
+/// Held across the account check and the write, so a save cannot land after sign-out clears the file.
+static HOME_CACHE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize, Deserialize)]
 struct HomePageCache {
@@ -101,6 +104,21 @@ fn save_home_cache_to(
     Ok(())
 }
 
+fn save_home_cache_if_current(
+    path: &Path,
+    data: &PageData,
+    account: &str,
+    storefront: &str,
+    language: &str,
+    current_account: impl FnOnce() -> String,
+) -> Result<(), String> {
+    let _guard = HOME_CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if current_account() != account {
+        return Ok(());
+    }
+    save_home_cache_to(path, data, account, storefront, language)
+}
+
 fn save_home_cache(
     data: &PageData,
     account: &str,
@@ -109,13 +127,16 @@ fn save_home_cache(
 ) -> Result<(), String> {
     let path =
         home_cache_path().ok_or_else(|| "no app support directory for home cache".to_owned())?;
-    save_home_cache_to(&path, data, account, storefront, language)
+    save_home_cache_if_current(&path, data, account, storefront, language, || {
+        shared_storekit().cached_account_key()
+    })
 }
 
 pub(super) fn clear_home_cache() {
     let Some(path) = home_cache_path() else {
         return;
     };
+    let _guard = HOME_CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     match std::fs::remove_file(&path) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -883,13 +904,13 @@ impl qobject::PageModel {
                     })
                 });
 
-            if let (Some((account, sf_key, lang_key)), Ok(data)) = (&home_cache_key, &res) {
+            if let (Some((account, ..)), Ok(data)) = (&home_cache_key, &res) {
                 let data = data.clone();
                 let account = account.clone();
-                let sf_key = sf_key.clone();
-                let lang_key = lang_key.clone();
+                let sf = sf.clone();
+                let lang = lang.clone();
                 drop(tokio::task::spawn_blocking(move || {
-                    if let Err(err) = save_home_cache(&data, &account, &sf_key, &lang_key) {
+                    if let Err(err) = save_home_cache(&data, &account, &sf, &lang) {
                         log_error("page", &err);
                     }
                 }));
@@ -1572,6 +1593,20 @@ mod tests {
         assert!(load_home_cache_from(&path, "acct-b", "us", "en-GB").is_none());
         assert!(load_home_cache_from(&path, "acct-a", "gb", "en-GB").is_none());
         assert!(load_home_cache_from(&path, "acct-a", "us", "en-US").is_none());
+    }
+
+    #[test]
+    fn home_cache_is_not_written_after_the_account_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("home-page.json");
+        let page = PageData::default();
+        let save = |current: &str| {
+            save_home_cache_if_current(&path, &page, "acct-a", "us", "en-GB", || current.into())
+        };
+        save(HOME_SIGNED_OUT_KEY).unwrap();
+        assert!(!path.exists());
+        save("acct-a").unwrap();
+        assert!(path.exists());
     }
 
     #[test]

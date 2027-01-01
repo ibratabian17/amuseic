@@ -811,6 +811,10 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "Inicia sessió per accedir a la biblioteca, les mescles personalitzades, els elements fixats i les recomanacions d’Escolta ara."
   },
+  "Amuseic.Home.RefreshFailed": {
+    "description": "Banner shown when a saved Home page is displayed because the background refresh failed.",
+    "value": "No s'ha pogut actualitzar Inici. Es mostra la pàgina desada."
+  },
   "Amuseic.Library.Added": {
     "description": "Toast confirming an item was added to the user's library.",
     "value": "S’ha afegit a la biblioteca"

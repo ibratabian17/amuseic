@@ -811,6 +811,10 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "ลงชื่อเข้าใช้เพื่อเข้าถึงคลัง มิกซ์ส่วนตัว รายการที่ปักหมุด และคำแนะนำในฟังเลย"
   },
+  "Amuseic.Home.RefreshFailed": {
+    "description": "Banner shown when a saved Home page is displayed because the background refresh failed.",
+    "value": "ไม่สามารถรีเฟรชหน้าแรกได้ กำลังแสดงหน้าที่บันทึกไว้"
+  },
   "Amuseic.Library.Added": {
     "description": "Toast confirming an item was added to the user's library.",
     "value": "เพิ่มไปยังคลังแล้ว"
