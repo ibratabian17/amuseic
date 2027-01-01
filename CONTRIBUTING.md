@@ -6,12 +6,12 @@ change.
 
 ## Development setup
 
-AMuseic is a Rust 2024 workspace with a Qt 6/QML desktop application. Install:
+AMuseic is a Rust 2024 workspace powering a Qt 6/QML desktop application and a Kotlin / Jetpack Compose Android application. Install:
 
 - Rust and Cargo with Rust 2024 edition support.
-- Qt 6.7 or newer (**6.12** recommended), including Qt Quick/QML, Qt Multimedia, Qt SVG, and Qt Shader Tools.
-- Qt's `qmake6` (or Qt 6 `qmake`) and `qsb` shader compiler.
-- A C++17 compiler (and platform WebView/system headers on Linux; see [Installation](docs/installation.md)).
+- CMake 3.24+ and a C++20 compiler (and platform WebView/system headers on Linux; see [Installation](docs/installation.md)).
+- **Desktop:** Qt 6.7 or newer (**6.12** recommended), including Qt Quick/QML, Qt Multimedia, Qt SVG, and Qt Shader Tools (`qmake6` / `qmake` and `qsb`).
+- **Android (optional):** Android SDK, Android NDK, JDK 17+ (or Android Studio JBR), Python 3, `cargo-ndk`, and Rust targets `aarch64-linux-android` & `x86_64-linux-android`.
 
 Run the prerequisite check:
 
@@ -45,15 +45,19 @@ platforms.
 
 | Path | Purpose |
 |---|---|
-| `crates/amuseic-app` | `AMuseic` binary, Qt/QML UI, Rust-to-QML bridge, and platform integrations |
-| `crates/amuseic-auth-helper` | Sign-in webview helper |
+| `crates/amuseic-app` | `AMuseic` binary, Qt/QML UI, Rust-to-QML bridge, and desktop integrations |
+| `crates/amuseic-android` | Rust JNI bridge exposing `amuseic-engine` to Android |
+| `android/` | Kotlin / Jetpack Compose (Material 3 Expressive) Android app |
+| `crates/amuseic-engine` | Qt-free headless engine shared by desktop and Android |
+| `crates/amuseic-apple-auth` | Native Apple Account authentication and C++ FFI |
+| `crates/amuseic-auth-helper` | Desktop Apple Music Web sign-in webview helper |
 | `crates/amuseic-api` | Apple Music API client and endpoint models |
 | `crates/amuseic-musickit` | Account/session state, player controller and queue |
 | `crates/amuseic-playback` | Streaming, decoding, audio processing and media controls |
-| `crates/amuseic-lyrics` | Lyrics parsing, synchronization, romanization and Qt renderer |
+| `crates/amuseic-lyrics` | Lyrics parsing, synchronization, romanization and renderers |
 | `crates/amuseic-core` | Shared models, routing, artwork and internationalization |
 | `assets/` | Icons, localization resources and keyboard artwork |
-| `bundle/`, `scripts/` | Desktop bundle metadata and build/bundle helpers |
+| `bundle/`, `scripts/` | Desktop bundle metadata, Android asset sync, and build helpers |
 | `docs/` | User guides and architecture documentation |
 
 ## Code style
@@ -73,6 +77,8 @@ The repository build helpers provide:
 ```sh
 ./build.sh test
 ./build.sh check
+./build.sh android --benchmark      # full Android build (Rust JNI + asset sync + R8 APK)
+./build.sh android-apk --benchmark  # Kotlin/Compose-only rebuild without recompiling Rust
 ```
 
 ```powershell
@@ -80,10 +86,13 @@ The repository build helpers provide:
 .\build.ps1 check
 ```
 
-The `test` helper currently selects the core, API, lyrics, MusicKit and playback
-crates. The `check` helper checks the app and authentication helper and runs
-`qmllint` when it is installed. The current helper does not make QML lint
-failures fatal, so review its output rather than relying only on its exit code.
+On macOS/Linux, `./build.sh test` runs unit tests across `amuseic-core`,
+`amuseic-api`, `amuseic-lyrics`, `amuseic-musickit`, `amuseic-playback`,
+`amuseic-engine`, `amuseic-android`, and `amuseic-auth-helper` (plus
+`amuseic-app` when Qt 6 is found). `./build.sh check` checks `amuseic-app`,
+`amuseic-auth-helper`, `amuseic-engine`, and `amuseic-android` and runs
+`qmllint` when installed. Review `qmllint` output directly rather than relying
+only on its exit code.
 
 For targeted Rust tests, use Cargo, for example:
 
@@ -93,6 +102,8 @@ cargo test -p amuseic-api
 cargo test -p amuseic-lyrics
 cargo test -p amuseic-musickit
 cargo test -p amuseic-playback
+cargo test -p amuseic-engine
+cargo test -p amuseic-android
 cargo test -p amuseic-auth-helper
 ```
 

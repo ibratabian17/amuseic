@@ -20,14 +20,13 @@ Build and bundling helpers are provided for macOS and Linux (`./build.sh`) and W
 ### Common requirements
 
 - **Rust & Cargo** with Rust 2024 edition support (`rustup`).
-- **Qt 6.7 or later** (**Qt 6.12** recommended; CI builds against Qt 6.12.0) with:
+- **CMake 3.24+** and a **C++20** compiler (Xcode Command Line Tools on macOS, Clang or GCC on Linux, MSVC / Visual Studio Build Tools on Windows).
+- **Desktop only — Qt 6.7 or later** (**Qt 6.12** recommended; CI builds against Qt 6.12.0) with:
   - Qt Quick / QML
   - Qt Multimedia
   - Qt SVG
   - Qt Shader Tools (`qsb`)
-- Qt 6 `qmake` (`qmake6` on many systems) and `qsb`.
-- A **C++17** compiler (Xcode Command Line Tools on macOS, Clang or GCC on Linux, MSVC / Visual Studio Build Tools on Windows).
-- Platform WebView runtime/headers for `amuseic-auth-helper`:
+- **Desktop only** — Qt 6 `qmake` (`qmake6` on many systems), `qsb`, and platform WebView runtime/headers for `amuseic-auth-helper`:
   - **macOS**: built-in `WKWebView`.
   - **Windows**: Microsoft Edge WebView2 Runtime (pre-installed on Windows 11 and updated Windows 10).
   - **Linux**: `webkit2gtk-4.1` development headers (`libwebkit2gtk-4.1-dev` / `webkit2gtk4.1-devel` / `webkit2gtk-4.1`).
@@ -41,7 +40,7 @@ Supports macOS 13+ on **Apple Silicon (`arm64`)** and **Intel (`x86_64`)**.
 1. **Install prerequisites:**
    ```sh
    xcode-select --install
-   brew install qt
+   brew install qt cmake
    ```
    Alternatively, install Qt 6.12 via the Qt Online Installer or `aqtinstall`:
    ```sh
@@ -86,7 +85,7 @@ Supports **x86_64** and **aarch64 (arm64)**.
    ```sh
    sudo apt update
    sudo apt install -y \
-     build-essential clang lld pkg-config \
+     build-essential cmake clang lld pkg-config \
      libasound2-dev libdbus-1-dev libsecret-1-dev \
      libgtk-3-dev libwebkit2gtk-4.1-dev \
      libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
@@ -98,7 +97,7 @@ Supports **x86_64** and **aarch64 (arm64)**.
    **Fedora:**
    ```sh
    sudo dnf install -y \
-     gcc-c++ clang lld pkgconf-pkg-config \
+     gcc-c++ cmake clang lld pkgconf-pkg-config \
      alsa-lib-devel dbus-devel libsecret-devel \
      gtk3-devel webkit2gtk4.1-devel \
      mesa-libGL-devel libxkbcommon-devel vulkan-loader-devel \
@@ -109,7 +108,7 @@ Supports **x86_64** and **aarch64 (arm64)**.
    **Arch Linux:**
    ```sh
    sudo pacman -S --needed \
-     base-devel clang lld pkgconf \
+     base-devel cmake clang lld pkgconf \
      alsa-lib dbus libsecret gtk3 webkit2gtk-4.1 \
      mesa libxkbcommon vulkan-icd-loader \
      qt6-base qt6-declarative qt6-multimedia qt6-svg qt6-shadertools
@@ -187,6 +186,54 @@ Supports **x64** and **arm64**.
 
 ---
 
+### Android
+
+Supports **Android 8.0+ (`minSdk 26`)** on **`arm64-v8a`** and **`x86_64`** (built with Jetpack Compose, Material 3 Expressive, and Rust JNI via `amuseic-android`). Qt 6 is **not** required for Android-only builds.
+
+1. **Install prerequisites:**
+   - **Android SDK** (`compileSdk 37`, `targetSdk 36`) and **Android NDK** (via Android Studio SDK Manager or `sdkmanager`). `build.sh` auto-discovers `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, or set `ANDROID_HOME` / `ANDROID_NDK_HOME`.
+   - **JDK 17+** (on macOS, `build.sh` automatically falls back to Android Studio's bundled JBR if `JAVA_HOME` is unset).
+   - **Python 3** (used by `scripts/sync-android-assets.py` to sync desktop locales and SVG icons into Android generated resources).
+   - **Rust Android targets & `cargo-ndk`:**
+     ```sh
+     rustup target add aarch64-linux-android x86_64-linux-android
+     cargo install cargo-ndk
+     ```
+
+2. **Verify prerequisites and build an APK:**
+   ```sh
+   ./build.sh doctor
+
+   # Debug build (Rust JNI + asset sync + assembleDebug)
+   ./build.sh android
+   # -> android/app/build/outputs/apk/debug/app-debug.apk
+
+   # Benchmark build (release Rust + R8 minification, signed with debug key for local device testing)
+   ./build.sh android --benchmark
+   # -> android/app/build/outputs/apk/benchmark/app-benchmark.apk
+   ```
+
+3. **Release-signed APK:**
+   Release builds require signing credentials via environment variables (or Gradle properties):
+   ```sh
+   export AMUSEIC_KEYSTORE_PATH=/path/to/release.keystore
+   export AMUSEIC_KEYSTORE_PASSWORD=...
+   export AMUSEIC_KEY_ALIAS=...
+   export AMUSEIC_KEY_PASSWORD=...
+   ./build.sh android --release
+   # -> android/app/build/outputs/apk/release/app-release.apk
+   ```
+
+4. **Incremental Android commands:**
+   When iterating only on Kotlin/Compose UI or only on Rust JNI code, run the sub-steps separately:
+   ```sh
+   ./build.sh android-rust --benchmark   # rebuild Rust .so libraries + copy libc++_shared.so only
+   ./build.sh android-assets             # sync assets/locales & assets/icons into Android resources
+   ./build.sh android-apk --benchmark    # sync assets and run Gradle without recompiling Rust
+   ```
+
+---
+
 ## Build, test and check commands
 
 ```sh
@@ -199,4 +246,4 @@ Supports **x64** and **arm64**.
 .\build.ps1 check
 ```
 
-`run` builds `amuseic-auth-helper` before launching `AMuseic`. The `test` helper selects the core, API, lyrics, MusicKit, and playback crates. `build.sh test` also covers the auth helper, and the app when it finds Qt 6. The `check` helper checks the app and auth helper; its optional `qmllint` step is not comprehensive and currently ignores lint errors. See [Contributing](../CONTRIBUTING.md) for targeted Cargo commands.
+`run` builds `amuseic-auth-helper` before launching `AMuseic`. On macOS/Linux, `./build.sh test` runs unit tests for `amuseic-core`, `amuseic-api`, `amuseic-lyrics`, `amuseic-musickit`, `amuseic-playback`, `amuseic-engine`, `amuseic-android`, and `amuseic-auth-helper` (plus `amuseic-app` when Qt 6 is found), and `./build.sh check` checks `amuseic-app`, `amuseic-auth-helper`, `amuseic-engine`, and `amuseic-android` alongside optional `qmllint`. On Windows, `.\build.ps1 test` covers the core desktop crates (`amuseic-core`, `amuseic-api`, `amuseic-lyrics`, `amuseic-musickit`, `amuseic-playback`). See [Contributing](../CONTRIBUTING.md) for targeted Cargo commands.
