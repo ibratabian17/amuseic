@@ -31,8 +31,11 @@ tracing.workspace = true
 url.workspace = true
 widevine = "0.1.0"
 
-[target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
+[target.'cfg(not(any(all(target_os = "macos", target_arch = "x86_64"), all(target_os = "android", target_arch = "arm"))))'.dependencies]
 ort = { version = "2.0.0-rc.15", features = ["download-binaries", "tls-native", "api-31"] }
+
+[target.'cfg(all(target_os = "android", target_arch = "arm"))'.dependencies]
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-31"] }
 
 [target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["api-23", "coreml"] }
