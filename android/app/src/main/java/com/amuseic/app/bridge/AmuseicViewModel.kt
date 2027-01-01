@@ -9,6 +9,7 @@ import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import java.io.File
+import java.io.InputStream
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.amuseic.app.service.AmuseicPlaybackService
@@ -656,7 +657,7 @@ fun parseHexColor(hex: String, fallback: Color): Color {
     }
 }
 
-/** Apple's limit for a song, checked before the song is copied. */
+/** Apple's limit for a song. */
 private const val MAX_SONG_UPLOAD_BYTES = 200_000_000L
 
 class AmuseicViewModel(application: Application) : AndroidViewModel(application) {
@@ -2627,20 +2628,18 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
         val dir = File(app.cacheDir, "song_upload")
         var name = uri.lastPathSegment ?: uri.toString()
         val key = try {
-            val size = app.contentResolver.query(uri, null, null, null, null)?.use { row ->
+            app.contentResolver.query(uri, null, null, null, null)?.use { row ->
                 check(row.moveToFirst()) { "no such file" }
                 name = row.getString(row.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
-                row.getLong(row.getColumnIndexOrThrow(OpenableColumns.SIZE))
             } ?: error("no answer from the file provider")
-            if (size > MAX_SONG_UPLOAD_BYTES) {
-                "Amuseic.SongUpload.TooLarge"
-            } else {
-                dir.mkdirs()
-                // An untagged song is named after its file.
-                val copy = File(dir, name.replace('/', '_'))
-                val input = app.contentResolver.openInputStream(uri) ?: error("cannot open the file")
-                input.use { from -> copy.outputStream().use { to -> from.copyTo(to) } }
+            dir.mkdirs()
+            // An untagged song is named after its file.
+            val copy = File(dir, name.replace('/', '_'))
+            val input = app.contentResolver.openInputStream(uri) ?: error("cannot open the file")
+            if (input.use { copySong(it, copy) }) {
                 AmuseicEngineNative.uploadSong(copy.absolutePath, account)
+            } else {
+                "Amuseic.SongUpload.TooLarge"
             }
         } catch (err: Exception) {
             Log.e("AMuseic", "Upload of $uri", err)
@@ -2649,6 +2648,22 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             dir.deleteRecursively()
         }
         return if (key.isEmpty()) null else SongUploadErrorUi(name, key)
+    }
+
+    /** False when the song is over the limit, which providers may not report up front. */
+    private fun copySong(from: InputStream, copy: File): Boolean {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        copy.outputStream().use { to ->
+            var count = from.read(buffer)
+            while (count >= 0) {
+                total += count
+                if (total > MAX_SONG_UPLOAD_BYTES) return false
+                to.write(buffer, 0, count)
+                count = from.read(buffer)
+            }
+        }
+        return true
     }
 
     fun closeVideo() {
