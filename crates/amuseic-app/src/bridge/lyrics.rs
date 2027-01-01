@@ -658,6 +658,19 @@ impl qobject::LyricsBridge {
     pub fn set_offline_romanizer_enabled(mut self: Pin<&mut Self>, enabled: bool) {
         self.as_mut().set_offline_romanization_enabled(enabled);
         if !enabled {
+            let needs_clean_reload = self.has_lyrics
+                && self.as_ref().engine.as_ref().is_some_and(|e| {
+                    let p = e.parsed();
+                    p.is_transliteration_automatically_created == Some(true)
+                        || p.is_translation_automatically_created == Some(true)
+                });
+            if needs_clean_reload {
+                let sid = self.song_id.to_string();
+                if !sid.trim().is_empty() {
+                    self.as_mut().rust_mut().loaded_song_id.clear();
+                    self.start_lyrics_load(sid, None);
+                }
+            }
             return;
         }
         if !prefers_offline_romanization(&self.as_ref().lyrics_config) {

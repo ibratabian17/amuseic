@@ -340,6 +340,32 @@ fn extracts_ttml_and_parses_lyrics_snippet() {
             .contains("<translations")
     );
 
+    let raw_fragment_loc = serde_json::json!({
+        "data": [{
+            "id": "123",
+            "type": "syllable-lyrics",
+            "attributes": {
+                "ttml": "<tt><head></head><body><div><p begin=\"1.0\" end=\"2.0\" itunes:key=\"L1\">桜</p></div></body></tt>",
+                "ttmlLocalizations": {
+                    "en": "<tt><head><metadata><iTunesMetadata><itunes:transliterations><itunes:transliteration xml:lang=\"ja-Latn\"><text for=\"L1\">Sakura</text></itunes:transliteration></itunes:transliterations><itunes:translations><itunes:translation xml:lang=\"en\"><text for=\"L1\">Cherry blossom</text></itunes:translation></itunes:translations></iTunesMetadata></metadata></head></tt>"
+                }
+            }
+        }]
+    });
+    let merged_ttml = extract_ttml_from_lyrics_response(&raw_fragment_loc, "en-gb").unwrap();
+    assert!(
+        merged_ttml.contains("<body>"),
+        "must keep body from primary TTML: {merged_ttml}"
+    );
+    assert!(
+        merged_ttml.contains("<itunes:transliterations>") && merged_ttml.contains("Sakura"),
+        "must graft namespace-prefixed transliterations: {merged_ttml}"
+    );
+    assert!(
+        merged_ttml.contains("<itunes:translations>") && merged_ttml.contains("Cherry blossom"),
+        "must graft namespace-prefixed translations: {merged_ttml}"
+    );
+
     let raw_snip = serde_json::json!({
         "data": [{
             "id": "123",

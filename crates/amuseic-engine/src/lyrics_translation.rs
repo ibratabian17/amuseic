@@ -1806,6 +1806,9 @@ pub async fn translate_parsed_lyrics(
     if parsed.lines.is_empty() {
         return Err("No lyrics to translate".to_owned());
     }
+    if parsed.has_translations && !config.override_translate_target && !force_reload {
+        return Ok(parsed.clone());
+    }
 
     let target_lang = resolve_target_lang(config, app_lang);
     let provider_name = config.translation_provider.trim().to_ascii_lowercase();
@@ -2051,5 +2054,58 @@ mod tests {
         let aligned = align_romanization_anchors("love sara", &mixed_guides, &mixed_orig);
         assert_eq!(aligned.len(), 3);
         assert_eq!(aligned.concat(), "love sara");
+    }
+
+    #[tokio::test]
+    async fn translate_parsed_lyrics_preserves_builtin_ttml_translations() {
+        let parsed = ParsedLyrics {
+            timing: LyricsTiming::Line,
+            lang: "ja".into(),
+            has_translations: true,
+            is_translation_automatically_created: None,
+            lines: vec![
+                LyricLine {
+                    begin_ms: 0,
+                    end_ms: 1000,
+                    key: "L1".into(),
+                    agent: "v1".into(),
+                    align_right: false,
+                    part_type: String::new(),
+                    content: "桜".into(),
+                    words: Vec::new(),
+                    bg: None,
+                    translation: Some("Cherry blossom".into()),
+                    transliteration: Vec::new(),
+                    transliteration_text: None,
+                },
+                LyricLine {
+                    begin_ms: 1000,
+                    end_ms: 2000,
+                    key: "L2".into(),
+                    agent: "v1".into(),
+                    align_right: false,
+                    part_type: String::new(),
+                    content: "Yeah".into(),
+                    words: Vec::new(),
+                    bg: None,
+                    translation: None,
+                    transliteration: Vec::new(),
+                    transliteration_text: None,
+                },
+            ],
+            ..Default::default()
+        };
+
+        let cfg = LyricsConfig {
+            override_translate_target: false,
+            ..Default::default()
+        };
+        let out = translate_parsed_lyrics(&parsed, "song-builtin-tr", "apple", None, "en", &cfg, false)
+            .await
+            .expect("should preserve built-in TTML translations without external request");
+
+        assert_eq!(out.lines[0].translation.as_deref(), Some("Cherry blossom"));
+        assert_eq!(out.lines[1].translation, None);
+        assert_eq!(out.is_translation_automatically_created, None);
     }
 }

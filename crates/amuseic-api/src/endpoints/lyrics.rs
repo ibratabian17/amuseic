@@ -25,11 +25,68 @@ pub struct LyricsSnippetPayload {
 }
 
 fn extract_xml_section<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
-    let open = format!("<{tag}");
-    let close = format!("</{tag}>");
-    let start = xml.find(&open)?;
-    let end = xml[start..].find(&close)? + start + close.len();
-    Some(&xml[start..end])
+    let bytes = xml.as_bytes();
+    let mut offset = 0usize;
+    while let Some(rel) = xml[offset..].find('<') {
+        let start = offset + rel;
+        let rest = &xml[start + 1..];
+        if rest.starts_with('/') || rest.starts_with('?') || rest.starts_with('!') {
+            offset = start + 1;
+            continue;
+        }
+        let name_end = rest
+            .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
+            .unwrap_or(rest.len());
+        let full_name = &rest[..name_end];
+        let local_name = full_name.rsplit(':').next().unwrap_or(full_name);
+        if local_name == tag {
+            let close = format!("</{full_name}>");
+            if let Some(close_rel) = xml[start..].find(&close) {
+                return Some(&xml[start..start + close_rel + close.len()]);
+            }
+        }
+        offset = (start + 1 + name_end).min(bytes.len());
+    }
+    None
+}
+
+fn has_xml_section(xml: &str, tag: &str) -> bool {
+    extract_xml_section(xml, tag).is_some()
+}
+
+fn has_body_element(xml: &str) -> bool {
+    let mut offset = 0usize;
+    while let Some(rel) = xml[offset..].find('<') {
+        let start = offset + rel;
+        let rest = &xml[start + 1..];
+        if rest.starts_with('/') || rest.starts_with('?') || rest.starts_with('!') {
+            offset = start + 1;
+            continue;
+        }
+        let name_end = rest
+            .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
+            .unwrap_or(rest.len());
+        let full_name = &rest[..name_end];
+        let local_name = full_name.rsplit(':').next().unwrap_or(full_name);
+        if local_name == "body" {
+            return true;
+        }
+        offset = start + 1 + name_end;
+    }
+    false
+}
+
+fn insert_itunes_metadata_section(best: &mut String, block: &str) {
+    if let Some(ins) = best.find("</iTunesMetadata>") {
+        best.insert_str(ins, block);
+    } else if let Some(ins) = best.find("</metadata>") {
+        best.insert_str(ins, &format!("<iTunesMetadata>{block}</iTunesMetadata>"));
+    } else if let Some(ins) = best.find("</head>") {
+        best.insert_str(
+            ins,
+            &format!("<metadata><iTunesMetadata>{block}</iTunesMetadata></metadata>"),
+        );
+    }
 }
 
 fn pick_localized_ttml(attrs: &Value, lang: &str) -> Option<String> {
@@ -38,16 +95,19 @@ fn pick_localized_ttml(attrs: &Value, lang: &str) -> Option<String> {
 
     let score_ttml = |xml: &str, key_lang: Option<&str>| -> i32 {
         if !xml.contains("<tt") {
-            return -10;
+            return -100;
         }
         let mut s = 0i32;
-        if xml.contains("<transliterations") {
+        if has_body_element(xml) {
+            s += 100;
+        }
+        if has_xml_section(xml, "transliterations") {
             s += 8;
         }
         if xml.contains("Latn") || xml.contains("latn") {
             s += 2;
         }
-        if xml.contains("<translations") {
+        if has_xml_section(xml, "translations") {
             s += 4;
         }
         if let Some(kl) = key_lang {
@@ -95,20 +155,39 @@ fn pick_localized_ttml(attrs: &Value, lang: &str) -> Option<String> {
     candidates.sort_by_key(|c| std::cmp::Reverse(c.0));
     let mut best = candidates[0].1.clone();
 
-    for tag in ["transliterations", "translations"] {
-        let open_needle = format!("<{tag}");
-        if !best.contains(&open_needle)
-            && let Some(block) = candidates
-                .iter()
-                .skip(1)
-                .find_map(|(_, xml)| extract_xml_section(xml, tag))
-        {
-            if let Some(ins) = best.find("</iTunesMetadata>") {
-                best.insert_str(ins, block);
-            } else if let Some(ins) = best.find("</metadata>") {
-                best.insert_str(ins, &format!("<iTunesMetadata>{block}</iTunesMetadata>"));
-            }
+    if !has_xml_section(&best, "transliterations") {
+        let block = candidates
+            .iter()
+            .skip(1)
+            .filter_map(|(_, xml)| extract_xml_section(xml, "transliterations"))
+            .find(|b| b.contains("Latn") || b.contains("latn"))
+            .or_else(|| {
+                candidates
+                    .iter()
+                    .skip(1)
+                    .find_map(|(_, xml)| extract_xml_section(xml, "transliterations"))
+            });
+        if let Some(block) = block {
+            insert_itunes_metadata_section(&mut best, block);
         }
+    } else if !(best.contains("Latn") || best.contains("latn"))
+        && let Some(latn_block) = candidates
+            .iter()
+            .skip(1)
+            .filter_map(|(_, xml)| extract_xml_section(xml, "transliterations"))
+            .find(|b| b.contains("Latn") || b.contains("latn"))
+        && let Some(existing) = extract_xml_section(&best, "transliterations").map(str::to_owned)
+    {
+        best = best.replacen(&existing, latn_block, 1);
+    }
+
+    if !has_xml_section(&best, "translations")
+        && let Some(block) = candidates
+            .iter()
+            .skip(1)
+            .find_map(|(_, xml)| extract_xml_section(xml, "translations"))
+    {
+        insert_itunes_metadata_section(&mut best, block);
     }
 
     Some(best)
