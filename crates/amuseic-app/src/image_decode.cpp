@@ -1,5 +1,6 @@
 #include <QColorSpace>
 #include <QImage>
+#include <QString>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -44,4 +45,13 @@ extern "C" int amuseic_decode_image_rgba(
             row_bytes);
     }
     return 1;
+}
+
+extern "C" bool amuseic_save_png_thumbnail(const uint8_t *data, size_t len, int max_size, const char *path) {
+    QImage img;
+    if (!img.loadFromData(data, static_cast<int>(len))) {
+        return false;
+    }
+    return img.scaled(max_size, max_size, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+        .save(QString::fromUtf8(path), "PNG");
 }

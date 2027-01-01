@@ -1124,6 +1124,9 @@ pub mod qobject {
         fn set_capture_media_keys(self: &PlayerBridge, enabled: bool);
 
         #[qinvokable]
+        fn set_track_notifications(self: &PlayerBridge, enabled: bool);
+
+        #[qinvokable]
         fn update_integrations_config(self: Pin<&mut PlayerBridge>, config_json: &QString);
 
         #[qinvokable]

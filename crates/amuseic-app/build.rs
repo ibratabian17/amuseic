@@ -534,6 +534,7 @@ fn main() {
         println!("cargo::rustc-link-lib=framework=CoreText");
         println!("cargo::rustc-link-lib=framework=IOKit");
         println!("cargo::rustc-link-lib=framework=QuartzCore");
+        println!("cargo::rustc-link-lib=framework=UserNotifications");
         if info_plist_path.exists() {
             println!(
                 "cargo::rustc-link-arg=-Wl,-sectcreate,__TEXT,__info_plist,{}",

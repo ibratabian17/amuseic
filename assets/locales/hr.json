@@ -2783,6 +2783,14 @@
     "description": "Section header for Apple Music notification preferences in Settings.",
     "value": "Obavijesti"
   },
+  "Amuseic.Settings.Notifications.SongChanges": {
+    "description": "Toggle title for notifications shown when a new song starts.",
+    "value": "Promjene pjesme"
+  },
+  "Amuseic.Settings.Notifications.SongChangesDesc": {
+    "description": "Description for song change notifications.",
+    "value": "Prikaži svaku novu pjesmu dok je AMuseic u pozadini"
+  },
   "Amuseic.Settings.ResetToDefaults": {
     "description": "Footer link at the bottom of the Settings sidebar to reset preferences to defaults.",
     "value": "Vrati na zadano"

@@ -2783,6 +2783,14 @@
     "description": "Section header for Apple Music notification preferences in Settings.",
     "value": "सूचनाएँ"
   },
+  "Amuseic.Settings.Notifications.SongChanges": {
+    "description": "Toggle title for notifications shown when a new song starts.",
+    "value": "गीत बदलने पर"
+  },
+  "Amuseic.Settings.Notifications.SongChangesDesc": {
+    "description": "Description for song change notifications.",
+    "value": "AMuseic के बैकग्राउंड में होने पर हर नया गीत दिखाएँ"
+  },
   "Amuseic.Settings.ResetToDefaults": {
     "description": "Footer link at the bottom of the Settings sidebar to reset preferences to defaults.",
     "value": "डिफ़ॉल्ट पर रीसेट करें"

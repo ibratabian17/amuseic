@@ -3812,6 +3812,10 @@ extern "C" void amuseic_install_image_disk_cache(void *qml_engine) {
     artworkDiskCache(true).schedulePrune();
 }
 
+extern "C" bool amuseic_app_is_active() {
+    return QGuiApplication::applicationState() == Qt::ApplicationActive;
+}
+
 extern "C" void amuseic_clear_qml_component_cache() {
     if (!g_amuseicQmlEngine) {
         return;

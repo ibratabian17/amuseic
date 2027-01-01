@@ -8,7 +8,10 @@ Settings are organized into seven sections and saved automatically:
 - Apple Account & DRM status, Storefront & Region, and interface language.
 - Startup tab selection (page opened on launch).
 - Library & Listening History toggle.
-- Notifications preferences (artists & shows, friends).
+- Notifications preferences (song changes, artists & shows, friends). Song
+  Changes is off by default and shows each new song, with its cover, while
+  AMuseic is not the active app. On macOS it needs the notification permission,
+  which macOS asks for when you turn it on.
 - Window & Accessibility options (such as keeping the mini-player on top) and
   keyboard shortcut reference.
 

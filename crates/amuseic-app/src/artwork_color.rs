@@ -34,11 +34,18 @@ pub fn resolve_artwork_url(url: &str, size: u32) -> String {
 }
 
 pub async fn extract_dominant_hex_from_url(url: &str) -> Option<String> {
-    let resolved = resolve_artwork_url(url, 128);
+    let bytes = fetch_artwork_bytes(&resolve_artwork_url(url, 128)).await?;
+    tokio::task::spawn_blocking(move || extract_dominant_hex_from_bytes(&bytes))
+        .await
+        .ok()
+        .flatten()
+}
+
+pub async fn fetch_artwork_bytes(resolved: &str) -> Option<Vec<u8>> {
     if !resolved.starts_with("http://") && !resolved.starts_with("https://") {
         return None;
     }
-    let resp = artwork_http_client().get(&resolved).send().await.ok()?;
+    let resp = artwork_http_client().get(resolved).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
@@ -52,10 +59,7 @@ pub async fn extract_dominant_hex_from_url(url: &str) -> Option<String> {
     if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
         return None;
     }
-    tokio::task::spawn_blocking(move || extract_dominant_hex_from_bytes(&bytes))
-        .await
-        .ok()
-        .flatten()
+    Some(bytes.into())
 }
 
 pub fn extract_dominant_hex_from_bytes(bytes: &[u8]) -> Option<String> {

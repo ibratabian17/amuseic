@@ -540,14 +540,22 @@ ColumnLayout {
     }
 
     SettingsSectionTitle {
-        visible: modal.activeSubPage === "" && modal.isAuthenticated
+        visible: modal.activeSubPage === ""
         text: Strings.t("Amuseic.Settings.Notifications.SectionTitle")
         topGap: 6
     }
 
     SettingsInsetGroup {
-        visible: modal.activeSubPage === "" && modal.isAuthenticated
+        visible: modal.activeSubPage === ""
         SettingsSwitchRow {
+            title: Strings.t("Amuseic.Settings.Notifications.SongChanges")
+            subtitle: Strings.t("Amuseic.Settings.Notifications.SongChangesDesc")
+            checked: Theme.notifySongChanges
+            onToggled: (v) => Theme.notifySongChanges = v
+        }
+        SettingsRowSep { visible: modal.isAuthenticated }
+        SettingsSwitchRow {
+            visible: modal.isAuthenticated
             title: Strings.t("Amuseic.Settings.Notifications.ArtistsAndShows")
             subtitle: Strings.t("Amuseic.Settings.Notifications.ArtistsAndShowsDesc")
             checked: Theme.notifyArtistsAndShows
@@ -556,8 +564,9 @@ ColumnLayout {
                 modal.notificationSettingsChanged(Theme.notifyArtistsAndShows, Theme.notifyFriends)
             }
         }
-        SettingsRowSep {}
+        SettingsRowSep { visible: modal.isAuthenticated }
         SettingsSwitchRow {
+            visible: modal.isAuthenticated
             title: Strings.t("Amuseic.Settings.Notifications.Friends")
             subtitle: Strings.t("Amuseic.Settings.Notifications.FriendsDesc")
             checked: Theme.notifyFriends

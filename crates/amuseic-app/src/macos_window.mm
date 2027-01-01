@@ -15,6 +15,7 @@
 #include <QtQuick/QQuickWindow>
 #include <algorithm>
 #include <cmath>
+#include <sys/stat.h>
 
 #ifdef __APPLE__
 #import <Cocoa/Cocoa.h>
@@ -26,6 +27,7 @@
 #define AMUSEIC_AUTORELEASE(expr) (expr)
 #endif
 #import <QuartzCore/QuartzCore.h>
+#import <UserNotifications/UserNotifications.h>
 
 static NSString *const kAmuseicMiniVibrancyId = @"AmuseicMiniVibrancy";
 
@@ -1295,6 +1297,64 @@ void amuseic_update_macos_menu_state(
     (void)user_display_name;
 #endif
 }
+
+#ifdef __APPLE__
+// UNUserNotificationCenter throws when the process does not run from an .app bundle.
+static UNUserNotificationCenter *amuseic_notification_center() {
+    if (![NSBundle.mainBundle.bundlePath hasSuffix:@".app"]) {
+        qWarning("Track notifications need the bundled AMuseic.app");
+        return nil;
+    }
+    return UNUserNotificationCenter.currentNotificationCenter;
+}
+
+extern "C" void amuseic_request_notification_permission() {
+    @autoreleasepool {
+        [amuseic_notification_center()
+            requestAuthorizationWithOptions:UNAuthorizationOptionAlert
+                          completionHandler:^(BOOL granted, NSError *error) {
+                              if (!granted) {
+                                  qWarning("Notification permission not granted: %s",
+                                           error ? error.localizedDescription.UTF8String : "denied");
+                              }
+                          }];
+    }
+}
+
+extern "C" void amuseic_show_track_notification(const char *title, const char *body, const char *cover_path) {
+    @autoreleasepool {
+        UNMutableNotificationContent *content = AMUSEIC_AUTORELEASE([[UNMutableNotificationContent alloc] init]);
+        content.title = @(title);
+        content.body = @(body);
+        if (cover_path) {
+            NSError *error = nil;
+            // macOS deletes a writable file after attaching it, before Notification Center has read it.
+            chmod(cover_path, 0444);
+            UNNotificationAttachment *cover =
+                [UNNotificationAttachment attachmentWithIdentifier:@"cover"
+                                                               URL:[NSURL fileURLWithPath:@(cover_path)]
+                                                           options:nil
+                                                             error:&error];
+            if (cover) {
+                content.attachments = @[ cover ];
+            } else {
+                qWarning("Could not attach notification cover: %s", error.localizedDescription.UTF8String);
+            }
+        }
+        // A request with the same identifier replaces the previous notification.
+        UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:@"track"
+                                                                              content:content
+                                                                              trigger:nil];
+        [amuseic_notification_center() addNotificationRequest:request
+                                        withCompletionHandler:^(NSError *error) {
+                                            if (error) {
+                                                qWarning("Could not show notification: %s",
+                                                         error.localizedDescription.UTF8String);
+                                            }
+                                        }];
+    }
+}
+#endif
 
 QString amuseic_preferred_language() {
 #ifdef __APPLE__
