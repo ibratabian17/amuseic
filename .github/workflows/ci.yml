@@ -161,7 +161,7 @@ jobs:
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37"
+          sdkmanager "platforms;android-37.0"
           NDK_DIR=""
           if [[ -d "${SDK_ROOT}/ndk" ]]; then
             NDK_DIR="$(find "${SDK_ROOT}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -r | head -n 1)"
