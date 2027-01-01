@@ -30,6 +30,8 @@ compile_commands.json
 *.wvd
 *.pem
 *.key
+*.keystore
+*.jks
 *.token
 *.cookies
 cookies.txt
