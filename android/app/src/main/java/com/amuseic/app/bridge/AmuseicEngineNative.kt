@@ -33,6 +33,16 @@ object AmuseicEngineNative {
         return nativeSearchSuggestionsJson(query, scope)
     }
 
+    fun pollAudioEnergy(out: FloatArray): Boolean {
+        if (!isLoaded || out.size < 4) return false
+        return try {
+            nativePollAudioEnergy(out)
+        } catch (_: UnsatisfiedLinkError) {
+            out.fill(0f)
+            false
+        }
+    }
+
     fun version(): String {
         if (!isLoaded) return "preview"
         return nativeVersion()
@@ -52,6 +62,8 @@ object AmuseicEngineNative {
     private external fun nativeLoadRouteJson(path: String): String
 
     private external fun nativeSearchSuggestionsJson(query: String, scope: String): String
+
+    private external fun nativePollAudioEnergy(out: FloatArray): Boolean
 
     private external fun nativeVersion(): String
 }

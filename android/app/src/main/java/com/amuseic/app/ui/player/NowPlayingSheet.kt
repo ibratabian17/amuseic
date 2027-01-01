@@ -101,6 +101,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
@@ -113,6 +114,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerCompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -189,61 +192,67 @@ private fun lerpFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t
  *   - Controls hidden (`controlsAlpha == 0f`):
  *     alphas = `[1.0, 0.60, 0.30, 0.0]`, stops = `[0.0, 0.3, 0.6, 1.0]`.
  */
-private fun Modifier.appleMusicLyricsMask(
+private fun Modifier.lyricsEdgeFadeMask(
     controlsAlpha: Float,
     controlsHeightPx: Float,
-): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val h = size.height
-        val w = size.width
-        if (h <= 0f || w <= 0f) return@drawWithContent
+): Modifier = this.drawWithCache {
+    val lyricsLayer = obtainGraphicsLayer()
+    onDrawWithContent {
+        lyricsLayer.compositingStrategy = LayerCompositingStrategy.Offscreen
+        lyricsLayer.blendMode = BlendMode.Plus
+        lyricsLayer.record {
+            this@onDrawWithContent.drawContent()
+            val h = size.height
+            val w = size.width
+            if (h > 0f && w > 0f) {
+                val topFadeH = (0.07f * h).roundToInt().toFloat()
+                if (topFadeH > 0f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black,
+                            startY = 0f,
+                            endY = topFadeH,
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(w, topFadeH),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
 
-        val topFadeH = (0.07f * h).roundToInt().toFloat()
-        if (topFadeH > 0f) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    1f to Color.Black,
-                    startY = 0f,
-                    endY = topFadeH,
-                ),
-                topLeft = Offset.Zero,
-                size = Size(w, topFadeH),
-                blendMode = BlendMode.DstIn,
-            )
+                val bottomFadeH = (controlsHeightPx + (0.2775f * h).roundToInt()).coerceIn(0f, h)
+                if (bottomFadeH > 0f) {
+                    val t = controlsAlpha.coerceIn(0f, 1f)
+                    val f12 = controlsHeightPx / h
+                    val f13 = (f12 + 0.2775f).coerceAtLeast(0.001f)
+                    val visStop1 = (0.24f / f13).coerceIn(0f, 1f)
+                    val visStop2 = (0.2775f / f13).coerceIn(visStop1, 1f)
+
+                    val s1 = lerpFloat(0.3f, visStop1, t)
+                    val s2 = lerpFloat(0.6f, visStop2, t).coerceAtLeast(s1)
+                    val a1 = lerpFloat(0.60f, 0.05f, t)
+                    val a2 = lerpFloat(0.30f, 0.0f, t)
+
+                    val startY = h - bottomFadeH
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Black,
+                            s1 to Color.Black.copy(alpha = a1),
+                            s2 to Color.Black.copy(alpha = a2),
+                            1f to Color.Transparent,
+                            startY = startY,
+                            endY = h,
+                        ),
+                        topLeft = Offset(0f, startY),
+                        size = Size(w, bottomFadeH),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            }
         }
-
-        val bottomFadeH = (controlsHeightPx + (0.2775f * h).roundToInt()).coerceIn(0f, h)
-        if (bottomFadeH > 0f) {
-            val t = controlsAlpha.coerceIn(0f, 1f)
-            val f12 = controlsHeightPx / h
-            val f13 = (f12 + 0.2775f).coerceAtLeast(0.001f)
-            val visStop1 = (0.24f / f13).coerceIn(0f, 1f)
-            val visStop2 = (0.2775f / f13).coerceIn(visStop1, 1f)
-
-            val s1 = lerpFloat(0.3f, visStop1, t)
-            val s2 = lerpFloat(0.6f, visStop2, t).coerceAtLeast(s1)
-            val a1 = lerpFloat(0.60f, 0.05f, t)
-            val a2 = lerpFloat(0.30f, 0.0f, t)
-
-            val startY = h - bottomFadeH
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Black,
-                    s1 to Color.Black.copy(alpha = a1),
-                    s2 to Color.Black.copy(alpha = a2),
-                    1f to Color.Transparent,
-                    startY = startY,
-                    endY = h,
-                ),
-                topLeft = Offset(0f, startY),
-                size = Size(w, bottomFadeH),
-                blendMode = BlendMode.DstIn,
-            )
-        }
+        drawLayer(lyricsLayer)
     }
+}
 
 /**
  * 1:1 port of Apple Music Android `AlphaGradientFrameLayout` + `NewPlayerQueueViewFragment.W1()`
@@ -900,7 +909,7 @@ fun NowPlayingSheet(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .appleMusicLyricsMask(
+                                                .lyricsEdgeFadeMask(
                                                     controlsAlpha = controlsAlpha,
                                                     controlsHeightPx = overlayControlsHeightPx,
                                                 ),

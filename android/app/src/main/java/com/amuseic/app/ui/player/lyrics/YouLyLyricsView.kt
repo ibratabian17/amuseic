@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -26,11 +27,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -48,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -78,6 +82,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,6 +96,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.round
 import kotlin.math.roundToInt
@@ -98,7 +104,71 @@ import kotlin.math.roundToLong
 
 private val YouLyEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
 private val YOULY_KEEP_ALIVE_ZONE_BASE_DP = 350.dp
-private const val YOULY_ANCHOR_TOP_RATIO = 0.25f
+
+/**
+ * Expands the RenderNode input surface behind Modifier.blur so Android 12+'s RenderEffect
+ * never hard-clips overflowing content (collapsing/expanding background vocals, word lift,
+ * 1.001x scale, tall glyphs, or blur halos) while keeping reported layout size unchanged.
+ */
+private fun Modifier.unclippedBlur(
+    blurPx: Float,
+    bleedHorizontalPx: Int,
+    bleedTopPx: Int,
+    bleedBottomPx: Int,
+    density: Density,
+): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || blurPx <= 0.25f) return this
+    val bleedH = bleedHorizontalPx.coerceAtLeast(0)
+    val bleedTop = bleedTopPx.coerceAtLeast(0)
+    val bleedBottom = bleedBottomPx.coerceAtLeast(0)
+    val padW = bleedH * 2
+    val padH = bleedTop + bleedBottom
+    return this
+        .layout { measurable, constraints ->
+            val expandedConstraints = Constraints(
+                minWidth = (constraints.minWidth.toLong() + padW).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                maxWidth = if (constraints.hasBoundedWidth) {
+                    (constraints.maxWidth.toLong() + padW).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                } else {
+                    Constraints.Infinity
+                },
+                minHeight = (constraints.minHeight.toLong() + padH).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                maxHeight = if (constraints.hasBoundedHeight) {
+                    (constraints.maxHeight.toLong() + padH).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                } else {
+                    Constraints.Infinity
+                },
+            )
+            val placeable = measurable.measure(expandedConstraints)
+            layout(
+                (placeable.width - padW).coerceAtLeast(0),
+                (placeable.height - padH).coerceAtLeast(0),
+            ) {
+                placeable.place(-bleedH, -bleedTop)
+            }
+        }
+        .blur(with(density) { blurPx.toDp() }, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+        .layout { measurable, constraints ->
+            val childConstraints = Constraints(
+                minWidth = (constraints.minWidth - padW).coerceAtLeast(0),
+                maxWidth = if (constraints.hasBoundedWidth) {
+                    (constraints.maxWidth - padW).coerceAtLeast(0)
+                } else {
+                    Constraints.Infinity
+                },
+                minHeight = (constraints.minHeight - padH).coerceAtLeast(0),
+                maxHeight = if (constraints.hasBoundedHeight) {
+                    (constraints.maxHeight - padH).coerceAtLeast(0)
+                } else {
+                    Constraints.Infinity
+                },
+            )
+            val placeable = measurable.measure(childConstraints)
+            layout(placeable.width + padW, placeable.height + padH) {
+                placeable.place(bleedH, bleedTop)
+            }
+        }
+}
 
 private data class YouLyScrollSnapshot(
     val target: YouLyScrollTarget,
@@ -356,7 +426,7 @@ fun LyricsView(
         val latestLinesBefore by rememberUpdatedState(linesBefore)
         val latestLineToList by rememberUpdatedState(lineIndexToListIndex)
 
-        val maskPadPx = remember(fontSizePx) { round(fontSizePx * 0.35f).coerceAtLeast(10f) }
+        val maskPadPx = remember(fontSizePx) { round(fontSizePx * 0.5f).coerceAtLeast(14f) }
         val glowBlurPx = remember(fontSizePx) { (fontSizePx * 0.147f).coerceAtLeast(2f) }
         val maskCache = remember(songLayout, maskPadPx) { YouLyMaskCache(maskPadPx) }
 
@@ -365,18 +435,19 @@ fun LyricsView(
             YOULY_KEEP_ALIVE_ZONE_BASE_DP * (lyricsFontSize / 36f).coerceAtLeast(1f)
             ).coerceAtMost(maxHeight)
         val keepAliveZonePx = with(density) { keepAliveZoneDp.roundToPx() }
-        // YouLy+ 25% top anchor (--lyrics-scroll-padding-top: 25%)
-        val anchorTopPx = (viewportHeightPx * YOULY_ANCHOR_TOP_RATIO).roundToInt()
+        val innerPadTopPx = with(density) { YOULY_INNER_PAD_TOP_DP.roundToPx() }
+        val anchorTopPx = ((viewportHeightPx * YOULY_ANCHOR_TOP_RATIO).roundToInt() - innerPadTopPx).coerceAtLeast(0)
         val topPaddingDp = if (songLayout.isPlainTextMode) {
-            with(density) { fontSizePx.toDp() } + keepAliveZoneDp
+            YOULY_STATIC_TOP_MARGIN_DP + keepAliveZoneDp
         } else {
-            with(density) { (anchorTopPx + fontSizePx).toDp() } + keepAliveZoneDp
+            with(density) { anchorTopPx.toDp() } + keepAliveZoneDp
         }
+        val bottomTailDp = bottomOverlayHeightDp + with(density) { (viewportHeightPx * 0.2775f).toDp() }
         val bottomPaddingDp = if (songLayout.isPlainTextMode) {
-            with(density) { (fontSizePx * 2f).toDp() } + bottomOverlayHeightDp + keepAliveZoneDp
+            bottomTailDp + keepAliveZoneDp
         } else {
             with(density) { (viewportHeightPx * (1f - YOULY_ANCHOR_TOP_RATIO)).toDp() }
-                .coerceAtLeast(bottomOverlayHeightDp) + keepAliveZoneDp
+                .coerceAtLeast(bottomTailDp) + keepAliveZoneDp
         }
 
         val latestAnchorTopPx by rememberUpdatedState(anchorTopPx)
@@ -877,9 +948,10 @@ fun LyricsView(
                 item(key = "songwriters_footer", contentType = "footer") {
                     val footerFlip = remember { YouLyItemFlip() }
                     val footerListIdx = displayLines.size
-                    val footerPadH = with(density) { songLayout.baseSidePadPx.toDp() }
-                    val footerTopPad = with(density) { round(fontSizePx * 0.6f).toDp() }
-                    val footerBottomPad = with(density) { round(fontSizePx * 0.5f).toDp() }
+                    val footerContainerMarginH = with(density) { songLayout.containerMarginHorizPx.toDp() }
+                    val footerInnerPadH = with(density) { songLayout.innerPadHorizPx.toDp() }
+                    val footerTopPad = YOULY_INNER_PAD_TOP_DP
+                    val footerBottomPad = YOULY_INNER_PAD_BOTTOM_DP
 
                     val lastRealListIdx = remember(displayLines) {
                         displayLines.indexOfLast { !it.line.isGap && !it.line.isMetadata }
@@ -904,11 +976,8 @@ fun LyricsView(
                         animationSpec = tween(durationMillis = 300, easing = YouLyEase),
                         label = "footerBlur",
                     )
-                    val footerBlurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animFooterBlurPx > 0.25f) {
-                        Modifier.blur(with(density) { animFooterBlurPx.toDp() }, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                    } else {
-                        Modifier
-                    }
+                    val footerBleedH = max(round(fontSizePx * 0.65f).toInt(), ceil(animFooterBlurPx * 3f).toInt()).coerceAtLeast(24)
+                    val footerBleedV = max(round(fontSizePx * 0.8f).toInt(), ceil(animFooterBlurPx * 3f).toInt()).coerceAtLeast(32)
 
                     val writtenByLabel = amuseicString(R.string.amuseic_lyrics_writtenby)
                     val providedByLabel = amuseicString(R.string.amuseic_lyrics_providedby)
@@ -981,26 +1050,34 @@ fun LyricsView(
                             .graphicsLayer {
                                 translationY = scrollShifter.translationFor(footerFlip)
                             }
-                            .then(footerBlurModifier),
+                            .padding(horizontal = footerContainerMarginH),
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .unclippedBlur(
+                                    blurPx = animFooterBlurPx,
+                                    bleedHorizontalPx = footerBleedH,
+                                    bleedTopPx = footerBleedV,
+                                    bleedBottomPx = footerBleedV,
+                                    density = density,
+                                )
                                 .padding(
                                     top = footerTopPad,
                                     bottom = footerBottomPad,
-                                    start = footerPadH,
-                                    end = footerPadH,
+                                    start = footerInnerPadH,
+                                    end = footerInnerPadH,
                                 ),
                             verticalArrangement = Arrangement.spacedBy(with(density) { round(fontSizePx * 0.15f).toDp() }),
                         ) {
                             if (songwriters.isNotEmpty()) {
+                                val creditsFontPx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO)
                                 Text(
                                     text = creditsText,
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontFamily = baseFontFamily,
-                                        fontSize = with(density) { (fontSizePx * 0.6f).toSp() },
-                                        lineHeight = with(density) { round(fontSizePx * 0.6f * 1.3f).toSp() },
+                                        fontSize = with(density) { creditsFontPx.toSp() },
+                                        lineHeight = with(density) { round(creditsFontPx * 1.3f).toSp() },
                                         fontWeight = FontWeight.Medium,
                                     ),
                                     color = baseColor.copy(alpha = if (songLayout.isPlainTextMode) 0.75f else 0.45f),
@@ -1179,39 +1256,71 @@ private fun YouLyLyricLineItem(
             (lineEval?.bgProgress ?: 0.0) > 0.001 ||
             (lineEval?.bgOpacity ?: 0.0) > 0.001)
 
-    val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && animBlurPx > 0.25f) {
-        Modifier.blur(with(density) { animBlurPx.toDp() }, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+    val blurBleedH = max(round(fontSizePx * 0.65f).toInt(), ceil(animBlurPx * 3f).toInt()).coerceAtLeast(24)
+    val blurBaseBleedV = max(round(fontSizePx * 0.8f).toInt(), ceil(animBlurPx * 3f).toInt()).coerceAtLeast(32)
+    val bgExtraBleed = if (bgVisible && lineLayout.bgHeightPx > 0f) {
+        ceil(lineLayout.bgHeightPx + fontSizePx * 0.65f).toInt()
     } else {
-        Modifier
+        0
     }
+    val blurBleedTop = blurBaseBleedV + if (lineLayout.line.bgOnTop) bgExtraBleed else 0
+    val blurBleedBottom = blurBaseBleedV + bgExtraBleed
 
-    val lineMinHeightDp = with(density) { lineLayout.offsetHeightPx.toDp() }
-    val padLeftDp = with(density) { lineLayout.padLeftPx.toDp() }
-    val padRightDp = with(density) { lineLayout.padRightPx.toDp() }
-    val padVertDp = with(density) { lineLayout.linePadVerticalPx.toDp() }
+    val lineCardMinHeightDp = with(density) {
+        (lineLayout.offsetHeightPx - lineLayout.lineBetweenSpacingPx).coerceAtLeast(0f).toDp()
+    }
+    val containerMarginHDp = with(density) { lineLayout.containerMarginHorizPx.toDp() }
+    val lineGapBottomDp = with(density) { lineLayout.lineBetweenSpacingPx.toDp() }
+    val innerPadLeftDp = with(density) { lineLayout.innerPadLeftPx.toDp() }
+    val innerPadRightDp = with(density) { lineLayout.innerPadRightPx.toDp() }
+    val innerPadTopDp = with(density) { lineLayout.innerPadTopPx.toDp() }
+    val innerPadBottomDp = with(density) { lineLayout.innerPadBottomPx.toDp() }
+    val interactionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = lineMinHeightDp)
-            .graphicsLayer { alpha = animLineOpacity }
-            .then(blurModifier)
+            .padding(
+                start = containerMarginHDp,
+                end = containerMarginHDp,
+                bottom = lineGapBottomDp,
+            )
+            .heightIn(min = lineCardMinHeightDp)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onSeekLine,
-            )
-            .padding(
-                start = padLeftDp,
-                end = padRightDp,
-                top = padVertDp,
-                bottom = padVertDp,
             ),
     ) {
+        // Ripple clipped to 16dp rounded corners (bg_lyrics_line_ripple.xml) without clipping text/glow overflow.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(YOULY_RIPPLE_CORNER_RADIUS_DP))
+                .indication(
+                    interactionSource = interactionSource,
+                    indication = ripple(color = Color.White.copy(alpha = 0.16f)),
+                ),
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .unclippedBlur(
+                    blurPx = animBlurPx,
+                    bleedHorizontalPx = blurBleedH,
+                    bleedTopPx = blurBleedTop,
+                    bleedBottomPx = blurBleedBottom,
+                    density = density,
+                )
+                .padding(
+                    start = innerPadLeftDp,
+                    end = innerPadRightDp,
+                    top = innerPadTopDp,
+                    bottom = innerPadBottomDp,
+                )
                 .graphicsLayer {
+                    alpha = animLineOpacity
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     scaleX = animScale
                     scaleY = animScale
                     transformOrigin = TransformOrigin(if (lineLayout.originIsRight) 1f else 0f, 0.5f)
@@ -1279,7 +1388,7 @@ private fun YouLyLyricLineItem(
                                 glowBlurPx = glowBlurPx,
                                 isJoiningScript = lineLayout.translitTrack.isJoiningScript,
                                 frameTickState = frameTickState,
-                                fontSizePx = round(fontSizePx * 0.6f),
+                                fontSizePx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO),
                                 isBackground = false,
                                 isRtl = lineLayout.translitTrack.isRtl,
                                 isActive = isActive,
@@ -1316,7 +1425,7 @@ private fun YouLyLyricLineItem(
                                 glowBlurPx = glowBlurPx,
                                 isJoiningScript = lineLayout.rubyTrack.isJoiningScript,
                                 frameTickState = frameTickState,
-                                fontSizePx = round(fontSizePx * 0.6f),
+                                fontSizePx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO),
                                 isBackground = false,
                                 isRtl = lineLayout.rubyTrack.isRtl,
                                 isActive = isActive,
@@ -1378,7 +1487,7 @@ private fun YouLyLyricLineItem(
                                 glowBlurPx = glowBlurPx,
                                 isJoiningScript = lineLayout.translitTrack.isJoiningScript,
                                 frameTickState = frameTickState,
-                                fontSizePx = round(fontSizePx * 0.6f),
+                                fontSizePx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO),
                                 isBackground = false,
                                 isRtl = lineLayout.translitTrack.isRtl,
                                 isActive = isActive,
@@ -1390,12 +1499,13 @@ private fun YouLyLyricLineItem(
                         }
                     } else if (!lineLayout.line.romanizedText.isNullOrBlank()) {
                         val romAlpha = if (!isWordByWord) (if (isActive) 0.8f else 0.48f) else 0.8f
+                        val subFontPx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO)
                         Text(
                             text = lineLayout.line.romanizedText,
                             style = TextStyle(
                                 fontFamily = fontFamily,
-                                fontSize = with(density) { round(fontSizePx * 0.6f).toSp() },
-                                lineHeight = with(density) { round(fontSizePx * 0.6f * 1.3f).toSp() },
+                                fontSize = with(density) { subFontPx.toSp() },
+                                lineHeight = with(density) { round(subFontPx * 1.3f).toSp() },
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = if (lineLayout.romanizedRightAligned) TextAlign.End else TextAlign.Start,
                             ),
@@ -1408,12 +1518,13 @@ private fun YouLyLyricLineItem(
                 }
 
                 if (showTranslation && !lineLayout.line.translatedText.isNullOrBlank()) {
+                    val subFontPx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO)
                     Text(
                         text = lineLayout.line.translatedText,
                         style = TextStyle(
                             fontFamily = fontFamily,
-                            fontSize = with(density) { round(fontSizePx * 0.6f).toSp() },
-                            lineHeight = with(density) { round(fontSizePx * 0.6f * 1.3f).toSp() },
+                            fontSize = with(density) { subFontPx.toSp() },
+                            lineHeight = with(density) { round(subFontPx * 1.3f).toSp() },
                             fontWeight = FontWeight.SemiBold,
                             textAlign = if (lineLayout.translatedRightAligned) TextAlign.End else TextAlign.Start,
                         ),
@@ -1468,9 +1579,9 @@ private fun YouLyBackgroundBlock(
 ) {
     val density = LocalDensity.current
     val lineIdx = lineLayout.line.index
-    val bgFontSizePx = round(fontSizePx * 0.6f)
+    val bgFontSizePx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO)
     val bgSubFontSizePx = max(10f, round(fontSizePx * 0.6f * 0.6f))
-    val bgWrapPadDp = with(density) { round(bgFontSizePx * 0.6f).toDp() }
+    val bgWrapPadDp = YOULY_BG_MARGIN_TOP_DP
 
     Column(
         modifier = Modifier
@@ -1490,6 +1601,7 @@ private fun YouLyBackgroundBlock(
                 val bgProg = (eval?.bgProgress ?: if (bgExpanded) 1.0 else 0.0).toFloat()
                 val bgOp = (eval?.bgOpacity ?: if (bgExpanded) 0.6 else 0.0).toFloat().coerceIn(0f, 1f)
                 alpha = bgOp
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 translationY = (1.0f - bgProg) * ((if (lineLayout.line.bgOnTop) 1f else -1f) * fontSizePx * 0.5f)
                 val sc = 0.95f + 0.05f * bgProg
                 scaleX = sc
@@ -1639,11 +1751,35 @@ private fun YouLyWordFlowTrack(
     // tracks (so BlendMode.Lighten glow pre-pass composites cleanly).
     val useOffscreen = isJoiningScript ||
         (trackLayout.hasGrowable && activeOrCatching && !lightweight && !isBackground)
+    // Expand the offscreen surface on all sides when Offscreen compositing is active so word lift,
+    // 1.22x growable scale, emphasis spread, glow halos, and joining-script diacritics never clip.
+    val bleedPx = if (useOffscreen) round(fontSizePx * 0.65f).toInt().coerceAtLeast(24) else 0
+    val bleedF = bleedPx.toFloat()
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(with(density) { trackLayout.totalHeightPx.toDp() })
+            .layout { measurable, constraints ->
+                if (bleedPx <= 0 || !constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) {
+                        placeable.place(0, 0)
+                    }
+                } else {
+                    val layoutW = constraints.maxWidth
+                    val layoutH = constraints.maxHeight
+                    val pad = bleedPx * 2
+                    val expandedConstraints = Constraints.fixed(
+                        width = (layoutW + pad).coerceAtLeast(0),
+                        height = (layoutH + pad).coerceAtLeast(0),
+                    )
+                    val placeable = measurable.measure(expandedConstraints)
+                    layout(layoutW, layoutH) {
+                        placeable.place(-bleedPx, -bleedPx)
+                    }
+                }
+            }
             .graphicsLayer {
                 compositingStrategy = if (useOffscreen) CompositingStrategy.Offscreen else CompositingStrategy.Auto
             },
@@ -1651,6 +1787,10 @@ private fun YouLyWordFlowTrack(
         if (activeOrCatching) {
             frameTickState.value
         }
+
+        withTransform({
+            if (bleedPx > 0) translate(left = bleedF, top = bleedF)
+        }) {
 
         // Dedicated glow pre-pass with BlendMode.Lighten for growable graphemes
         // so halos never paint over adjacent crisp glyphs or double-stack.
@@ -1840,6 +1980,7 @@ private fun YouLyWordFlowTrack(
                 }
             }
 
+        }
         }
     }
 }

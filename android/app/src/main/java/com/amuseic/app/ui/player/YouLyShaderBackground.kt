@@ -50,6 +50,7 @@ import coil.imageLoader
 import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.amuseic.app.bridge.AmuseicEngineNative
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -64,6 +65,7 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -733,11 +735,18 @@ private class YouLyMeshRenderer(private val density: Float) {
     private var activeReduced: Boolean? = null
 
     private var meshTime = 0f
+    private var playSpeed = 1f
     private var pinchProgress = 0f
     private var artworkTransition = 1f
     private var blurRadius = 160f
     private var saturation = 2.4f
     private var stateInitialised = false
+
+    // Audio-reactive spectrum state (1:1 port of desktop `dynamic_bkg.rs`)
+    private val audioEnergyBuf = FloatArray(4)
+    private val spectrumLevels = FloatArray(4)
+    private val spectrumSmoothed = FloatArray(4)
+    private val spectrumPower = FloatArray(4)
 
     // Scratch matrices (zero per-frame allocations)
     private val m4ScratchA = FloatArray(16)
@@ -934,11 +943,13 @@ private class YouLyMeshRenderer(private val density: Float) {
 
     fun needsContinuousRender(isPlaying: Boolean, pinchEnabled: Boolean, reducedMotion: Boolean): Boolean {
         if (isPlaying && !reducedMotion) return true
+        if (playSpeed > 0.002f) return true
+        if (spectrumPower[0] > 0.001f || spectrumPower[1] > 0.001f || spectrumPower[2] > 0.001f) return true
         if (artworkTransition < 1.0f) return true
         val targetPinch = if (pinchEnabled && !reducedMotion) 1.0f else 0.0f
         if (abs(pinchProgress - targetPinch) > 0.002f) return true
         val landscape = surfaceW > surfaceH
-        val exciting = isPlaying && !reducedMotion
+        val exciting = !reducedMotion && isPlaying && pinchEnabled
         val targetBlur = targetBlurRadius(landscape, exciting)
         val targetSat = targetSaturation(landscape, exciting)
         if (abs(blurRadius - targetBlur) > 0.25f) return true
@@ -963,35 +974,49 @@ private class YouLyMeshRenderer(private val density: Float) {
             rebuildMeshGeometry(landscape)
         }
 
-        val exciting = isPlaying && !reducedMotion
-        if (exciting) {
-            meshTime += dt
-        } else if (reducedMotion && isPlaying) {
-            meshTime += dt * 0.1f
-        }
-
-        if (artworkTransition < 1.0f) {
-            artworkTransition = min(1.0f, artworkTransition + dt / MESH_CROSSFADE_DURATION)
-        }
-
-        val rate = dt / (MESH_TRANSITION_DURATION * 0.5f)
-        val shouldPinch = pinchEnabled && !reducedMotion
-        pinchProgress = if (shouldPinch) {
-            min(1.0f, pinchProgress + rate)
-        } else {
-            max(0.0f, pinchProgress - rate)
-        }
-
+        val exciting = !reducedMotion && isPlaying && pinchEnabled
         val blurTarget = targetBlurRadius(landscape, exciting)
         val satTarget = targetSaturation(landscape, exciting)
+        val rate = dt / (MESH_TRANSITION_DURATION * 0.5f)
+        val playRate = dt / MESH_TRANSITION_DURATION
         if (!stateInitialised) {
             blurRadius = blurTarget
             saturation = satTarget
+            playSpeed = if (isPlaying) 1.0f else 0.0f
             stateInitialised = true
         } else {
             val step = MESH_BLUR_RADIUS_POINTS_PER_SECOND * dt
             blurRadius += (blurTarget - blurRadius).coerceIn(-step, step)
             saturation += (satTarget - saturation) * min(1.0f, rate)
+            playSpeed = if (isPlaying) {
+                min(1.0f, playSpeed + playRate)
+            } else {
+                max(0.0f, playSpeed - playRate)
+            }
+        }
+
+        val reducedScale = if (reducedMotion) 0.1f else 1.0f
+        meshTime += dt * reducedScale * playSpeed
+
+        if (isPlaying && !reducedMotion) {
+            if (!AmuseicEngineNative.pollAudioEnergy(audioEnergyBuf)) {
+                audioEnergyBuf.fill(0f)
+            }
+        } else {
+            audioEnergyBuf.fill(0f)
+        }
+        val spectrumIntensity = if (exciting) 1.0f else 0.2f
+        updateSpectrumPower(dt, spectrumIntensity)
+
+        if (artworkTransition < 1.0f) {
+            artworkTransition = min(1.0f, artworkTransition + dt / MESH_CROSSFADE_DURATION)
+        }
+
+        val shouldPinch = pinchEnabled && !reducedMotion
+        pinchProgress = if (shouldPinch) {
+            min(1.0f, pinchProgress + rate)
+        } else {
+            max(0.0f, pinchProgress - rate)
         }
 
         if (!renderTargetsReady) return
@@ -1009,8 +1034,8 @@ private class YouLyMeshRenderer(private val density: Float) {
         GLES30.glBindVertexArray(quadVao)
         val mixVal = if (artworkTransition < 1.0f) easeInOut(artworkTransition) else 1.0f
         GLES30.glUniform1f(uRotateMix, mixVal)
-        GLES30.glUniform1f(uRotateContrast, 1.0f)
-        GLES30.glUniform1f(uRotateSaturation, saturation)
+        GLES30.glUniform1f(uRotateContrast, 1.0f * (1.0f + spectrumPower[0] * 0.076f))
+        GLES30.glUniform1f(uRotateSaturation, saturation + spectrumPower[2] * 0.166f)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, currentArtworkTex)
@@ -1159,11 +1184,36 @@ private class YouLyMeshRenderer(private val density: Float) {
                 position(0)
             }
 
+    private fun updateSpectrumPower(dt: Float, intensity: Float) {
+        val frames = if (dt > 0f) dt * 60f else 0f
+        val d0 = (1.0 - 1.0 / 50.0).pow(frames.toDouble()).toFloat()
+        val d1 = (1.0 - 1.0 / 100.0).pow(frames.toDouble()).toFloat()
+        val d2 = (1.0 - 1.0 / 1000.0).pow(frames.toDouble()).toFloat()
+        val i0 = unitLane(audioEnergyBuf[0])
+        val i1 = unitLane(audioEnergyBuf[1])
+        val i2 = unitLane(audioEnergyBuf[3])
+        val i3 = unitLane(audioEnergyBuf[2])
+        spectrumLevels[0] = max(spectrumLevels[0] * d0, i0)
+        spectrumLevels[1] = max(spectrumLevels[1] * d1, i1)
+        spectrumLevels[2] = max(spectrumLevels[2] * d2, i2)
+        spectrumLevels[3] = i3
+        val k = (1.0 - 0.5.pow(frames.toDouble())).toFloat()
+        for (i in 0 until 4) {
+            spectrumSmoothed[i] += (spectrumLevels[i] - spectrumSmoothed[i]) * k
+            val x = unitLane(spectrumSmoothed[i] * intensity)
+            spectrumPower[i] = x * x * x * (x * (x * 6f - 15f) + 10f)
+        }
+    }
+
+    private fun unitLane(value: Float): Float = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+
     private fun computeInstanceMatrix(index: Int, time: Float, aspect: Float): FloatArray {
         val model = MESH_MODELS[index]
         val angle = (2.0 * PI * time).toFloat()
-        val vx = if (aspect >= 1f) 1f else 1f / aspect
-        val vy = if (aspect >= 1f) aspect else 1f
+        val mVal = spectrumPower[0] + (spectrumPower[1] - spectrumPower[0]) * 0.1f
+        val s = 1.0f + mVal * mVal * 0.33f
+        val vx = if (aspect >= 1f) s else s / aspect
+        val vy = if (aspect >= 1f) s * aspect else s
 
         m4ScratchA.fill(0f)
         m4ScratchA[0] = vx
