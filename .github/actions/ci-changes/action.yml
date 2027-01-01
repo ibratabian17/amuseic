@@ -14,6 +14,9 @@ outputs:
   windows:
     description: Build Windows desktop app
     value: ${{ steps.paths.outputs.windows }}
+  android:
+    description: Build Android JNI libraries and APK
+    value: ${{ steps.paths.outputs.android }}
   any_build:
     description: Whether at least one desktop build is selected
     value: ${{ steps.paths.outputs.any_build }}

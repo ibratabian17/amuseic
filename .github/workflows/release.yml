@@ -127,9 +127,45 @@ jobs:
       artifact-name: AMuseic-windows-arm64
       cache-prefix: release
 
+  android-arm64:
+    name: Bundle (Android arm64-v8a)
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    uses: ./.github/workflows/reusable-android.yml
+    secrets: inherit
+    with:
+      abi: arm64-v8a
+      artifact-name: AMuseic-android-arm64-v8a
+      cache-prefix: release
+      version-name: ${{ needs.check-version.outputs.version }}
+
+  android-arm:
+    name: Bundle (Android armeabi-v7a)
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    uses: ./.github/workflows/reusable-android.yml
+    secrets: inherit
+    with:
+      abi: armeabi-v7a
+      artifact-name: AMuseic-android-armeabi-v7a
+      cache-prefix: release
+      version-name: ${{ needs.check-version.outputs.version }}
+
+  android-x86_64:
+    name: Bundle (Android x86_64)
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    uses: ./.github/workflows/reusable-android.yml
+    secrets: inherit
+    with:
+      abi: x86_64
+      artifact-name: AMuseic-android-x86_64
+      cache-prefix: release
+      version-name: ${{ needs.check-version.outputs.version }}
+
   publish:
     name: Publish GitHub Release (${{ needs.check-version.outputs.tag }})
-    needs: [check-version, macos, macos-intel, linux, linux-arm, windows, windows-arm]
+    needs: [check-version, macos, macos-intel, linux, linux-arm, windows, windows-arm, android-arm64, android-arm, android-x86_64]
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
