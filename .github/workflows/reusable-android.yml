@@ -1,0 +1,133 @@
+name: Reusable Android Bundle
+
+on:
+  workflow_call:
+    inputs:
+      abi:
+        description: Target Android ABI (arm64-v8a, armeabi-v7a, x86_64)
+        required: true
+        type: string
+      artifact-name:
+        description: Uploaded artifact name
+        required: true
+        type: string
+      cache-prefix:
+        description: Cache key prefix (e.g. release, nightly)
+        required: false
+        default: release
+        type: string
+      version-name:
+        description: Optional Android versionName override
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  bundle:
+    name: android-${{ inputs.abi }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve Rust Android target
+        id: rust-target
+        shell: bash
+        run: |
+          case "${{ inputs.abi }}" in
+            arm64-v8a)   echo "target=aarch64-linux-android" >> "${GITHUB_OUTPUT}" ;;
+            armeabi-v7a) echo "target=armv7-linux-androideabi" >> "${GITHUB_OUTPUT}" ;;
+            x86_64)      echo "target=x86_64-linux-android" >> "${GITHUB_OUTPUT}" ;;
+            *) echo "Unsupported Android ABI: ${{ inputs.abi }}" >&2; exit 1 ;;
+          esac
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android platform and NDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-37"
+          NDK_DIR=""
+          if [[ -d "${SDK_ROOT}/ndk" ]]; then
+            NDK_DIR="$(find "${SDK_ROOT}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -r | head -n 1)"
+          fi
+          if [[ -z "${NDK_DIR}" ]]; then
+            sdkmanager "ndk;27.2.12479018"
+            NDK_DIR="${SDK_ROOT}/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+
+      - name: Install Rust toolchain with Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ steps.rust-target.outputs.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ inputs.cache-prefix }}-android-${{ inputs.abi }}
+          save-if: true
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Android APK (${{ inputs.abi }})
+        shell: bash
+        env:
+          AMUSEIC_ANDROID_ABIS: ${{ inputs.abi }}
+          AMUSEIC_VERSION_NAME: ${{ inputs.version-name }}
+          AMUSEIC_ANDROID_KEYSTORE_BASE64: ${{ secrets.AMUSEIC_ANDROID_KEYSTORE_BASE64 }}
+          AMUSEIC_KEYSTORE_PASSWORD: ${{ secrets.AMUSEIC_KEYSTORE_PASSWORD }}
+          AMUSEIC_KEY_ALIAS: ${{ secrets.AMUSEIC_KEY_ALIAS }}
+          AMUSEIC_KEY_PASSWORD: ${{ secrets.AMUSEIC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_FILE=""
+          cleanup() {
+            if [[ -n "${KEYSTORE_FILE}" && -f "${KEYSTORE_FILE}" ]]; then
+              rm -f "${KEYSTORE_FILE}"
+            fi
+          }
+          trap cleanup EXIT
+
+          if [[ -n "${AMUSEIC_ANDROID_KEYSTORE_BASE64}" && -n "${AMUSEIC_KEYSTORE_PASSWORD}" && -n "${AMUSEIC_KEY_ALIAS}" && -n "${AMUSEIC_KEY_PASSWORD}" ]]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/amuseic-release.keystore"
+            printf '%s' "${AMUSEIC_ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_FILE}"
+            export AMUSEIC_KEYSTORE_PATH="${KEYSTORE_FILE}"
+            ./build.sh android --release
+            SRC_APK="android/app/build/outputs/apk/release/app-release.apk"
+          else
+            echo "::notice::Android release signing secrets not set; building minified benchmark APK signed with debug key."
+            ./build.sh android --benchmark
+            SRC_APK="android/app/build/outputs/apk/benchmark/app-benchmark.apk"
+          fi
+
+          mkdir -p target
+          cp "${SRC_APK}" "target/AMuseic-android-${{ inputs.abi }}.apk"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: target/AMuseic-android-${{ inputs.abi }}.apk
+          if-no-files-found: error

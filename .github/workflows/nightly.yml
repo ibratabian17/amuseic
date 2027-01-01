@@ -110,6 +110,39 @@ jobs:
       artifact-name: nightly-windows-arm64
       cache-prefix: nightly
 
+  android-arm64:
+    name: Android arm64-v8a
+    needs: version
+    uses: ./.github/workflows/reusable-android.yml
+    secrets: inherit
+    with:
+      abi: arm64-v8a
+      artifact-name: nightly-android-arm64-v8a
+      cache-prefix: nightly
+      version-name: ${{ needs.version.outputs.value }}
+
+  android-arm:
+    name: Android armeabi-v7a
+    needs: version
+    uses: ./.github/workflows/reusable-android.yml
+    secrets: inherit
+    with:
+      abi: armeabi-v7a
+      artifact-name: nightly-android-armeabi-v7a
+      cache-prefix: nightly
+      version-name: ${{ needs.version.outputs.value }}
+
+  android-x86_64:
+    name: Android x86_64
+    needs: version
+    uses: ./.github/workflows/reusable-android.yml
+    secrets: inherit
+    with:
+      abi: x86_64
+      artifact-name: nightly-android-x86_64
+      cache-prefix: nightly
+      version-name: ${{ needs.version.outputs.value }}
+
   notes:
     name: Write nightly notes
     needs: version
@@ -166,7 +199,7 @@ jobs:
 
   publish:
     name: Publish nightly prerelease
-    needs: [version, notes, macos, macos-intel, linux, linux-arm, windows, windows-arm]
+    needs: [version, notes, macos, macos-intel, linux, linux-arm, windows, windows-arm, android-arm64, android-arm, android-x86_64]
     # GitHub often has no macOS runner free, so the macOS builds are optional.
     if: >-
       ${{ !cancelled()
@@ -174,7 +207,10 @@ jobs:
       && needs.linux.result == 'success'
       && needs.linux-arm.result == 'success'
       && needs.windows.result == 'success'
-      && needs.windows-arm.result == 'success' }}
+      && needs.windows-arm.result == 'success'
+      && needs.android-arm64.result == 'success'
+      && needs.android-arm.result == 'success'
+      && needs.android-x86_64.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -214,6 +250,9 @@ jobs:
             AMuseic-linux-aarch64.flatpak
             AMuseic-windows-x64.zip
             AMuseic-windows-arm64.zip
+            AMuseic-android-arm64-v8a.apk
+            AMuseic-android-armeabi-v7a.apk
+            AMuseic-android-x86_64.apk
           )
           add_macos() {
             if [[ "$2" == success ]]; then

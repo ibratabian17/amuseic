@@ -248,7 +248,7 @@ fun MoreSheet(
             }
 
             Text(
-                text = "AMuseic Engine v${AmuseicEngineNative.version()}",
+                text = "AMuseic v${AmuseicEngineNative.version()}",
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

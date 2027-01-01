@@ -260,8 +260,37 @@ find_android_ndk() {
     return 1
 }
 
+android_abis() {
+    local raw="${AMUSEIC_ANDROID_ABIS:-arm64-v8a,armeabi-v7a,x86_64}"
+    local IFS=','
+    local abi
+    for abi in ${raw}; do
+        abi="${abi// /}"
+        [[ -n "${abi}" ]] && echo "${abi}"
+    done
+}
+
+android_rust_target_for_abi() {
+    case "$1" in
+        arm64-v8a)   echo "aarch64-linux-android" ;;
+        armeabi-v7a) echo "armv7-linux-androideabi" ;;
+        x86_64)      echo "x86_64-linux-android" ;;
+        *) die "Unsupported Android ABI: $1 (expected arm64-v8a, armeabi-v7a, or x86_64)" ;;
+    esac
+}
+
+android_sysroot_triple_for_abi() {
+    case "$1" in
+        arm64-v8a)   echo "aarch64-linux-android" ;;
+        armeabi-v7a) echo "arm-linux-androideabi" ;;
+        x86_64)      echo "x86_64-linux-android" ;;
+        *) die "Unsupported Android ABI: $1" ;;
+    esac
+}
+
 copy_android_libcxx() {
     local out_dir="$1"
+    shift
     local ndk
     ndk="$(find_android_ndk 2>/dev/null)" || {
         warn "Android NDK not found; skipping libc++_shared.so copy."
@@ -270,14 +299,14 @@ copy_android_libcxx() {
     local sysroot
     sysroot="$(find "${ndk}/toolchains/llvm/prebuilt" -maxdepth 2 -type d -name sysroot 2>/dev/null | head -n 1)"
     [[ -n "${sysroot}" ]] || return 0
-    if [[ -f "${sysroot}/usr/lib/aarch64-linux-android/libc++_shared.so" ]]; then
-        mkdir -p "${out_dir}/arm64-v8a"
-        cp -f "${sysroot}/usr/lib/aarch64-linux-android/libc++_shared.so" "${out_dir}/arm64-v8a/libc++_shared.so"
-    fi
-    if [[ -f "${sysroot}/usr/lib/x86_64-linux-android/libc++_shared.so" ]]; then
-        mkdir -p "${out_dir}/x86_64"
-        cp -f "${sysroot}/usr/lib/x86_64-linux-android/libc++_shared.so" "${out_dir}/x86_64/libc++_shared.so"
-    fi
+    local abi triple
+    for abi in "$@"; do
+        triple="$(android_sysroot_triple_for_abi "${abi}")"
+        if [[ -f "${sysroot}/usr/lib/${triple}/libc++_shared.so" ]]; then
+            mkdir -p "${out_dir}/${abi}"
+            cp -f "${sysroot}/usr/lib/${triple}/libc++_shared.so" "${out_dir}/${abi}/libc++_shared.so"
+        fi
+    done
 }
 
 require_qt() {
@@ -415,10 +444,12 @@ cmd_doctor() {
     if command -v rustup >/dev/null 2>&1; then
         local installed_targets
         installed_targets="$(rustup target list --installed 2>/dev/null || true)"
-        if grep -qx "aarch64-linux-android" <<< "${installed_targets}" && grep -qx "x86_64-linux-android" <<< "${installed_targets}"; then
-            ok "Android Rust targets: aarch64-linux-android, x86_64-linux-android"
+        if grep -qx "aarch64-linux-android" <<< "${installed_targets}" \
+            && grep -qx "armv7-linux-androideabi" <<< "${installed_targets}" \
+            && grep -qx "x86_64-linux-android" <<< "${installed_targets}"; then
+            ok "Android Rust targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android"
         else
-            warn "Android Rust targets missing (optional, run: rustup target add aarch64-linux-android x86_64-linux-android)"
+            warn "Android Rust targets missing (optional, run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android)"
         fi
     fi
 }
@@ -513,11 +544,25 @@ cmd_android_rust() {
     require_rust
     cargo ndk --version >/dev/null 2>&1 \
         || die "cargo-ndk not found. Install with: cargo install cargo-ndk"
+    local abis=() target_flags=() missing_targets=() abi target
+    while IFS= read -r abi; do
+        [[ -n "${abi}" ]] || continue
+        abis+=("${abi}")
+        target_flags+=(-t "${abi}")
+    done < <(android_abis)
+    [[ ${#abis[@]} -gt 0 ]] || die "AMUSEIC_ANDROID_ABIS resolved to an empty ABI list."
+
     if command -v rustup >/dev/null 2>&1; then
         local installed_targets
         installed_targets="$(rustup target list --installed 2>/dev/null || true)"
-        if ! grep -qx "aarch64-linux-android" <<< "${installed_targets}" || ! grep -qx "x86_64-linux-android" <<< "${installed_targets}"; then
-            die "Missing Android Rust targets. Run: rustup target add aarch64-linux-android x86_64-linux-android"
+        for abi in "${abis[@]}"; do
+            target="$(android_rust_target_for_abi "${abi}")"
+            if ! grep -qx "${target}" <<< "${installed_targets}"; then
+                missing_targets+=("${target}")
+            fi
+        done
+        if [[ ${#missing_targets[@]} -gt 0 ]]; then
+            die "Missing Android Rust targets. Run: rustup target add ${missing_targets[*]}"
         fi
     fi
     local sdk
@@ -527,15 +572,14 @@ cmd_android_rust() {
     local out_dir="${ROOT_DIR}/android/app/src/main/jniLibs"
     local flag
     flag="$(cargo_profile_flag)"
-    info "Building Android Rust JNI libraries (${PROFILE})..."
+    info "Building Android Rust JNI libraries (${PROFILE}: ${abis[*]})..."
     # shellcheck disable=SC2086
     cargo ndk \
         --platform 26 \
-        -t arm64-v8a \
-        -t x86_64 \
+        "${target_flags[@]}" \
         -o "${out_dir}" \
         build ${flag} -p amuseic-android ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
-    copy_android_libcxx "${out_dir}"
+    copy_android_libcxx "${out_dir}" "${abis[@]}"
     ok "Built JNI libraries -> ${out_dir}"
 }
 

@@ -10,15 +10,33 @@ android {
     namespace = "com.amuseic.app"
     compileSdk = 37
 
+    val requestedAbis = (System.getenv("AMUSEIC_ANDROID_ABIS")
+        ?: (findProperty("AMUSEIC_ANDROID_ABIS") as String?))
+        ?.split(",")
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.takeIf { it.isNotEmpty() }
+        ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+
+    val configuredVersionName = (System.getenv("AMUSEIC_VERSION_NAME")
+        ?: (findProperty("AMUSEIC_VERSION_NAME") as String?))
+        ?.takeIf { it.isNotBlank() }
+        ?: "0.1.0"
+
+    val configuredVersionCode = (System.getenv("AMUSEIC_VERSION_CODE")
+        ?: (findProperty("AMUSEIC_VERSION_CODE") as String?))
+        ?.toIntOrNull()
+        ?: 1
+
     defaultConfig {
         applicationId = "com.amuseic.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = configuredVersionCode
+        versionName = configuredVersionName
 
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += requestedAbis
         }
     }
 

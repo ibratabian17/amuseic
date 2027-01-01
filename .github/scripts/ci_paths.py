@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 
-CHECKS = ("test", "macos", "linux", "windows")
+CHECKS = ("test", "macos", "linux", "windows", "android")
 ALL_CHECKS = set(CHECKS)
 
 BUILD_MATRIX = (
@@ -36,12 +36,17 @@ def classify(paths: list[str]) -> dict[str, bool]:
             selected.add("linux")
         elif path == "scripts/bundle-windows.ps1":
             selected.add("windows")
+        elif path == "scripts/sync-android-assets.py" or path.startswith("android/"):
+            selected.add("android")
+        elif path.startswith("crates/amuseic-android/"):
+            selected.update(("test", "android"))
         elif path == "scripts/convert_htdemucs_coreml.py":
             continue
         elif path in (
             ".github/workflows/release.yml",
             ".github/workflows/nightly.yml",
             ".github/workflows/reusable-bundle.yml",
+            ".github/workflows/reusable-android.yml",
         ):
             continue
         elif path.startswith((
