@@ -183,6 +183,8 @@ Item {
                     clip: true
                     selectByMouse: true
                     Keys.onEscapePressed: pageSearchInput.focus = false
+                    Keys.onTabPressed: if (root.searchPage) root.searchPage.toggleScope()
+                    Keys.onBacktabPressed: if (root.searchPage) root.searchPage.toggleScope()
 
                     Text {
                         anchors.fill: parent
@@ -327,11 +329,7 @@ Item {
 
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: {
-                            if (!root.searchPage) return
-                            root.searchPage.searchScope = "apple_music"
-                            root.searchPage.scopeChanged("apple_music", pageSearchInput.text.trim())
-                        }
+                        onClicked: if (root.searchPage) root.searchPage.selectScope("apple_music")
                     }
                 }
 
@@ -361,9 +359,7 @@ Item {
                                 root.signInRequested()
                                 return
                             }
-                            if (!root.searchPage) return
-                            root.searchPage.searchScope = "library"
-                            root.searchPage.scopeChanged("library", pageSearchInput.text.trim())
+                            if (root.searchPage) root.searchPage.selectScope("library")
                         }
                     }
                 }

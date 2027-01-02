@@ -46,6 +46,17 @@ ColumnLayout {
         searchScope = scope === "library" ? "library" : "apple_music"
     }
 
+    function selectScope(scope) {
+        setScope(scope)
+        scopeChanged(searchScope, queryText.trim())
+    }
+
+    function toggleScope() {
+        const next = searchScope === "library" ? "apple_music" : "library"
+        if (next === "library" && !isAuthenticated) return
+        selectScope(next)
+    }
+
     function focusInput() {
         if (root.isPortrait) {
             portraitSearchInput.forceActiveFocus()
@@ -297,6 +308,8 @@ ColumnLayout {
                     clip: true
                     selectByMouse: true
                     Keys.onEscapePressed: portraitSearchInput.focus = false
+                    Keys.onTabPressed: if (scopePills.visible) root.toggleScope()
+                    Keys.onBacktabPressed: if (scopePills.visible) root.toggleScope()
 
                     Text {
                         anchors.fill: parent
@@ -342,6 +355,7 @@ ColumnLayout {
         }
 
         RowLayout {
+            id: scopePills
             visible: root.isAuthenticated && (root.queryText.length > 0 || root.hasActiveQuery)
             Layout.fillWidth: true
             spacing: 8
@@ -373,10 +387,7 @@ ColumnLayout {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.searchScope = modelData.key
-                            root.scopeChanged(modelData.key, root.queryText)
-                        }
+                        onClicked: root.selectScope(modelData.key)
                     }
                 }
             }
