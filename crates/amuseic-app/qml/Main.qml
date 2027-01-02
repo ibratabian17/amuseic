@@ -2465,6 +2465,8 @@ ApplicationWindow {
                                     }
                                 }
                                 onScopeChanged: (scope, term) => {
+                                    // Each search route has its own portrait input.
+                                    if (portraitInputFocused) Qt.callLater(() => { if (root.searchPage) root.searchPage.focusInput() })
                                     Theme.searchScope = scope
                                     suggestionTimer.stop()
                                     pageModel.clear_suggestions()
