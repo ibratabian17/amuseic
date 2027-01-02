@@ -21,7 +21,7 @@ android {
     val configuredVersionName = (System.getenv("AMUSEIC_VERSION_NAME")
         ?: (findProperty("AMUSEIC_VERSION_NAME") as String?))
         ?.takeIf { it.isNotBlank() }
-        ?: "0.1.0"
+        ?: "1.0.0"
 
     val configuredVersionCode = (System.getenv("AMUSEIC_VERSION_CODE")
         ?: (findProperty("AMUSEIC_VERSION_CODE") as String?))
