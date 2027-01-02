@@ -25,6 +25,7 @@ ColumnLayout {
     readonly property bool isScrolled: scrollY > 4
     property var recentSearches: []
     property bool sugHovered: false
+    readonly property alias portraitInputFocused: portraitSearchInput.activeFocus
     signal itemActivated(string routePath)
     signal suggestionClicked(string term)
     signal searchEdited(string term)
