@@ -187,13 +187,20 @@ fn android_saved_lyrics(song_id: &str) -> Option<String> {
     saved
 }
 
+struct CredentialStoreState {
+    map: HashMap<String, String>,
+    /// True when an existing `credentials.enc` could not be decrypted at startup.
+    /// Prevents incidental writes (like `storefrontCountryCode`) from overwriting
+    /// and permanently corrupting the unreadable encrypted file with a partial map.
+    encrypted_load_failed: bool,
+}
+
 pub struct AndroidFileCredentialStore {
     path: PathBuf,
-    inner: Mutex<HashMap<String, String>>,
+    inner: Mutex<CredentialStoreState>,
 }
 
 impl AndroidFileCredentialStore {
-    #[cfg(target_os = "android")]
     fn encrypted_path(&self) -> PathBuf {
         self.path.with_extension("enc")
     }
@@ -201,52 +208,81 @@ impl AndroidFileCredentialStore {
     pub fn new(path: PathBuf) -> Self {
         let enc_path = path.with_extension("enc");
         #[cfg(target_os = "android")]
-        let (initial, migrated_from_plaintext) = {
-            let from_enc = std::fs::read_to_string(&enc_path)
+        let (initial, migrated_from_plaintext, encrypted_load_failed) = {
+            let enc_raw = std::fs::read_to_string(&enc_path)
                 .ok()
-                .and_then(|cipher| call_keystore_crypto("decrypt", &cipher))
+                .filter(|s| !s.trim().is_empty());
+            let from_enc = enc_raw
+                .as_deref()
+                .and_then(|cipher| call_keystore_crypto("decrypt", cipher))
                 .and_then(|raw| serde_json::from_str::<HashMap<String, String>>(&raw).ok());
             if let Some(map) = from_enc {
-                (map, false)
+                (map, false, false)
             } else if let Some(map) = std::fs::read_to_string(&path)
                 .ok()
                 .and_then(|raw| serde_json::from_str::<HashMap<String, String>>(&raw).ok())
             {
-                (map, true)
+                let has_user_token = map
+                    .get(storage_key_name(StorageKey::UserToken))
+                    .is_some_and(|t| !t.trim().is_empty());
+                let enc_unreadable = enc_raw.is_some() && !has_user_token;
+                (map, !enc_unreadable, enc_unreadable)
             } else {
-                (HashMap::new(), false)
+                (HashMap::new(), false, enc_raw.is_some())
             }
         };
         #[cfg(not(target_os = "android"))]
-        let (initial, migrated_from_plaintext) = {
-            let _ = &enc_path;
+        let (initial, migrated_from_plaintext, encrypted_load_failed) = {
+            let enc_raw = std::fs::read_to_string(&enc_path)
+                .ok()
+                .filter(|s| !s.trim().is_empty());
             let map = std::fs::read_to_string(&path)
                 .ok()
                 .and_then(|raw| serde_json::from_str::<HashMap<String, String>>(&raw).ok())
                 .unwrap_or_default();
-            (map, false)
+            let has_user_token = map
+                .get(storage_key_name(StorageKey::UserToken))
+                .is_some_and(|t| !t.trim().is_empty());
+            (map, false, enc_raw.is_some() && !has_user_token)
         };
         let store = Self {
             path,
-            inner: Mutex::new(initial),
+            inner: Mutex::new(CredentialStoreState {
+                map: initial,
+                encrypted_load_failed,
+            }),
         };
         if migrated_from_plaintext {
-            let guard = store.inner.lock().unwrap_or_else(|e| e.into_inner());
-            store.persist(&guard);
+            let mut guard = store.inner.lock().unwrap_or_else(|e| e.into_inner());
+            store.persist(&mut guard);
         }
         store
     }
 
-    fn persist(&self, map: &HashMap<String, String>) {
+    fn persist(&self, state: &mut CredentialStoreState) {
+        let has_user_token = state
+            .map
+            .get(storage_key_name(StorageKey::UserToken))
+            .is_some_and(|t| !t.trim().is_empty());
+        if state.encrypted_load_failed {
+            if has_user_token {
+                // User explicitly signed in with fresh credentials; safe to replace.
+                state.encrypted_load_failed = false;
+            } else {
+                // Preserve existing encrypted file on disk rather than clobbering it
+                // with a partial/empty map after a transient Keystore failure.
+                return;
+            }
+        }
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
+        let enc_path = self.encrypted_path();
         #[cfg(target_os = "android")]
         {
-            if let Ok(json_str) = serde_json::to_string(map)
+            if let Ok(json_str) = serde_json::to_string(&state.map)
                 && let Some(cipher) = call_keystore_crypto("encrypt", &json_str)
             {
-                let enc_path = self.encrypted_path();
                 if amuseic_engine::external_lyrics::atomic_write(&enc_path, cipher.as_bytes())
                     .is_ok()
                 {
@@ -258,14 +294,17 @@ impl AndroidFileCredentialStore {
                 }
             }
         }
-        let Ok(bytes) = serde_json::to_vec(map) else {
+        let Ok(bytes) = serde_json::to_vec(&state.map) else {
             return;
         };
-        let _ = amuseic_engine::external_lyrics::atomic_write(&self.path, &bytes);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
+        if amuseic_engine::external_lyrics::atomic_write(&self.path, &bytes).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
+            }
+            // Avoid split-brain between a stale encrypted file and newer plaintext fallback.
+            let _ = std::fs::remove_file(&enc_path);
         }
     }
 }
@@ -273,19 +312,24 @@ impl AndroidFileCredentialStore {
 impl CredentialStore for AndroidFileCredentialStore {
     fn get(&self, key: StorageKey) -> Option<String> {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.get(storage_key_name(key)).cloned()
+        guard.map.get(storage_key_name(key)).cloned()
     }
 
     fn set(&self, key: StorageKey, value: &str) {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.insert(storage_key_name(key).to_owned(), value.to_owned());
-        self.persist(&guard);
+        guard
+            .map
+            .insert(storage_key_name(key).to_owned(), value.to_owned());
+        self.persist(&mut guard);
     }
 
     fn remove(&self, key: StorageKey) {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if guard.remove(storage_key_name(key)).is_some() {
-            self.persist(&guard);
+        if key == StorageKey::UserToken {
+            guard.encrypted_load_failed = false;
+        }
+        if guard.map.remove(storage_key_name(key)).is_some() {
+            self.persist(&mut guard);
         }
     }
 }
@@ -3260,12 +3304,26 @@ fn spawn_session_restore(was_authorized: bool) {
             sync_storefront_supported_languages(&client).await;
             let (eff_sf, eff_lang) = current_locale();
             shared_controller().set_locale(&eff_sf, &eff_lang).await;
-            let summary = sk.me().await.ok();
-            let still_auth = sk.authorization_status().await.is_authorized();
-            if still_auth {
+            let summary = match sk.me().await {
+                Ok(s) => Some(s),
+                Err(amuseic_musickit::storekit::StoreKitError::AccountError(401)) => {
+                    // A 401 on /me/account can be caused by a stale developer token;
+                    // force-refresh the developer token and retry once without logging out.
+                    if let Ok(fresh_dev) = client.developer_token(true).await
+                        && !fresh_dev.trim().is_empty()
+                    {
+                        sk.set_developer_token(fresh_dev).await;
+                        sk.me().await.ok()
+                    } else {
+                        None
+                    }
+                }
+                Err(_) => None,
+            };
+            // Keep the local session authenticated even if the remote account fetch failed
+            // transiently (offline, 5xx, timeout, or stale token).
+            if summary.is_some() || sk.authorization_status().await.is_authorized() {
                 emit_auth_state(false, false, true, String::new(), summary, eff_sf, eff_lang);
-            } else {
-                emit_auth_state(false, false, false, String::new(), None, eff_sf, eff_lang);
             }
         }
     });

@@ -17,9 +17,13 @@ object AndroidKeystoreCrypto {
     private const val GCM_IV_LEN = 12
     private const val GCM_TAG_BITS = 128
 
-    private fun getOrCreateKey(): SecretKey {
+    private fun getExistingKey(): SecretKey? {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        return ks.getKey(KEY_ALIAS, null) as? SecretKey
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        getExistingKey()?.let { return it }
         val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
         val spec = KeyGenParameterSpec.Builder(
             KEY_ALIAS,
@@ -34,6 +38,7 @@ object AndroidKeystoreCrypto {
     }
 
     @JvmStatic
+    @Synchronized
     fun encrypt(plaintext: String): String? = runCatching {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
@@ -46,13 +51,15 @@ object AndroidKeystoreCrypto {
     }.getOrNull()
 
     @JvmStatic
+    @Synchronized
     fun decrypt(encoded: String): String? = runCatching {
+        val key = getExistingKey() ?: return null
         val combined = Base64.decode(encoded.trim(), Base64.NO_WRAP)
         if (combined.size <= GCM_IV_LEN) return null
         val iv = combined.copyOfRange(0, GCM_IV_LEN)
         val ct = combined.copyOfRange(GCM_IV_LEN, combined.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
         String(cipher.doFinal(ct), StandardCharsets.UTF_8)
     }.getOrNull()
 }

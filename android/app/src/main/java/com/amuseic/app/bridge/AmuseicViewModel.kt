@@ -493,6 +493,7 @@ data class AmuseicUiState(
     val isSearchActive: Boolean = false,
     val activeSearchRoute: String? = null,
     val engineConnected: Boolean = false,
+    val authResolved: Boolean = false,
     val isAuthenticated: Boolean = false,
     val authBusy: Boolean = false,
     val authNeeds2fa: Boolean = false,
@@ -719,6 +720,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     private val _uiState = MutableStateFlow(
         AmuseicUiState(
             engineConnected = AmuseicEngineNative.isLoaded,
+            authResolved = !AmuseicEngineNative.isLoaded,
             recentSearchItems = parseRecentSearchHistoryJson(uiPrefs.getString("search_history_json", null).orEmpty()),
             settings = SettingsUi(
                 dynamicColor = uiPrefs.getBoolean("dynamic_color", false),
@@ -741,6 +743,10 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
         val cachedSticky = AmuseicEngineNative.cachedStickyEventsJson()
         if (cachedSticky.length > 2) {
             applyEventsJson(cachedSticky)
+        }
+        val initialEvents = AmuseicEngineNative.drainInitialEventsJson()
+        if (initialEvents.length > 2) {
+            applyEventsJson(initialEvents)
         }
         startEventPolling()
         observeSleepTimer()
@@ -3824,8 +3830,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                     "authChanged" -> {
                         val auth = obj["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false
                         val prev = _uiState.value.isAuthenticated
-                        _uiState.update { it.copy(isAuthenticated = auth) }
-                        if (prev != auth) {
+                        val wasResolved = _uiState.value.authResolved
+                        _uiState.update { it.copy(isAuthenticated = auth, authResolved = true) }
+                        if (wasResolved && prev != auth) {
+                            shouldReloadCurrentRoute = true
+                        } else if (!wasResolved && auth) {
                             shouldReloadCurrentRoute = true
                         }
                     }
@@ -3842,6 +3851,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                         val becameAuth = !prev && auth
                         _uiState.update { state ->
                             state.copy(
+                                authResolved = true,
                                 isAuthenticated = auth,
                                 authBusy = busy,
                                 authNeeds2fa = needs2fa,

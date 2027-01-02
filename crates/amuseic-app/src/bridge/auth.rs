@@ -254,7 +254,7 @@ impl qobject::AuthBridge {
 
                 let (cur_sf, lang) = current_locale();
                 let daap_signed_in = shared_hls_backend().apple_store().is_signed_in();
-                let (summary, pins_res, playlists_res, badging_res) = tokio::join!(
+                let (summary_res, pins_res, playlists_res, badging_res) = tokio::join!(
                     sk.me(),
                     pins::get_library_pins(&client, &lang),
                     async {
@@ -266,7 +266,20 @@ impl qobject::AuthBridge {
                     },
                     endpoints::fetch_resolved_social_badging_map(&client, &cur_sf, &lang, false),
                 );
-                let summary = summary.ok();
+                let summary = match summary_res {
+                    Ok(s) => Some(s),
+                    Err(amuseic_musickit::storekit::StoreKitError::AccountError(401)) => {
+                        if let Ok(fresh_dev) = client.developer_token(true).await
+                            && !fresh_dev.trim().is_empty()
+                        {
+                            sk.set_developer_token(fresh_dev).await;
+                            sk.me().await.ok()
+                        } else {
+                            None
+                        }
+                    }
+                    Err(_) => None,
+                };
                 let pins = pins_res.unwrap_or_default();
                 let playlists = playlists_res
                     .ok()

@@ -79,6 +79,14 @@ object AmuseicEngineNative {
         return ordered.joinToString(separator = ",", prefix = "[", postfix = "]")
     }
 
+    fun drainInitialEventsJson(): String {
+        val raw = pollEventsJson()
+        if (raw.length > 2) {
+            cacheStickyEvents(raw)
+        }
+        return raw
+    }
+
     fun init(context: Context, dataDir: String, cacheDir: String, preferredLang: String): Boolean {
         if (!isLoaded) return false
         return nativeInit(context.applicationContext, dataDir, cacheDir, preferredLang)

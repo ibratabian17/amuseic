@@ -156,6 +156,7 @@ private val LibraryCategories = listOf(
 fun LibraryScreen(
     page: RoutePageUi?,
     isAuthenticated: Boolean = true,
+    authResolved: Boolean = true,
     loading: Boolean = false,
     syncStage: String = "idle",
     pins: List<PinUi> = emptyList(),
@@ -178,6 +179,7 @@ fun LibraryScreen(
     if (LocalIsTv.current && tvState != null && tvViewModel != null) {
         TvLibraryScreen(
             isAuthenticated = tvState.isAuthenticated,
+            authResolved = tvState.authResolved,
             pages = tvState.pages,
             loadingRoutes = tvState.loadingRoutes,
             pins = tvState.pins,
@@ -495,7 +497,7 @@ fun LibraryScreen(
                 }
             }
 
-            if (!isAuthenticated && recentItems.isEmpty()) {
+            if (authResolved && !isAuthenticated && recentItems.isEmpty()) {
                 item(key = "library_sign_in_card") {
                     Spacer(modifier = Modifier.height(22.dp))
                     Surface(
@@ -529,7 +531,7 @@ fun LibraryScreen(
                         }
                     }
                 }
-            } else if (loading && recentItems.isEmpty() && isAuthenticated) {
+            } else if ((!authResolved || loading) && recentItems.isEmpty()) {
                 item {
                     Box(
                         modifier = Modifier

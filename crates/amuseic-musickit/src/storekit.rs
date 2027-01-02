@@ -310,51 +310,97 @@ impl KeychainWithFallbackStore {
         Some(out)
     }
 
-    fn unseal_map(&self, bytes: &[u8]) -> HashMap<String, String> {
+    fn unseal_map_checked(&self, bytes: &[u8]) -> Option<HashMap<String, String>> {
         use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 
         if bytes.len() < 32 || &bytes[..4] != b"AMS2" {
-            return HashMap::new();
+            return None;
         }
         let salt = &bytes[4..20];
         let mut nonce_bytes = [0u8; 12];
         nonce_bytes.copy_from_slice(&bytes[20..32]);
 
         let raw_key = self.derive_aead_key(salt);
-        let Ok(unbound) = UnboundKey::new(&AES_256_GCM, &raw_key) else {
-            return HashMap::new();
-        };
+        let unbound = UnboundKey::new(&AES_256_GCM, &raw_key).ok()?;
         let key = LessSafeKey::new(unbound);
         let nonce = Nonce::assume_unique_for_key(nonce_bytes);
 
         let mut buf = bytes[32..].to_vec();
-        let Ok(plain) = key.open_in_place(nonce, Aad::from(b"AMS2"), &mut buf) else {
-            return HashMap::new();
+        let plain = key.open_in_place(nonce, Aad::from(b"AMS2"), &mut buf).ok()?;
+        serde_json::from_slice(plain).ok()
+    }
+
+    #[cfg(test)]
+    fn unseal_map(&self, bytes: &[u8]) -> HashMap<String, String> {
+        self.unseal_map_checked(bytes).unwrap_or_default()
+    }
+
+    /// Reads the fallback file. Returns `Err(())` if a non-empty file exists on disk
+    /// but could not be decrypted/parsed, so incidental writes do not clobber it.
+    fn read_fallback_checked(&self) -> Result<HashMap<String, String>, ()> {
+        let bytes = match std::fs::read(&self.fallback_path) {
+            Ok(b) if !b.is_empty() => b,
+            Ok(_) => return Ok(HashMap::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+            Err(_) => return Err(()),
         };
-        serde_json::from_slice(plain).unwrap_or_default()
+        self.unseal_map_checked(&bytes).ok_or(())
     }
 
     fn read_fallback(&self) -> HashMap<String, String> {
-        let Ok(bytes) = std::fs::read(&self.fallback_path) else {
-            return HashMap::new();
-        };
-        self.unseal_map(&bytes)
+        self.read_fallback_checked().unwrap_or_default()
     }
 
     fn write_fallback(&self, map: &HashMap<String, String>) {
+        static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         if let Some(parent) = self.fallback_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Some(sealed) = self.seal_map(map) {
-            let _ = std::fs::write(&self.fallback_path, sealed);
+        let Some(sealed) = self.seal_map(map) else {
+            return;
+        };
+        let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp_name = format!(
+            ".{}.tmp.{}.{seq}",
+            self.fallback_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("credentials.enc"),
+            std::process::id()
+        );
+        let tmp_path = self.fallback_path.with_file_name(tmp_name);
+        let write_ok = (|| -> std::io::Result<()> {
+            use std::io::Write as _;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut file = opts.open(&tmp_path)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(
-                    &self.fallback_path,
-                    std::fs::Permissions::from_mode(0o600),
-                );
+                let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
             }
+            file.write_all(&sealed)?;
+            file.sync_all()?;
+            Ok(())
+        })();
+        if write_ok.is_err() {
+            let _ = std::fs::remove_file(&tmp_path);
+            return;
+        }
+        if std::fs::rename(&tmp_path, &self.fallback_path).is_err() {
+            #[cfg(windows)]
+            {
+                let _ = std::fs::remove_file(&self.fallback_path);
+                if std::fs::rename(&tmp_path, &self.fallback_path).is_ok() {
+                    return;
+                }
+            }
+            let _ = std::fs::remove_file(&tmp_path);
         }
     }
 }
@@ -389,7 +435,17 @@ impl CredentialStore for KeychainWithFallbackStore {
             return;
         }
         if let Ok(_guard) = self.io_lock.lock() {
-            let mut map = self.read_fallback();
+            let mut map = match self.read_fallback_checked() {
+                Ok(m) => m,
+                Err(()) if key == StorageKey::UserToken && !value.trim().is_empty() => {
+                    // Explicit fresh login: safe to replace an unreadable fallback file.
+                    HashMap::new()
+                }
+                Err(()) => {
+                    // Avoid clobbering an unreadable fallback file with incidental keys.
+                    return;
+                }
+            };
             map.insert(key.as_str().to_owned(), value.to_owned());
             self.write_fallback(&map);
         }
@@ -400,9 +456,13 @@ impl CredentialStore for KeychainWithFallbackStore {
             let _ = self.keychain.delete_credential(&self.service, key.as_str());
         }
         if let Ok(_guard) = self.io_lock.lock() {
-            let mut map = self.read_fallback();
-            if map.remove(key.as_str()).is_some() {
+            if let Ok(mut map) = self.read_fallback_checked()
+                && map.remove(key.as_str()).is_some()
+            {
                 self.write_fallback(&map);
+            } else if key == StorageKey::UserToken {
+                // Explicit sign-out should clear an unreadable fallback file.
+                let _ = std::fs::remove_file(&self.fallback_path);
             }
         }
     }
@@ -839,11 +899,10 @@ impl StoreKit {
             .await?;
 
         let code = resp.status();
-        if code == StatusCode::UNAUTHORIZED {
-            self.reset_state().await;
-            return Err(StoreKitError::AccountError(code.as_u16()));
-        }
         if !code.is_success() {
+            // Do not wipe stored credentials on a single /me/account failure
+            // (including 401, which can happen when the developer token is stale
+            // or during transient Apple API errors).
             return Err(StoreKitError::AccountError(code.as_u16()));
         }
 

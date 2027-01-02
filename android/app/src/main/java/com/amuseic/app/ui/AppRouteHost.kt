@@ -268,6 +268,7 @@ internal fun RouteScreenContent(
         cleanRoute == "/library" -> LibraryScreen(
             page = state.pages["/library"],
             isAuthenticated = state.isAuthenticated,
+            authResolved = state.authResolved,
             loading = state.loadingRoutes.contains("/library"),
             syncStage = state.syncStage,
             pins = state.pins,
@@ -365,7 +366,7 @@ internal fun RouteScreenContent(
             page = state.pages[route],
             loading = state.loadingRoutes.contains(route),
             error = state.routeErrors[route],
-            showSignInCard = cleanRoute == "/home" && !state.isAuthenticated,
+            showSignInCard = cleanRoute == "/home" && state.authResolved && !state.isAuthenticated,
             currentTrackId = state.nowPlaying?.track?.id,
             syncStage = state.syncStage,
             librarySongsHasMore = state.librarySongsHasMore,

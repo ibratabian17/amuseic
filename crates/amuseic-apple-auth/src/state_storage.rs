@@ -75,9 +75,11 @@ fn create_parent_dir_restricted(path: &Path) -> Result<(), String> {
 }
 
 fn write_restricted_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     create_parent_dir_restricted(path)?;
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp_name = format!(
-        ".{}.tmp.{}",
+        ".{}.tmp.{}.{seq}",
         path.file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("apple_store"),

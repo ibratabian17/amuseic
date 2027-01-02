@@ -794,6 +794,7 @@ private val DEFAULT_TV_LIBRARY_KEYS = listOf(
 @Composable
 fun TvLibraryScreen(
     isAuthenticated: Boolean,
+    authResolved: Boolean = true,
     pages: Map<String, RoutePageUi>,
     loadingRoutes: Set<String>,
     pins: List<PinUi>,
@@ -822,6 +823,14 @@ fun TvLibraryScreen(
     onOpenTrackMenu: (TrackUi) -> Unit,
 ) {
     val palette = LocalTvPalette.current
+    if (!authResolved) {
+        TvCenteredMessage(
+            title = "Library",
+            message = "Loading account…",
+            isLoading = true,
+        )
+        return
+    }
     if (!isAuthenticated) {
         TvCenteredMessage(
             title = "Library",
