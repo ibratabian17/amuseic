@@ -233,7 +233,6 @@ fun TvSearchScreen(
                     onScopeChange = onScopeChange,
                     onSelectSuggestion = onSelectSuggestion,
                     onActivateRecent = onActivateRecent,
-                    onRemoveRecent = onRemoveRecent,
                     onClearRecent = onClearRecent,
                     onOpenLockup = onOpenLockup,
                     onSeeAll = onSeeAll,
@@ -264,7 +263,6 @@ private fun TvSearchDiscoverySplitView(
     onScopeChange: (String) -> Unit,
     onSelectSuggestion: (SearchSuggestionUi) -> Unit,
     onActivateRecent: (RecentSearchItemUi) -> Unit,
-    onRemoveRecent: (String) -> Unit,
     onClearRecent: () -> Unit,
     onOpenLockup: (LockupUi) -> Unit,
     onSeeAll: (String) -> Unit,
@@ -675,7 +673,6 @@ private fun TvSearchDiscoverySplitView(
                                             TvExpressiveRecentRow(
                                                 item = recent,
                                                 onClick = { onActivateRecent(recent) },
-                                                onRemove = { onRemoveRecent(recent.key) },
                                             )
                                         }
                                     }
@@ -1634,113 +1631,98 @@ private fun TvExpressiveSuggestionRow(
 private fun TvExpressiveRecentRow(
     item: RecentSearchItemUi,
     onClick: () -> Unit,
-    onRemove: () -> Unit,
 ) {
     val palette = LocalTvPalette.current
     val isArtist = item.kind.contains("artist", ignoreCase = true)
 
-    Row(
+    Surface(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        shape = ClickableSurfaceDefaults.shape(
+            shape = TvShapes.ListItem,
+            focusedShape = TvShapes.ListItemFocused,
+        ),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = palette.onSurface,
+            focusedContainerColor = palette.focusContainer,
+            focusedContentColor = palette.onFocusContainer,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(
+                border = BorderStroke(1.8.dp, palette.focusBorder),
+                shape = TvShapes.ListItemFocused,
+            ),
+        ),
+        glow = ClickableSurfaceDefaults.glow(
+            focusedGlow = Glow(palette.focusGlow, 10.dp),
+        ),
     ) {
-        Surface(
-            onClick = onClick,
-            modifier = Modifier.weight(1f),
-            shape = ClickableSurfaceDefaults.shape(
-                shape = TvShapes.ListItem,
-                focusedShape = TvShapes.ListItemFocused,
-            ),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                contentColor = palette.onSurface,
-                focusedContainerColor = palette.focusContainer,
-                focusedContentColor = palette.onFocusContainer,
-            ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-            border = ClickableSurfaceDefaults.border(
-                focusedBorder = Border(
-                    border = BorderStroke(1.8.dp, palette.focusBorder),
-                    shape = TvShapes.ListItemFocused,
-                ),
-            ),
-            glow = ClickableSurfaceDefaults.glow(
-                focusedGlow = Glow(palette.focusGlow, 10.dp),
-            ),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (item.artworkUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = resizedArtworkUrl(item.artworkUrl, 192),
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(if (isArtist) CircleShape else RoundedCornerShape(10.dp))
-                            .background(palette.surfaceHigh),
+            if (item.artworkUrl.isNotBlank()) {
+                AsyncImage(
+                    model = resizedArtworkUrl(item.artworkUrl, 192),
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(if (isArtist) CircleShape else RoundedCornerShape(10.dp))
+                        .background(palette.surfaceHigh),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(palette.surfaceHigh.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = AmuseicIcons.SearchOutlined,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
                     )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(palette.surfaceHigh.copy(alpha = 0.85f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = AmuseicIcons.SearchOutlined,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (item.isExplicit) {
+                        TvExplicitBadge()
                     }
                 }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (item.isExplicit) {
-                            TvExplicitBadge()
-                        }
-                    }
-                    if (item.subtitle.isNotBlank()) {
-                        Text(
-                            text = item.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.alpha(0.72f),
-                        )
-                    }
+                if (item.subtitle.isNotBlank()) {
+                    Text(
+                        text = item.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.alpha(0.72f),
+                    )
                 }
             }
         }
-
-        TvExpressiveIconButton(
-            icon = AmuseicIcons.Delete,
-            contentDescription = "Remove recent search",
-            onClick = onRemove,
-            size = 38.dp,
-            iconSize = 16.dp,
-        )
     }
 }
 
