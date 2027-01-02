@@ -2,7 +2,7 @@
 
 ## Prebuilt downloads
 
-Prebuilt desktop bundles are published on the repository's **GitHub Releases** page for:
+Prebuilt bundles are published on the repository's **GitHub Releases** page for:
 
 - **macOS (arm64)**: `AMuseic-macos-arm64.zip`
 - **macOS (Intel x86_64)**: `AMuseic-macos-x86_64.zip`
@@ -10,6 +10,7 @@ Prebuilt desktop bundles are published on the repository's **GitHub Releases** p
 - **Linux (arm64 / aarch64)**: `AMuseic-linux-aarch64.AppImage`, `AMuseic-linux-aarch64.deb`, `AMuseic-linux-aarch64.rpm`, `AMuseic-linux-aarch64.flatpak`, `AMuseic-linux-aarch64.tar.gz`
 - **Windows (x64)**: `AMuseic-windows-x64.zip`
 - **Windows (arm64)**: `AMuseic-windows-arm64.zip`
+- **Android & Android TV**: `AMuseic-android-arm64-v8a.apk`, `AMuseic-android-armeabi-v7a.apk`, `AMuseic-android-x86_64.apk`
 
 Tagged releases (`v*`) are published when the workspace version increases, and a rolling `nightly` prerelease is updated from `main`. A nightly can come out without a macOS build when GitHub has no macOS runner free; the next one that builds brings it back. Only download binaries from the official repository releases.
 
@@ -186,9 +187,9 @@ Supports **x64** and **arm64**.
 
 ---
 
-### Android
+### Android & Android TV
 
-Supports **Android 8.0+ (`minSdk 26`)** on **`arm64-v8a`** and **`x86_64`** (built with Jetpack Compose, Material 3 Expressive, and Rust JNI via `amuseic-android`). Qt 6 is **not** required for Android-only builds.
+Supports **Android 8.0+ (`minSdk 26`)** phones, tablets, and **Android TV** on **`arm64-v8a`**, **`armeabi-v7a`**, and **`x86_64`** (built with Jetpack Compose, Material 3 Expressive, `androidx.tv.material`, and Rust JNI via `amuseic-android`). Qt 6 is **not** required for Android-only builds.
 
 1. **Install prerequisites:**
    - **Android SDK** (`compileSdk 37`, `targetSdk 36`) and **Android NDK** (via Android Studio SDK Manager or `sdkmanager`). `build.sh` auto-discovers `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, or set `ANDROID_HOME` / `ANDROID_NDK_HOME`.
@@ -196,9 +197,10 @@ Supports **Android 8.0+ (`minSdk 26`)** on **`arm64-v8a`** and **`x86_64`** (bui
    - **Python 3** (used by `scripts/sync-android-assets.py` to sync desktop locales and SVG icons into Android generated resources).
    - **Rust Android targets & `cargo-ndk`:**
      ```sh
-     rustup target add aarch64-linux-android x86_64-linux-android
+     rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
      cargo install cargo-ndk
      ```
+   - **Optional for live device testing:** `adb` (Android `platform-tools`) and `scrcpy` 3.0+ (`brew install scrcpy` on macOS) for virtual-display testing across phone, tablet, and TV layouts.
 
 2. **Verify prerequisites and build an APK:**
    ```sh
@@ -212,6 +214,7 @@ Supports **Android 8.0+ (`minSdk 26`)** on **`arm64-v8a`** and **`x86_64`** (bui
    ./build.sh android --benchmark
    # -> android/app/build/outputs/apk/benchmark/app-benchmark.apk
    ```
+   By default all three ABIs (`arm64-v8a,armeabi-v7a,x86_64`) are compiled. Limit local builds to a single ABI with `AMUSEIC_ANDROID_ABIS=arm64-v8a ./build.sh android --benchmark`. Optional `AMUSEIC_VERSION_NAME` and `AMUSEIC_VERSION_CODE` override the APK version metadata.
 
 3. **Release-signed APK:**
    Release builds require signing credentials via environment variables (or Gradle properties):
@@ -224,7 +227,19 @@ Supports **Android 8.0+ (`minSdk 26`)** on **`arm64-v8a`** and **`x86_64`** (bui
    # -> android/app/build/outputs/apk/release/app-release.apk
    ```
 
-4. **Incremental Android commands:**
+4. **Install and run on a device or emulator (`./build.sh run --target=android`):**
+   `./build.sh run --target=android` detects the connected device's ABI automatically (when `AMUSEIC_ANDROID_ABIS` is unset), builds and installs the APK, and launches it on a `scrcpy` virtual display (or directly via `adb` if `scrcpy` is not installed):
+   ```sh
+   ./build.sh run --target=android --benchmark                                # phone layout (1080x2400/420)
+   ./build.sh run --target=android --benchmark --layout=tablet                # tablet layout (2560x1600/320)
+   ./build.sh run --target=android --benchmark --layout=tv                    # Android TV layout (1920x1080/320, launches TvMainActivity)
+   ./build.sh run --target=android --benchmark --layout=tablet --size=2560x1600 --dpi=320
+   ./build.sh run --target=android --benchmark --mirror                       # mirror the physical display instead of a virtual display
+   ./build.sh run --target=android --benchmark --apk-only --layout=tv         # skip Rust JNI rebuild
+   ./build.sh run --target=android --benchmark --no-build --device=<serial>   # install/launch existing APK on a specific device
+   ```
+
+5. **Incremental Android commands:**
    When iterating only on Kotlin/Compose UI or only on Rust JNI code, run the sub-steps separately:
    ```sh
    ./build.sh android-rust --benchmark   # rebuild Rust .so libraries + copy libc++_shared.so only

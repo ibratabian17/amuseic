@@ -682,6 +682,7 @@ pub mod qobject {
         #[qml_element]
         #[qproperty(bool, loading)]
         #[qproperty(QString, error_message)]
+        #[qproperty(QString, refresh_error)]
         #[qproperty(QString, route_kind)]
         #[qproperty(QString, title)]
         #[qproperty(QString, subtitle)]

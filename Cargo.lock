@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-android"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "amuseic-api",
  "amuseic-apple-auth",
@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-api"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "amuseic-core",
  "reqwest",
@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "amuseic-api",
  "amuseic-apple-auth",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-apple-auth"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-auth-helper"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bytemuck",
  "memmap2",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-engine"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "amuseic-api",
  "amuseic-apple-auth",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-lyrics"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-musickit"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "amuseic-api",
  "amuseic-apple-auth",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "amuseic-playback"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes 0.8.4",
  "amuseic-apple-auth",

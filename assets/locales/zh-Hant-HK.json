@@ -811,6 +811,10 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "登入以取用你的資料庫、個人化合輯、釘選項目及「立即聆聽」推薦內容。"
   },
+  "Amuseic.Home.RefreshFailed": {
+    "description": "Banner shown when a saved Home page is displayed because the background refresh failed.",
+    "value": "無法重新整理首頁。正在顯示已儲存的頁面。"
+  },
   "Amuseic.Library.Added": {
     "description": "Toast confirming an item was added to the user's library.",
     "value": "已加至資料庫"

@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -89,8 +90,10 @@ import androidx.compose.ui.unit.sp
 import com.amuseic.app.R
 import com.amuseic.app.bridge.LyricLineUi
 import com.amuseic.app.ui.amuseicString
+import com.amuseic.app.ui.theme.LocalIsTv
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -106,9 +109,7 @@ private val YouLyEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
 private val YOULY_KEEP_ALIVE_ZONE_BASE_DP = 350.dp
 
 /**
- * Expands the RenderNode input surface behind Modifier.blur so Android 12+'s RenderEffect
- * never hard-clips overflowing content (collapsing/expanding background vocals, word lift,
- * 1.001x scale, tall glyphs, or blur halos) while keeping reported layout size unchanged.
+ * Expands the RenderNode surface behind Modifier.blur so RenderEffect doesn't clip overflowing glyphs or halos.
  */
 private fun Modifier.unclippedBlur(
     blurPx: Float,
@@ -191,7 +192,7 @@ private data class YouLyReflowSnapshot(
 fun LyricsView(
     songKey: String,
     lines: List<LyricLineUi>,
-    positionMs: Long,
+    positionMs: Long = 0L,
     isPlaying: Boolean,
     isLoading: Boolean = false,
     lyricsSynced: Boolean,
@@ -217,6 +218,11 @@ fun LyricsView(
     lyricsLargerTextMode: String = "lyrics",
     lyricsCompactPronunciation: Boolean = true,
     lyricsPronounceLatinWords: Boolean = true,
+    anchorTopRatio: Float = YOULY_ANCHOR_TOP_RATIO,
+    lineSpacingDp: Dp = YOULY_BETWEEN_LINE_SPACING_DP,
+    bgSpacingDp: Dp = YOULY_BG_MARGIN_TOP_DP,
+    interactive: Boolean = true,
+    positionMsFlow: StateFlow<Long>? = null,
 ) {
     val engine = remember { YouLyEngine() }
     val textMeasurer = rememberTextMeasurer(cacheSize = 384)
@@ -246,7 +252,7 @@ fun LyricsView(
     var userScrolling by remember(songKey) { mutableStateOf(false) }
     var isFirstPass by remember(songKey, lyricsSynced) { mutableStateOf(true) }
 
-    var anchorPosMs by remember(songKey) { mutableStateOf(positionMs.toDouble()) }
+    var anchorPosMs by remember(songKey) { mutableStateOf((positionMsFlow?.value ?: positionMs).toDouble()) }
     var anchorWallMs by remember(songKey) { mutableStateOf(0.0) }
     var forceNextScroll by remember(songKey) { mutableStateOf(true) }
     var forceNextScrollOnly by remember(songKey) { mutableStateOf(false) }
@@ -264,9 +270,29 @@ fun LyricsView(
         return anchorPosMs + max(0.0, nowWallMs - anchorWallMs) + lead
     }
 
+    fun applyPositionUpdate(incomingMs: Long, playing: Boolean) {
+        val now = engine.monotonicMs()
+        val predicted = effectivePositionMs(now)
+        val incoming = incomingMs.toDouble()
+        val drift = abs(incoming - predicted)
+        if (!playing || anchorWallMs <= 0.0 || drift > 80.0) {
+            anchorPosMs = incoming
+            anchorWallMs = now
+        } else if (drift > 8.0) {
+            anchorPosMs = predicted + (incoming - predicted) * 0.35
+            anchorWallMs = now
+        }
+        if (drift > 1000.0) {
+            forceNextScroll = true
+        }
+        if (!playing && assembled != null) {
+            pauseSettleUntilWallMs = now + 700.0
+        }
+    }
+
     LaunchedEffect(songKey, youlyPayloadJson) {
         val now = engine.monotonicMs()
-        anchorPosMs = latestPositionMs.toDouble()
+        anchorPosMs = (positionMsFlow?.value ?: latestPositionMs).toDouble()
         anchorWallMs = now
         forceNextScroll = true
         forceNextScrollOnly = false
@@ -289,27 +315,19 @@ fun LyricsView(
         frameTickState.intValue++
     }
 
-    LaunchedEffect(positionMs, isPlaying) {
-        val now = engine.monotonicMs()
-        val predicted = effectivePositionMs(now)
-        val incoming = positionMs.toDouble()
-        val drift = abs(incoming - predicted)
-        if (!isPlaying || anchorWallMs <= 0.0 || drift > 80.0) {
-            anchorPosMs = incoming
-            anchorWallMs = now
-        } else if (drift > 8.0) {
-            anchorPosMs = predicted + (incoming - predicted) * 0.35
-            anchorWallMs = now
+    if (positionMsFlow != null) {
+        LaunchedEffect(positionMsFlow, isPlaying) {
+            positionMsFlow.collect { incoming ->
+                applyPositionUpdate(incoming, isPlaying)
+            }
         }
-        if (drift > 1000.0) {
-            forceNextScroll = true
-        }
-        if (!isPlaying && assembled != null) {
-            pauseSettleUntilWallMs = now + 700.0
+    } else {
+        LaunchedEffect(positionMs, isPlaying) {
+            applyPositionUpdate(positionMs, isPlaying)
         }
     }
 
-    // Mark userScrolling immediately on drag start and notify Apple Music Android controls host.
+    // Mark userScrolling immediately on drag start and notify controls host.
     LaunchedEffect(isDragged.value) {
         latestDragStateChanged(isDragged.value)
         if (isDragged.value) {
@@ -319,7 +337,7 @@ fun LyricsView(
         }
     }
 
-    // YouLy+ 5-second idle timer after user finishes dragging/flinging.
+    // 5-second idle timer after user finishes dragging/flinging.
     LaunchedEffect(userScrolling, isDragged.value, lazyListState.isScrollInProgress) {
         engine.setUserScrolled(userScrolling)
         if (userScrolling && !isDragged.value && !lazyListState.isScrollInProgress) {
@@ -338,7 +356,7 @@ fun LyricsView(
                     userScrolling = true
                     engine.setUserScrolled(true)
                     latestUserInteract()
-                    // Match RecyclerView dy sign: positive = scrolling down, negative = scrolling up.
+                    // Positive = scrolling down, negative = scrolling up.
                     latestScrollDelta(-available.y)
                 }
                 return Offset.Zero
@@ -400,6 +418,9 @@ fun LyricsView(
             showTransliteration,
             lyricsSynced,
             reducedMotion,
+            anchorTopRatio,
+            lineSpacingDp,
+            bgSpacingDp,
         ) {
             measureYouLySongLayout(
                 assembled = currentAssembled,
@@ -413,6 +434,9 @@ fun LyricsView(
                 showTransliteration = showTransliteration,
                 isSynced = lyricsSynced,
                 lightweight = reducedMotion,
+                anchorTopRatio = anchorTopRatio,
+                lineSpacingDp = lineSpacingDp,
+                bgSpacingDp = bgSpacingDp,
             )
         }
 
@@ -433,17 +457,29 @@ fun LyricsView(
         val latestLinesBefore by rememberUpdatedState(linesBefore)
         val latestLineToList by rememberUpdatedState(lineIndexToListIndex)
 
+        val isTv = LocalIsTv.current
         val maskPadPx = remember(fontSizePx) { round(fontSizePx * 0.5f).coerceAtLeast(14f) }
         val glowBlurPx = remember(fontSizePx) { (fontSizePx * 0.147f).coerceAtLeast(2f) }
-        val maskCache = remember(songLayout, maskPadPx) { YouLyMaskCache(maskPadPx) }
+        val maskCache = remember(songLayout, maskPadPx, isTv) {
+            YouLyMaskCache(
+                padPx = maskPadPx,
+                maxCacheBytes = if (isTv) 8L * 1024L * 1024L else 16L * 1024L * 1024L,
+            )
+        }
+        DisposableEffect(maskCache) {
+            onDispose { maskCache.clear() }
+        }
 
-        // Keep-alive zone matching Metrolist so off-screen items stay composed and participate in FLIP smoothly.
-        val keepAliveZoneDp = (
-            YOULY_KEEP_ALIVE_ZONE_BASE_DP * (lyricsFontSize / 36f).coerceAtLeast(1f)
-            ).coerceAtMost(maxHeight)
+        // Keep-alive zone keeps off-screen items composed for FLIP; capped on TV to limit RenderEffect blur surfaces.
+        val keepAliveZoneDp = if (isTv) {
+            200.dp.coerceAtMost(maxHeight * 0.45f)
+        } else {
+            (YOULY_KEEP_ALIVE_ZONE_BASE_DP * (lyricsFontSize / 36f).coerceAtLeast(1f))
+                .coerceAtMost(maxHeight)
+        }
         val keepAliveZonePx = with(density) { keepAliveZoneDp.roundToPx() }
         val innerPadTopPx = with(density) { YOULY_INNER_PAD_TOP_DP.roundToPx() }
-        val anchorTopPx = ((viewportHeightPx * YOULY_ANCHOR_TOP_RATIO).roundToInt() - innerPadTopPx).coerceAtLeast(0)
+        val anchorTopPx = ((viewportHeightPx * anchorTopRatio).roundToInt() - innerPadTopPx).coerceAtLeast(0)
         val topPaddingDp = if (songLayout.isPlainTextMode) {
             YOULY_STATIC_TOP_MARGIN_DP + keepAliveZoneDp
         } else {
@@ -453,7 +489,7 @@ fun LyricsView(
         val bottomPaddingDp = if (songLayout.isPlainTextMode) {
             bottomTailDp + keepAliveZoneDp
         } else {
-            with(density) { (viewportHeightPx * (1f - YOULY_ANCHOR_TOP_RATIO)).toDp() }
+            with(density) { (viewportHeightPx * (1f - anchorTopRatio)).toDp() }
                 .coerceAtLeast(bottomTailDp) + keepAliveZoneDp
         }
 
@@ -544,7 +580,6 @@ fun LyricsView(
             }
         }
 
-        // Metrolist LazyColumn + YouLyScrollShifter scroll controller with YouLy+ 25% top anchor & spring behavior.
         LaunchedEffect(songLayout, lyricsSynced, reducedMotion) {
             if (!lyricsSynced || displayLines.isEmpty()) return@LaunchedEffect
             var lastTargetListIndex = -1
@@ -557,7 +592,7 @@ fun LyricsView(
             fun toListIndex(srcLineIndex: Int): Int =
                 if (srcLineIndex in latestLineToList.indices) latestLineToList[srcLineIndex] else -1
 
-            // YouLy+ 25% top anchor: align the top of the primary active line to viewportStart + keepAlive + 25% viewportHeight.
+            // Align primary active line to viewportStart + keepAlive + 25% viewportHeight.
             fun targetScrollOffset(items: List<LazyListItemInfo>, targetListIndex: Int): Int? {
                 val item = items.firstOrNull { it.index == targetListIndex } ?: return null
                 return item.offset - (lazyListState.layoutInfo.viewportStartOffset + latestKeepAliveZonePx + latestAnchorTopPx)
@@ -834,6 +869,7 @@ fun LyricsView(
 
         LazyColumn(
             state = lazyListState,
+            userScrollEnabled = interactive,
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(nestedScrollConnection)
@@ -948,6 +984,7 @@ fun LyricsView(
                             largerTextMode = lyricsLargerTextMode,
                             compactPronunciation = lyricsCompactPronunciation,
                             pronounceLatinWords = lyricsPronounceLatinWords,
+                            interactive = interactive,
                             onSeekLine = onSeekThisLine,
                         )
                     }
@@ -1010,11 +1047,11 @@ fun LyricsView(
                             ),
                         )
                     }
-                    val sourceText = remember(providedByLabel, syncedByLabel, effectiveSource, lyricsSourceUrl, lyricsCurator, lyricsCuratorUrl, linkStyles) {
+                    val sourceText = remember(providedByLabel, syncedByLabel, effectiveSource, lyricsSourceUrl, lyricsCurator, lyricsCuratorUrl, linkStyles, interactive) {
                         buildAnnotatedString {
                             append(providedByLabel)
                             append(" ")
-                            if (lyricsSourceUrl.isNotBlank()) {
+                            if (interactive && lyricsSourceUrl.isNotBlank()) {
                                 withLink(LinkAnnotation.Url(url = lyricsSourceUrl, styles = linkStyles)) {
                                     append(effectiveSource)
                                 }
@@ -1025,7 +1062,7 @@ fun LyricsView(
                                 append(" (")
                                 append(syncedByLabel.trimEnd())
                                 append(" ")
-                                if (lyricsCuratorUrl.isNotBlank()) {
+                                if (interactive && lyricsCuratorUrl.isNotBlank()) {
                                     withLink(LinkAnnotation.Url(url = lyricsCuratorUrl, styles = linkStyles)) {
                                         append(lyricsCurator)
                                     }
@@ -1162,7 +1199,6 @@ private fun YouLyGapDotsLine(
                     val s = if (eval?.isActive == true) eval.gapLoopScale.toFloat() else (eval?.gapEndedScale ?: 0.0).toFloat()
                     scaleX = s
                     scaleY = s
-                    // Scale around the center of the 3 dots (matching --lyplus-gap-dots-center: calc(1.5 * (0.4em + 0.2em)))
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
                 },
             horizontalArrangement = Arrangement.spacedBy(with(density) { dotSpacingPx.toDp() }),
@@ -1206,6 +1242,7 @@ private fun YouLyLyricLineItem(
     largerTextMode: String = "lyrics",
     compactPronunciation: Boolean = true,
     pronounceLatinWords: Boolean = true,
+    interactive: Boolean = true,
     onSeekLine: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1299,22 +1336,30 @@ private fun YouLyLyricLineItem(
                 bottom = lineGapBottomDp,
             )
             .heightIn(min = lineCardMinHeightDp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onSeekLine,
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onSeekLine,
+                    )
+                } else {
+                    Modifier
+                },
             ),
     ) {
-        // Ripple clipped to 16dp rounded corners (bg_lyrics_line_ripple.xml) without clipping text/glow overflow.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(RoundedCornerShape(YOULY_RIPPLE_CORNER_RADIUS_DP))
-                .indication(
-                    interactionSource = interactionSource,
-                    indication = ripple(color = Color.White.copy(alpha = 0.16f)),
-                ),
-        )
+        // Clip ripple to 16dp rounded corners without clipping text/glow overflow.
+        if (interactive) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(YOULY_RIPPLE_CORNER_RADIUS_DP))
+                    .indication(
+                        interactionSource = interactionSource,
+                        indication = ripple(color = Color.White.copy(alpha = 0.16f)),
+                    ),
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1598,7 +1643,11 @@ private fun YouLyBackgroundBlock(
     val lineIdx = lineLayout.line.index
     val bgFontSizePx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO)
     val bgSubFontSizePx = max(10f, round(fontSizePx * 0.6f * 0.6f))
-    val bgWrapPadDp = YOULY_BG_MARGIN_TOP_DP
+    val bgWrapPadDp = if (lineLayout.bgWrapPadPx > 0f) {
+        with(density) { lineLayout.bgWrapPadPx.toDp() }
+    } else {
+        YOULY_BG_MARGIN_TOP_DP
+    }
 
     Column(
         modifier = Modifier
@@ -1763,13 +1812,10 @@ private fun YouLyWordFlowTrack(
     val alphaCache = remember { ColorAlphaCache() }
 
     val activeOrCatching = isActive || isCatchingUp
-    // Keep Offscreen compositing for joining scripts across active & inactive states (prevents
-    // semi-transparent unlit glyphs from double-compositing on activation) and for active growable
-    // tracks (so BlendMode.Lighten glow pre-pass composites cleanly).
+    // Offscreen prevents joining-script double-compositing and lets BlendMode.Lighten glow composite cleanly.
     val useOffscreen = isJoiningScript ||
         (trackLayout.hasGrowable && activeOrCatching && !lightweight && !isBackground)
-    // Expand the offscreen surface on all sides when Offscreen compositing is active so word lift,
-    // 1.22x growable scale, emphasis spread, glow halos, and joining-script diacritics never clip.
+    // Expand offscreen surface so word lift, scale, glow halos, and diacritics don't clip.
     val bleedPx = if (useOffscreen) round(fontSizePx * 0.65f).toInt().coerceAtLeast(24) else 0
     val bleedF = bleedPx.toFloat()
 
@@ -1809,8 +1855,7 @@ private fun YouLyWordFlowTrack(
             if (bleedPx > 0) translate(left = bleedF, top = bleedF)
         }) {
 
-        // Dedicated glow pre-pass with BlendMode.Lighten for growable graphemes
-        // so halos never paint over adjacent crisp glyphs or double-stack.
+        // BlendMode.Lighten glow pre-pass so halos don't paint over adjacent glyphs or double-stack.
         if (trackLayout.hasGrowable && activeOrCatching && isWordByWord && !lightweight && !isBackground) {
             for (box in trackLayout.boxes) {
                 if (box.displayText.isEmpty() || !box.syllable.isGrowable || box.graphemes.isEmpty()) continue
@@ -1825,7 +1870,7 @@ private fun YouLyWordFlowTrack(
                     val tx = (ch.txEm * fontSizePx).toFloat()
                     val ty = (ch.tyEm * fontSizePx).toFloat()
                     val sc = ch.scale.toFloat()
-                    val glowEntry = maskCache.peekGlow(g.textLayout) ?: maskCache.obtainGlow(g.textLayout, glowBlurPx, density)
+                    val glowEntry = maskCache.peekGlow(g.textLayout) ?: maskCache.obtainGlow(g.textLayout, glowBlurPx, density) ?: continue
                     withTransform({
                         translate(left = box.rowX + box.mainOffsetX + g.localX + tx, top = box.rowY + ty)
                         if (sc != 1f) {

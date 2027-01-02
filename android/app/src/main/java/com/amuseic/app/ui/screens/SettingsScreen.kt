@@ -40,11 +40,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.amuseic.app.bridge.AmuseicUiState
+import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.bridge.SettingsUi
 import com.amuseic.app.bridge.SingUi
+import com.amuseic.app.tv.TvSettingsScreen
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveSegmentedCard
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -126,6 +130,7 @@ fun SettingsScreen(
     onColorModeChange: (String) -> Unit = {},
     onAccentPresetChange: (String) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit = {},
+    onArtworkDynamicColorChange: (Boolean) -> Unit = {},
     onAmbientPageTintChange: (Boolean) -> Unit = {},
     onAnimatedArtChange: (Boolean) -> Unit = {},
     onIncreasedContrastChange: (Boolean) -> Unit = {},
@@ -151,8 +156,18 @@ fun SettingsScreen(
     onClearAllDownloadsClick: () -> Unit = {},
     onResetSettingsDefaultsClick: () -> Unit = {},
     onCollapseFractionChange: (Float) -> Unit = {},
+    tvState: AmuseicUiState? = null,
+    tvViewModel: AmuseicViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalIsTv.current && tvState != null && tvViewModel != null) {
+        TvSettingsScreen(
+            state = tvState,
+            viewModel = tvViewModel,
+            initialCategory = category,
+        )
+        return
+    }
     val colors = LocalAmuseicColors.current
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -395,6 +410,7 @@ fun SettingsScreen(
                 onColorModeChange = onColorModeChange,
                 onAccentPresetChange = onAccentPresetChange,
                 onDynamicColorChange = onDynamicColorChange,
+                onArtworkDynamicColorChange = onArtworkDynamicColorChange,
                 onAmbientPageTintChange = onAmbientPageTintChange,
                 onAnimatedArtChange = onAnimatedArtChange,
                 onIncreasedContrastChange = onIncreasedContrastChange,
@@ -460,7 +476,11 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                 )
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    itemsIndexed(pickerOptions) { _, (key, label) ->
+                    itemsIndexed(
+                        items = pickerOptions,
+                        key = { _, (key, _) -> key },
+                        contentType = { _, _ -> "picker_option" },
+                    ) { _, (key, label) ->
                         val selected = key == pickerSelected
                         Row(
                             modifier = Modifier

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,10 +50,14 @@ import com.amuseic.app.bridge.LockupUi
 import com.amuseic.app.bridge.ShelfUi
 import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.parseHexColor
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.screens.ExplicitBadge
 import com.amuseic.app.ui.screens.HorizontalGutter
 import com.amuseic.app.ui.screens.TrackRow
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
+import com.amuseic.app.ui.theme.adaptiveGridColumns
+import com.amuseic.app.ui.theme.tvFocusHighlight
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -97,10 +103,17 @@ internal fun ShelfSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = HorizontalGutter)
                     .let { mod ->
-                        if (canSeeAll) mod.heightIn(min = 48.dp).clickable { onSeeAllClick(shelf.seeAllRoute) } else mod
-                    }
-                    .padding(horizontal = HorizontalGutter),
+                        if (canSeeAll) {
+                            mod
+                                .tvFocusHighlight(MaterialTheme.shapes.medium, focusedScale = 1.015f)
+                                .heightIn(min = 48.dp)
+                                .clickable { onSeeAllClick(shelf.seeAllRoute) }
+                        } else {
+                            mod
+                        }
+                    },
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
                 if (shelf.headerEyebrow.isNotBlank()) {
@@ -284,7 +297,8 @@ private fun LatestReleaseShelf(
         color = cardContainerColor,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = HorizontalGutter),
+            .padding(horizontal = HorizontalGutter)
+            .tvFocusHighlight(MaterialTheme.shapes.largeIncreased, focusedScale = 1.02f),
     ) {
         Row(
             modifier = Modifier
@@ -294,7 +308,7 @@ private fun LatestReleaseShelf(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             AsyncImage(
-                model = item.artworkUrl,
+                model = resizedArtworkUrl(item.artworkUrl, 320),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -431,7 +445,7 @@ private fun ConcertPosterShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, _ -> "concert_card" }) { _, item ->
             val bg = parseHexColor(item.bgColor, Color(0xFF1C1C1E))
             val imageUrl = item.heroArtworkUrl.ifBlank { item.artworkUrl }
             val (month, day) = parseConcertMonthDay(item)
@@ -442,6 +456,7 @@ private fun ConcertPosterShelf(
                 modifier = Modifier
                     .width(234.dp)
                     .height(314.dp)
+                    .tvFocusHighlight(shape)
                     .clip(shape)
                     .background(bg)
                     .clickable { onItemClick(item) },
@@ -578,7 +593,7 @@ private fun ConcertListShelf(
                 ) {
                     Box(modifier = Modifier.size(54.dp)) {
                         AsyncImage(
-                            model = item.artworkUrl,
+                            model = resizedArtworkUrl(item.artworkUrl, 192),
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -729,25 +744,20 @@ private fun HeroShelf(
     animatedArt: Boolean = true,
     reducedMotion: Boolean = false,
 ) {
+    val isTv = LocalIsTv.current
     val colors = LocalAmuseicColors.current
     val colorScheme = MaterialTheme.colorScheme
-    val carouselState = rememberCarouselState { items.size }
-    @OptIn(ExperimentalMaterial3Api::class)
-    HorizontalUncontainedCarousel(
-        state = carouselState,
-        itemWidth = 316.dp,
-        modifier = Modifier.fillMaxWidth(),
-        itemSpacing = 12.dp,
-        contentPadding = PaddingValues(horizontal = HorizontalGutter),
-    ) { index ->
-        val item = items[index]
+    val heroShape = MaterialTheme.shapes.extraLarge
+
+    @Composable
+    fun HeroCardBody(item: LockupUi, cardModifier: Modifier, artClipModifier: Modifier) {
         val aspect = if (item.aspectRatio == "super_hero_wide") 22f / 9f else 68f / 39f
         val imageUrl = item.heroArtworkUrl.ifBlank { item.artworkUrl }
         val hasOverlayGradient = item.showLegibilityGradient || item.description.isNotBlank()
         val showThumb = item.artworkUrl.isNotBlank() && item.heroArtworkUrl.isNotBlank()
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = cardModifier
+                .tvFocusHighlight(heroShape, focusedScale = 1.03f)
                 .clickable { onItemClick(item) },
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -781,7 +791,7 @@ private fun HeroShelf(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(aspect)
-                    .maskClip(MaterialTheme.shapes.extraLarge)
+                    .then(artClipModifier)
                     .background(parseHexColor(item.bgColor, colorScheme.surfaceContainerHigh)),
             ) {
                     AsyncImage(
@@ -834,7 +844,7 @@ private fun HeroShelf(
                             }
                             if (showThumb) {
                                 AsyncImage(
-                                    model = item.artworkUrl,
+                                    model = resizedArtworkUrl(item.artworkUrl, 192),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -848,7 +858,38 @@ private fun HeroShelf(
                 }
             }
         }
+
+    if (isTv) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = HorizontalGutter),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(items, key = { "${it.id}-${it.title}" }, contentType = { "hero_card" }) { item ->
+                HeroCardBody(
+                    item = item,
+                    cardModifier = Modifier.width(340.dp),
+                    artClipModifier = Modifier.clip(heroShape),
+                )
+            }
+        }
+    } else {
+        val carouselState = rememberCarouselState { items.size }
+        @OptIn(ExperimentalMaterial3Api::class)
+        HorizontalUncontainedCarousel(
+            state = carouselState,
+            itemWidth = 316.dp,
+            modifier = Modifier.fillMaxWidth(),
+            itemSpacing = 12.dp,
+            contentPadding = PaddingValues(horizontal = HorizontalGutter),
+        ) { index ->
+            HeroCardBody(
+                item = items[index],
+                cardModifier = Modifier.fillMaxWidth(),
+                artClipModifier = Modifier.maskClip(heroShape),
+            )
+        }
     }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -858,27 +899,18 @@ private fun PowerSwooshShelf(
     animatedArt: Boolean = true,
     reducedMotion: Boolean = false,
 ) {
+    val isTv = LocalIsTv.current
     val colors = LocalAmuseicColors.current
-    val carouselState = rememberCarouselState { items.size }
     val cardH = 320.dp
+    val swooshShape = MaterialTheme.shapes.extraLarge
 
-    HorizontalUncontainedCarousel(
-        state = carouselState,
-        itemWidth = 240.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(cardH),
-        itemSpacing = 12.dp,
-        contentPadding = PaddingValues(horizontal = HorizontalGutter),
-    ) { index ->
-        val item = items[index]
+    @Composable
+    fun PowerSwooshCard(item: LockupUi, boxModifier: Modifier) {
         val isTall = item.aspectRatio == "tall" && (item.heroArtworkUrl.isNotBlank() || item.videoUrl.isNotBlank())
         val chinBg = powerSwooshChinColor(item.bgColor)
-
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .maskClip(MaterialTheme.shapes.extraLarge)
+            modifier = boxModifier
+                .tvFocusHighlight(swooshShape)
                 .background(chinBg)
                 .clickable { onItemClick(item) },
         ) {
@@ -1027,7 +1059,42 @@ private fun PowerSwooshShelf(
                 }
             }
         }
+
+    if (isTv) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = HorizontalGutter),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(items, key = { "${it.id}-${it.title}" }, contentType = { "swoosh_card" }) { item ->
+                PowerSwooshCard(
+                    item = item,
+                    boxModifier = Modifier
+                        .width(240.dp)
+                        .height(cardH)
+                        .clip(swooshShape),
+                )
+            }
+        }
+    } else {
+        val carouselState = rememberCarouselState { items.size }
+        HorizontalUncontainedCarousel(
+            state = carouselState,
+            itemWidth = 240.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(cardH),
+            itemSpacing = 12.dp,
+            contentPadding = PaddingValues(horizontal = HorizontalGutter),
+        ) { index ->
+            PowerSwooshCard(
+                item = items[index],
+                boxModifier = Modifier
+                    .fillMaxSize()
+                    .maskClip(swooshShape),
+            )
+        }
     }
+}
 
 private fun powerSwooshChinColor(bgHex: String): Color {
     if (bgHex.isBlank()) return Color(0xFF2C2C2E)
@@ -1056,7 +1123,7 @@ private fun CircleLockupShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, _ -> "artist_circle" }) { _, item ->
             ArtistCircleTile(item = item, primaryText = primaryText, onClick = { onItemClick(item) })
         }
     }
@@ -1074,7 +1141,7 @@ private fun BrickShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, _ -> "brick_tile" }) { _, item ->
             SquareArtworkTile(
                 item = item,
                 onClick = { invokeLockupClick(item, onItemClick, onPlayStation) },
@@ -1095,12 +1162,16 @@ private fun TwoRowLockupShelf(
     onItemClick: (LockupUi) -> Unit,
     onPlayStation: ((LockupUi) -> Unit)? = null,
 ) {
-    val columns = items.chunked(2)
+    val columns = remember(items) { items.chunked(2) }
     LazyRow(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(columns) { pair ->
+        itemsIndexed(
+            items = columns,
+            key = { idx, pair -> "two_row_${pair.first().id}_$idx" },
+            contentType = { _, _ -> "two_row_col" },
+        ) { _, pair ->
             val colWidth = if (pair.any { it.aspectRatio == "wide" }) 244.dp else 164.dp
             Column(
                 modifier = Modifier.width(colWidth),
@@ -1132,7 +1203,7 @@ private fun TopSearchLockupShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, it -> if (isCircularLockupKind(it.kind)) "top_artist" else "top_lockup" }) { _, item ->
             val isArtist = isCircularLockupKind(item.kind)
             val kindLabel = when (item.kind) {
                 "songs", "library-songs" -> "Song"
@@ -1151,7 +1222,9 @@ private fun TopSearchLockupShelf(
                 onClick = { onItemClick(item) },
                 shape = MaterialTheme.shapes.largeIncreased,
                 color = colorScheme.surfaceContainerHigh,
-                modifier = Modifier.width(276.dp),
+                modifier = Modifier
+                    .width(276.dp)
+                    .tvFocusHighlight(MaterialTheme.shapes.largeIncreased, focusedScale = 1.03f),
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -1159,7 +1232,7 @@ private fun TopSearchLockupShelf(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     AsyncImage(
-                        model = item.artworkUrl,
+                        model = resizedArtworkUrl(item.artworkUrl, 192),
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -1206,12 +1279,16 @@ private fun SongGridShelf(
     onTrackMoreClick: (TrackUi) -> Unit,
     ambientIsDark: Boolean?,
 ) {
-    val columns = tracks.chunked(4)
+    val columns = remember(tracks) { tracks.chunked(4) }
     LazyRow(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(columns) { columnTracks ->
+        itemsIndexed(
+            items = columns,
+            key = { idx, col -> "track_col_${col.first().id}_$idx" },
+            contentType = { _, _ -> "track_col" },
+        ) { _, columnTracks ->
             Column(
                 modifier = Modifier.width(312.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1294,16 +1371,18 @@ private fun VerticalGridShelf(
     onItemClick: (LockupUi) -> Unit,
     onPlayStation: ((LockupUi) -> Unit)? = null,
 ) {
+    val cols = adaptiveGridColumns(mobileColumns = 2, tvColumns = 5)
+    val rows = remember(items, cols) { items.chunked(cols) }
     Column(
         modifier = Modifier.padding(horizontal = HorizontalGutter),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        items.chunked(2).forEach { pair ->
+        rows.forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                for (item in pair) {
+                for (item in rowItems) {
                     if (isCircularLockupKind(item.kind)) {
                         ArtistCircleTile(
                             item = item,
@@ -1321,7 +1400,7 @@ private fun VerticalGridShelf(
                         )
                     }
                 }
-                if (pair.size == 1) {
+                repeat(cols - rowItems.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }
@@ -1341,7 +1420,7 @@ private fun DefaultLockupShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(items, key = { "${it.id}-${it.title}" }) { item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, it -> if (isCircularLockupKind(it.kind)) "artist_circle" else if (it.aspectRatio == "wide") "wide_tile" else "square_tile" }) { _, item ->
             if (isCircularLockupKind(item.kind)) {
                 ArtistCircleTile(item = item, primaryText = primaryText, onClick = { onItemClick(item) })
             } else {
@@ -1368,7 +1447,9 @@ private fun ArtistCircleTile(
 ) {
     val colors = LocalAmuseicColors.current
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .tvFocusHighlight(MaterialTheme.shapes.large, focusedScale = 1.04f)
+            .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1411,7 +1492,9 @@ internal fun SquareArtworkTile(
     val shape = MaterialTheme.shapes.largeIncreased
     val imageUrl = if (isWide) item.heroArtworkUrl.ifBlank { item.artworkUrl } else item.artworkUrl
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .tvFocusHighlight(shape, focusedScale = 1.04f)
+            .clickable(onClick = onClick),
     ) {
         AsyncImage(
             model = imageUrl,

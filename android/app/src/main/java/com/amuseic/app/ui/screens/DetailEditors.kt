@@ -272,7 +272,11 @@ internal fun EditPlaylistDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 2.dp),
                 ) {
-                    itemsIndexed(PLAYLIST_COVER_SLIDES) { idx, slide ->
+                    itemsIndexed(
+                        items = PLAYLIST_COVER_SLIDES,
+                        key = { _, slide -> slide.id },
+                        contentType = { _, slide -> if (slide.isPhoto) "cover_photo" else "cover_preset" },
+                    ) { idx, slide ->
                         val selected = idx == selectedSlideIdx
                         Surface(
                             onClick = { selectedSlideIdx = idx },

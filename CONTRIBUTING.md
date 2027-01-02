@@ -11,7 +11,7 @@ AMuseic is a Rust 2024 workspace powering a Qt 6/QML desktop application and a K
 - Rust and Cargo with Rust 2024 edition support.
 - CMake 3.24+ and a C++20 compiler (and platform WebView/system headers on Linux; see [Installation](docs/installation.md)).
 - **Desktop:** Qt 6.7 or newer (**6.12** recommended), including Qt Quick/QML, Qt Multimedia, Qt SVG, and Qt Shader Tools (`qmake6` / `qmake` and `qsb`).
-- **Android (optional):** Android SDK, Android NDK, JDK 17+ (or Android Studio JBR), Python 3, `cargo-ndk`, and Rust targets `aarch64-linux-android` & `x86_64-linux-android`.
+- **Android (optional):** Android SDK, Android NDK, JDK 17+ (or Android Studio JBR), Python 3, `cargo-ndk`, and Rust targets `aarch64-linux-android`, `armv7-linux-androideabi`, & `x86_64-linux-android` (plus `adb` and `scrcpy` for `./build.sh run --target=android`).
 
 Run the prerequisite check:
 
@@ -36,10 +36,10 @@ $env:QSB_PATH = "C:\Qt\6.12.0\msvc2022_64\bin\qsb.exe"
 ```
 
 For full per-platform setup instructions (macOS Apple Silicon & Intel, Linux
-distros + `aqtinstall`, Windows x64 & arm64), see
+distros + `aqtinstall`, Windows x64 & arm64, and Android / Android TV), see
 [docs/installation.md](docs/installation.md). `.github/workflows/` runs
-automated CI, nightly prereleases, and tagged releases across all three
-platforms.
+automated CI, nightly prereleases, and tagged releases across desktop and
+Android.
 
 ## Project structure
 
@@ -47,7 +47,7 @@ platforms.
 |---|---|
 | `crates/amuseic-app` | `AMuseic` binary, Qt/QML UI, Rust-to-QML bridge, and desktop integrations |
 | `crates/amuseic-android` | Rust JNI bridge exposing `amuseic-engine` to Android |
-| `android/` | Kotlin / Jetpack Compose (Material 3 Expressive) Android app |
+| `android/` | Kotlin / Jetpack Compose (Material 3 Expressive) Android & Android TV app |
 | `crates/amuseic-engine` | Qt-free headless engine shared by desktop and Android |
 | `crates/amuseic-apple-auth` | Native Apple Account authentication and C++ FFI |
 | `crates/amuseic-auth-helper` | Desktop Apple Music Web sign-in webview helper |
@@ -79,6 +79,7 @@ The repository build helpers provide:
 ./build.sh check
 ./build.sh android --benchmark      # full Android build (Rust JNI + asset sync + R8 APK)
 ./build.sh android-apk --benchmark  # Kotlin/Compose-only rebuild without recompiling Rust
+./build.sh run --target=android --benchmark --layout=tv  # install & launch on device via scrcpy
 ```
 
 ```powershell

@@ -35,6 +35,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -47,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.amuseic.app.bridge.AmuseicUiState
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.bridge.NavTab
 import com.amuseic.app.bridge.NowPlayingUi
@@ -63,16 +67,29 @@ import com.amuseic.app.ui.components.AdaptiveNavigationRail
 import com.amuseic.app.ui.components.FloatingMiniPlayer
 import com.amuseic.app.ui.components.FloatingNavBar
 import com.amuseic.app.ui.components.TopMobileHeader
+import com.amuseic.app.tv.TvNavigationShell
 import com.amuseic.app.ui.motion.AmuseicMotion
 import com.amuseic.app.ui.theme.AmuseicColorMath
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
+@Stable
+internal class PlayerMorphBounds {
+    var miniPlayerRect by mutableStateOf(Rect.Zero)
+    var miniArtworkRect by mutableStateOf(Rect.Zero)
+    var fullArtworkRect by mutableStateOf(Rect.Zero)
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AmuseicApp(viewModel: AmuseicViewModel) {
+    if (LocalIsTv.current) {
+        TvAppRoot(viewModel = viewModel)
+        return
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalAmuseicColors.current
     val context = LocalContext.current
@@ -89,10 +106,11 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
     val playerExpandProgress = remember {
         Animatable(if (state.nowPlaying?.isExpanded == true) 1f else 0f)
     }
+    val expandProgressProvider: () -> Float = remember(playerExpandProgress) {
+        { playerExpandProgress.value.coerceIn(0f, 1f) }
+    }
     var isDraggingPlayer by remember { mutableStateOf(false) }
-    var miniPlayerRect by remember { mutableStateOf(Rect.Zero) }
-    var miniArtworkRect by remember { mutableStateOf(Rect.Zero) }
-    var fullArtworkRect by remember { mutableStateOf(Rect.Zero) }
+    val morphBounds = remember { PlayerMorphBounds() }
     var lastNowPlaying by remember { mutableStateOf<NowPlayingUi?>(null) }
     if (state.nowPlaying != null) {
         lastNowPlaying = state.nowPlaying
@@ -184,8 +202,11 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
             baseColorScheme
         }
     }
-    val headerCollapseFraction = routeCollapseFractions[state.currentRoute] ?: 0f
-    val collapsedTitle = when (state.currentRoute.substringBefore("?").trimEnd('/')) {
+    val currentRouteKey = state.currentRoute
+    val headerCollapseProvider: () -> Float = remember(routeCollapseFractions, currentRouteKey) {
+        { routeCollapseFractions[currentRouteKey] ?: 0f }
+    }
+    val collapsedTitle = when (currentRouteKey.substringBefore("?").trimEnd('/')) {
         "/settings" -> "Settings"
         "/settings/general" -> "General"
         "/settings/general/library-sections" -> "Library Sections"
@@ -240,7 +261,6 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
             val rootWidthPx = with(density) { rootMaxWidth.toPx() }
             val rootHeightPx = with(density) { maxHeight.toPx() }
             val dragRangePx = (rootHeightPx * 0.78f).coerceAtLeast(1f)
-            val expandP = playerExpandProgress.value.coerceIn(0f, 1f)
 
             fun handlePlayerDragStart() {
                 isDraggingPlayer = true
@@ -290,9 +310,11 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
 
             // SaveableStateHolder preserves scroll/screen state across transitions and lets predictive back peek previousRoute.
             val prevRoute = state.previousRoute
-            val isPeekingPrevious = routeBackProgress > 0.001f && prevRoute != null && prevRoute != state.currentRoute
+            val isPeekingPrevious by remember(prevRoute, state.currentRoute) {
+                derivedStateOf { routeBackProgress > 0.001f && prevRoute != null && prevRoute != state.currentRoute }
+            }
 
-            if (isPeekingPrevious) {
+            if (isPeekingPrevious && prevRoute != null) {
                 val peekRoute = prevRoute
                 val parallaxPx = with(density) { 24.dp.toPx() }
                 val edgeSign = if (routeBackSwipeEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
@@ -416,7 +438,7 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                     isDetailRoute = onDetail,
                     userAvatarUrl = state.userAvatarUrl,
                     collapsedTitle = collapsedTitle,
-                    collapseFraction = headerCollapseFraction,
+                    collapseFractionProvider = headerCollapseProvider,
                     hasAmbientBg = hasAmbientBg,
                     isDarkAmbient = isDarkAmbient,
                     ambientBgColor = activeDetailBg,
@@ -425,7 +447,6 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
 
             val bottomScrimBg = activeDetailBg ?: MaterialTheme.colorScheme.background
             val hasBottomChrome = !useNavRail || state.nowPlaying != null
-            val scrimAlpha = (1f - expandP * 1.8f).coerceIn(0f, 1f)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -433,14 +454,20 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                     .then(
                         if (hasBottomChrome) {
                             Modifier
-                                .background(
-                                    Brush.verticalGradient(
+                                .drawWithCache {
+                                    val scrimBrush = Brush.verticalGradient(
                                         0.0f to Color.Transparent,
-                                        0.24f to bottomScrimBg.copy(alpha = 0.72f * scrimAlpha),
-                                        0.55f to bottomScrimBg.copy(alpha = 0.94f * scrimAlpha),
-                                        1.0f to bottomScrimBg.copy(alpha = scrimAlpha),
-                                    ),
-                                )
+                                        0.24f to bottomScrimBg.copy(alpha = 0.72f),
+                                        0.55f to bottomScrimBg.copy(alpha = 0.94f),
+                                        1.0f to bottomScrimBg,
+                                    )
+                                    onDrawBehind {
+                                        val scrimAlpha = (1f - expandProgressProvider() * 1.8f).coerceIn(0f, 1f)
+                                        if (scrimAlpha > 0.001f) {
+                                            drawRect(brush = scrimBrush, alpha = scrimAlpha)
+                                        }
+                                    }
+                                }
                                 .padding(top = 18.dp)
                         } else {
                             Modifier
@@ -473,9 +500,9 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                             onPrevious = viewModel::previousTrack,
                             hasAmbientBg = hasAmbientBg,
                             isDarkAmbient = isDarkAmbient,
-                            expandProgress = expandP,
-                            onBoundsChanged = { miniPlayerRect = it },
-                            onArtworkBoundsChanged = { miniArtworkRect = it },
+                            expandProgressProvider = expandProgressProvider,
+                            onBoundsChanged = { morphBounds.miniPlayerRect = it },
+                            onArtworkBoundsChanged = { morphBounds.miniArtworkRect = it },
                             onExpandDragStart = ::handlePlayerDragStart,
                             onExpandDrag = ::handlePlayerDrag,
                             onExpandDragEnd = { vy -> handlePlayerDragEnd(vy, startedExpanded = false) },
@@ -490,8 +517,9 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                         hasAmbientBg = hasAmbientBg,
                         isDarkAmbient = isDarkAmbient,
                         modifier = Modifier.graphicsLayer {
-                            translationY = expandP * navShiftPx
-                            alpha = (1f - expandP * 2.2f).coerceIn(0f, 1f)
+                            val p = expandProgressProvider()
+                            translationY = p * navShiftPx
+                            alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
                         },
                     )
                 }
@@ -499,31 +527,158 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                 }
             }
 
+            val playerOverlayState = remember(
+                state.nowPlaying,
+                state.queue,
+                state.playbackHistory,
+                state.cast,
+                state.sing,
+                state.settings,
+            ) {
+                PlayerOverlayState(
+                    nowPlaying = state.nowPlaying,
+                    queue = state.queue,
+                    playbackHistory = state.playbackHistory,
+                    cast = state.cast,
+                    sing = state.sing,
+                    settings = state.settings,
+                )
+            }
             PlayerOverlayHost(
-                state = state,
+                state = playerOverlayState,
                 viewModel = viewModel,
                 isPlayerExpanded = isPlayerExpanded,
                 isDraggingPlayer = isDraggingPlayer,
-                expandP = expandP,
+                expandProgressProvider = expandProgressProvider,
                 rootMaxWidth = rootMaxWidth,
                 rootWidthPx = rootWidthPx,
                 rootHeightPx = rootHeightPx,
-                miniPlayerRect = miniPlayerRect,
-                miniArtworkRect = miniArtworkRect,
-                fullArtworkRect = fullArtworkRect,
-                onFullArtworkBoundsChanged = { fullArtworkRect = it },
+                morphBounds = morphBounds,
+                onFullArtworkBoundsChanged = { morphBounds.fullArtworkRect = it },
                 onCollapseDragStart = ::handlePlayerDragStart,
                 onCollapseDrag = ::handlePlayerDrag,
                 onCollapseDragEnd = { vy -> handlePlayerDragEnd(vy, startedExpanded = true) },
             )
 
-            AppModalsHost(
-                state = state,
-                viewModel = viewModel,
-                context = context,
-            )
+            if (hasAnyActiveModal(state)) {
+                AppModalsHost(
+                    state = state,
+                    viewModel = viewModel,
+                    context = context,
+                )
+            }
         }
     }
     }
+}
+
+@Composable
+private fun TvAppRoot(viewModel: AmuseicViewModel) {
+    val context = LocalContext.current
+    TvNavigationShell(
+        viewModel = viewModel,
+        content = {
+            TvRouteContentHost(
+                viewModel = viewModel,
+                context = context,
+            )
+        },
+        overlays = {
+            TvPlayerOverlayHost(viewModel = viewModel)
+            TvModalsOverlayHost(
+                viewModel = viewModel,
+                context = context,
+            )
+        },
+    )
+}
+
+@Composable
+private fun TvRouteContentHost(
+    viewModel: AmuseicViewModel,
+    context: android.content.Context,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    RouteScreenContent(
+        route = state.currentRoute,
+        state = state,
+        viewModel = viewModel,
+        context = context,
+        onCollapseFractionChange = {},
+    )
+}
+
+@Composable
+private fun TvPlayerOverlayHost(viewModel: AmuseicViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isExpanded = state.nowPlaying?.isExpanded == true
+    val playerOverlayState = remember(
+        state.nowPlaying,
+        state.queue,
+        state.playbackHistory,
+        state.cast,
+        state.sing,
+        state.settings,
+    ) {
+        PlayerOverlayState(
+            nowPlaying = state.nowPlaying,
+            queue = state.queue,
+            playbackHistory = state.playbackHistory,
+            cast = state.cast,
+            sing = state.sing,
+            settings = state.settings,
+        )
+    }
+    PlayerOverlayHost(
+        state = playerOverlayState,
+        viewModel = viewModel,
+        isPlayerExpanded = isExpanded,
+        isDraggingPlayer = false,
+        expandProgressProvider = { if (isExpanded) 1f else 0f },
+        rootMaxWidth = 0.dp,
+        rootWidthPx = 0f,
+        rootHeightPx = 0f,
+        morphBounds = null,
+        onFullArtworkBoundsChanged = {},
+        onCollapseDragStart = {},
+        onCollapseDrag = {},
+        onCollapseDragEnd = {},
+    )
+}
+
+@Composable
+private fun TvModalsOverlayHost(
+    viewModel: AmuseicViewModel,
+    context: android.content.Context,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    if (hasAnyActiveModal(state)) {
+        AppModalsHost(
+            state = state,
+            viewModel = viewModel,
+            context = context,
+        )
+    }
+}
+
+private fun hasAnyActiveModal(state: AmuseicUiState): Boolean {
+    val np = state.nowPlaying
+    return state.showMoreSheet ||
+        state.showSignInSheet ||
+        state.selectedTrackMenu != null ||
+        state.showCastSheet ||
+        state.showEditSongDialog ||
+        (state.showLyricsSnippetDialog && np != null) ||
+        (state.showPlaylistAddSearchSheet && state.playlistAddSearchPlaylistId.isNotBlank()) ||
+        (state.showMoveToFolderDialog && state.moveToFolderPlaylistId.isNotBlank()) ||
+        (np != null && (np.videoUrl.isNotBlank() || (np.isVideo && np.isLoading))) ||
+        state.playlistPickerTrack != null ||
+        state.showNewPlaylistDialog ||
+        state.showNewFolderDialog ||
+        state.showFindFriendsSheet ||
+        state.collabSheetPlaylistId != null ||
+        state.showMaxPinsDialog ||
+        state.artistBioModalTitle.isNotBlank() ||
+        state.artistBioModalBody.isNotBlank()
 }
 

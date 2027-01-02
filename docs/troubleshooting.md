@@ -136,3 +136,24 @@ editing the JSON file while AMuseic is running.
 The current build helper does not propagate `qmllint` failures and only passes
 Main, page and component QML files to the linter. Review the command output and
 run the appropriate Qt lint tool directly for the affected file.
+
+## Android build fails with missing SDK, NDK, or Rust targets
+
+Run `./build.sh doctor` to see which Android prerequisites are missing. Ensure
+`ANDROID_HOME` (or `~/Library/Android/sdk` on macOS / `~/Android/Sdk` on Linux),
+an Android NDK under `$ANDROID_HOME/ndk/`, `cargo-ndk`, and the Rust targets
+(`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`) are
+installed. To build only one ABI locally, set `AMUSEIC_ANDROID_ABIS=arm64-v8a`.
+
+## Android release build fails with missing signing credentials
+
+`./build.sh android --release` requires `AMUSEIC_KEYSTORE_PATH`,
+`AMUSEIC_KEYSTORE_PASSWORD`, `AMUSEIC_KEY_ALIAS`, and `AMUSEIC_KEY_PASSWORD`.
+For a local R8-minified build signed with the debug key, use
+`./build.sh android --benchmark` instead.
+
+## `./build.sh run --target=android` virtual display fails
+
+Virtual display testing (`--layout=phone|tablet|tv`) requires **scrcpy 3.0+**
+with `--new-display` support. If your `scrcpy` version is older or the device
+rejects virtual displays, pass `--mirror` to mirror the physical screen instead.

@@ -203,6 +203,14 @@ fn main() {
         #[cfg(target_os = "macos")]
         amuseic_install_text_arrow_monitor();
     }
+    let prime_started = std::time::Instant::now();
+    bridge::state::prime_cached_session();
+    if std::env::var_os("AMUSEIC_STARTUP_TIMING").is_some() {
+        eprintln!(
+            "[amuseic-startup] {:6.1} ms prime_cached_session",
+            prime_started.elapsed().as_secs_f64() * 1000.0
+        );
+    }
     let mut engine = QQmlApplicationEngine::new();
 
     amuseic_lyrics::init_qt_module();
@@ -219,7 +227,14 @@ fn main() {
         }
         theme_manager::bootstrap_active_theme_overlay();
         let main_qml = QUrl::from(&QString::from("qrc:/qt/qml/com/amuseic/app/qml/Main.qml"));
+        let load_started = std::time::Instant::now();
         engine.as_mut().load(&main_qml);
+        if std::env::var_os("AMUSEIC_STARTUP_TIMING").is_some() {
+            eprintln!(
+                "[amuseic-startup] {:6.1} ms engine_loaded",
+                load_started.elapsed().as_secs_f64() * 1000.0
+            );
+        }
         if unsafe { amuseic_qml_has_root_objects() } == 0 {
             eprintln!(
                 "[amuseic-theme] Main.qml failed with theme overlay; falling back to default theme."

@@ -1,7 +1,7 @@
 # AMuseic documentation
 
-AMuseic is an unofficial desktop and Android client for Apple Music. Start with
-the guide that matches what you want to do:
+AMuseic is an unofficial desktop, Android, and Android TV client for Apple
+Music. Start with the guide that matches what you want to do:
 
 ## For listeners
 

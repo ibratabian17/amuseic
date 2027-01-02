@@ -23,7 +23,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import androidx.core.content.ContextCompat
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.amuseic.app.MainActivity
@@ -550,13 +550,12 @@ class AmuseicPlaybackService : Service() {
     }
 
     private suspend fun loadArtworkBitmap(url: String): Bitmap? = runCatching {
-        val loader = ImageLoader(this)
         val request = ImageRequest.Builder(this)
             .data(url)
             .size(256)
             .allowHardware(false)
             .build()
-        val result = loader.execute(request) as? SuccessResult ?: return null
+        val result = imageLoader.execute(request) as? SuccessResult ?: return null
         (result.drawable as? BitmapDrawable)?.bitmap
     }.getOrNull()
 

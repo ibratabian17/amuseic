@@ -119,7 +119,7 @@ fun AnimatedArtworkVideo(
         session.setPlaying(active && isPlaying)
     }
 
-    val videoAlpha by animateFloatAsState(
+    val videoAlphaState = animateFloatAsState(
         targetValue = if (firstFrameRendered) 1f else 0f,
         animationSpec = tween(durationMillis = 300),
         label = "animatedArtworkAlpha",
@@ -130,7 +130,7 @@ fun AnimatedArtworkVideo(
             AndroidView(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = videoAlpha },
+                    .graphicsLayer { alpha = videoAlphaState.value },
                 factory = { viewContext ->
                     TextureView(viewContext).apply {
                         isOpaque = false

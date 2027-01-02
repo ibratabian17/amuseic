@@ -1,5 +1,11 @@
 package com.amuseic.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +26,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,13 +55,20 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.amuseic.app.bridge.AmuseicUiState
 import com.amuseic.app.bridge.AmuseicViewModel
+import com.amuseic.app.bridge.CastStateUi
+import com.amuseic.app.bridge.NowPlayingUi
 import com.amuseic.app.bridge.PlayerSheetMode
+import com.amuseic.app.bridge.SettingsUi
+import com.amuseic.app.bridge.SingUi
+import com.amuseic.app.bridge.TrackUi
+import com.amuseic.app.tv.TvNowPlayingScreen
+import com.amuseic.app.tv.TvSleepTimerDialog
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveLoadingIndicator
 import com.amuseic.app.ui.player.NowPlayingSheet
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
 import kotlin.math.roundToInt
 
 private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
@@ -83,31 +102,132 @@ private class MorphRectShape(
     }
 }
 
+@Immutable
+internal data class PlayerOverlayState(
+    val nowPlaying: NowPlayingUi?,
+    val queue: List<TrackUi>,
+    val playbackHistory: List<TrackUi>,
+    val cast: CastStateUi,
+    val sing: SingUi,
+    val settings: SettingsUi,
+)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayerOverlayHost(
-    state: AmuseicUiState,
+    state: PlayerOverlayState,
     viewModel: AmuseicViewModel,
     isPlayerExpanded: Boolean,
     isDraggingPlayer: Boolean,
-    expandP: Float,
+    expandProgressProvider: () -> Float,
     rootMaxWidth: Dp,
     rootWidthPx: Float,
     rootHeightPx: Float,
-    miniPlayerRect: Rect,
-    miniArtworkRect: Rect,
-    fullArtworkRect: Rect,
+    morphBounds: PlayerMorphBounds?,
     onFullArtworkBoundsChanged: (Rect) -> Unit,
     onCollapseDragStart: () -> Unit,
     onCollapseDrag: (Float) -> Unit,
     onCollapseDragEnd: (Float) -> Unit,
 ) {
+    val nowPlaying = state.nowPlaying
+    if (LocalIsTv.current) {
+        var showSleepTimer by rememberSaveable { mutableStateOf(false) }
+        val isVideoActive = nowPlaying != null &&
+            (nowPlaying.videoUrl.isNotBlank() || (nowPlaying.isVideo && nowPlaying.isLoading))
+        var lastNowPlaying by remember { mutableStateOf(nowPlaying) }
+        if (nowPlaying != null) lastNowPlaying = nowPlaying
+        val showTvNowPlaying = isPlayerExpanded && nowPlaying != null && !isVideoActive
+        val reducedMotion = state.settings.reducedMotion
+        AnimatedVisibility(
+            visible = showTvNowPlaying,
+            enter = if (reducedMotion) {
+                fadeIn()
+            } else {
+                fadeIn(tween(260)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260))
+            },
+            exit = if (reducedMotion) {
+                fadeOut()
+            } else {
+                fadeOut(tween(200)) + scaleOut(targetScale = 0.97f, animationSpec = tween(200))
+            },
+        ) {
+            val activeNp = nowPlaying ?: lastNowPlaying
+            if (activeNp != null) {
+                TvNowPlayingScreen(
+                    nowPlaying = activeNp,
+                    positionMsFlow = viewModel.positionMs,
+                    queue = state.queue,
+                    history = state.playbackHistory,
+                    settings = state.settings,
+                    sing = state.sing,
+                    cast = state.cast,
+                    onSelectMode = viewModel::setPlayerSheetMode,
+                    onTogglePlay = viewModel::togglePlay,
+                    onNext = viewModel::nextTrack,
+                    onPrevious = viewModel::previousTrack,
+                    onSeekMs = viewModel::seekMs,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeat,
+                    onToggleAutoplay = viewModel::toggleAutoplay,
+                    onToggleFavorite = {
+                        val t = activeNp.track
+                        viewModel.toggleFavorite(t.kind, t.id, t.isFavorited)
+                    },
+                    onToggleTranslation = viewModel::toggleLyricsTranslation,
+                    onToggleTransliteration = viewModel::toggleLyricsTransliteration,
+                    onToggleSing = viewModel::toggleSingMode,
+                    onSetSingVocalLevel = viewModel::setSingVocalLevel,
+                    onPlayQueueIndex = viewModel::playQueueIndex,
+                    onRemoveQueueItem = viewModel::removeQueueItem,
+                    onMoveQueueItem = viewModel::moveQueueItem,
+                    onClearQueue = viewModel::clearQueue,
+                    onPlayHistoryTrack = { track -> viewModel.playTrack(track, state.playbackHistory) },
+                    onClearHistory = viewModel::clearHistory,
+                    onOpenTrackMenu = { viewModel.openTrackMenu(activeNp.track) },
+                    onOpenSleepTimer = { showSleepTimer = true },
+                    onOpenCast = { viewModel.setCastSheetVisible(true) },
+                    onOpenAudioSettings = {
+                        viewModel.setPlayerExpanded(false)
+                        viewModel.navigateTo("/settings/audio")
+                    },
+                    onArtistClick = if (viewModel.canNavigateToArtist(activeNp.track)) {
+                        {
+                            viewModel.setPlayerExpanded(false)
+                            viewModel.navigateToArtist(activeNp.track)
+                        }
+                    } else {
+                        null
+                    },
+                    onAlbumClick = if (viewModel.canNavigateToAlbum(activeNp.track)) {
+                        {
+                            viewModel.setPlayerExpanded(false)
+                            viewModel.navigateToAlbum(activeNp.track)
+                        }
+                    } else {
+                        null
+                    },
+                    onClose = { viewModel.setPlayerExpanded(false) },
+                )
+            }
+        }
+        if (showSleepTimer) {
+            TvSleepTimerDialog(
+                currentMinutes = nowPlaying?.sleepTimerMinutes,
+                onSelect = viewModel::setSleepTimer,
+                onDismiss = { showSleepTimer = false },
+            )
+        }
+        return
+    }
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
     val colors = LocalAmuseicColors.current
     val scheme = MaterialTheme.colorScheme
-    val nowPlaying = state.nowPlaying
     if (nowPlaying != null) {
+        val expandP = expandProgressProvider().coerceIn(0f, 1f)
+        val miniPlayerRect = morphBounds?.miniPlayerRect ?: Rect.Zero
+        val miniArtworkRect = morphBounds?.miniArtworkRect ?: Rect.Zero
+        val fullArtworkRect = morphBounds?.fullArtworkRect ?: Rect.Zero
         val isSheetVisible = isPlayerExpanded || expandP > 0.001f
         val defaultStartRect = Rect(
             left = with(density) { 16.dp.toPx() },

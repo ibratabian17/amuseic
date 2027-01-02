@@ -15,6 +15,7 @@ Item {
     property int topWindowInset: 0
     property string ambientBgColor: ""
     property bool ambientIsDark: false
+    property bool _queueLoaded: false
 
     readonly property bool effectiveDark: (root.docked && root.ambientBgColor.length > 0) ? root.ambientIsDark : Theme.isDark
     readonly property color fgPrimary: effectiveDark ? "#f2ffffff" : "#e8141417"
@@ -111,27 +112,34 @@ Item {
         }
     }
 
-    AppleQueueView {
+    Loader {
         anchors.fill: parent
         anchors.leftMargin: 14
         anchors.rightMargin: 14
         anchors.bottomMargin: 12
         anchors.topMargin: 14 + (root.docked ? root.topWindowInset : 0)
-        playerBridge: root.playerBridge
-        compact: true
-        panelOpen: root.visible && (root.playerBridge ? root.playerBridge.queue_open : true)
-        fgPrimary: root.fgPrimary
-        fgSecondary: root.fgSecondary
-        subtleBg: root.subtleBg
-        hoverBg: root.hoverBg
-        dividerColor: root.borderCol
-        activePillBg: root.activePillBg
-        stickyHeaderBg: root.effectiveDark ? "#eb1c1c20" : "#f2f8f8fa"
-        activePillFg: root.activePillFg
-        clearColor: Theme.destructiveColor
-        dragGhostBg: root.effectiveDark ? "#eb2c2c32" : "#f2f4f4f8"
-        dragGhostBorder: root.effectiveDark ? "#44ffffff" : "#26000000"
-        selectedBg: root.effectiveDark ? "#2bffffff" : "#17000000"
-        onContextMenuRequested: (payload, gx, gy) => root.contextMenuRequested(payload, gx, gy)
+        active: root.visible || (root.playerBridge ? root.playerBridge.queue_open : false) || root._queueLoaded
+        onLoaded: root._queueLoaded = true
+        sourceComponent: Component {
+            AppleQueueView {
+                anchors.fill: parent
+                playerBridge: root.playerBridge
+                compact: true
+                panelOpen: root.visible && (root.playerBridge ? root.playerBridge.queue_open : true)
+                fgPrimary: root.fgPrimary
+                fgSecondary: root.fgSecondary
+                subtleBg: root.subtleBg
+                hoverBg: root.hoverBg
+                dividerColor: root.borderCol
+                activePillBg: root.activePillBg
+                stickyHeaderBg: root.effectiveDark ? "#eb1c1c20" : "#f2f8f8fa"
+                activePillFg: root.activePillFg
+                clearColor: Theme.destructiveColor
+                dragGhostBg: root.effectiveDark ? "#eb2c2c32" : "#f2f4f4f8"
+                dragGhostBorder: root.effectiveDark ? "#44ffffff" : "#26000000"
+                selectedBg: root.effectiveDark ? "#2bffffff" : "#17000000"
+                onContextMenuRequested: (payload, gx, gy) => root.contextMenuRequested(payload, gx, gy)
+            }
+        }
     }
 }

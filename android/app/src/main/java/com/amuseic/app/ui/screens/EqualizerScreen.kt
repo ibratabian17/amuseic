@@ -56,8 +56,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.amuseic.app.R
+import com.amuseic.app.bridge.AmuseicUiState
+import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.bridge.SettingsUi
+import com.amuseic.app.tv.TvSettingsScreen
 import com.amuseic.app.ui.amuseicString
+import com.amuseic.app.ui.theme.LocalIsTv
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveSegmentedCard
 import kotlin.math.abs
@@ -107,8 +111,18 @@ fun EqualizerScreen(
     settings: SettingsUi,
     onUpdateEq: (EqPatch) -> Unit,
     onCollapseFractionChange: (Float) -> Unit = {},
+    tvState: AmuseicUiState? = null,
+    tvViewModel: AmuseicViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalIsTv.current && tvState != null && tvViewModel != null) {
+        TvSettingsScreen(
+            state = tvState,
+            viewModel = tvViewModel,
+            initialCategory = "equalizer",
+        )
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val bands = if (settings.eqBands.size == 10) settings.eqBands else List(10) { 0f }
     var showPresetPicker by remember { mutableStateOf(false) }
@@ -541,6 +555,13 @@ private fun EqFrequencyCurve(
     modifier: Modifier = Modifier,
 ) {
     val lineColor = if (enabled) accent else accent.copy(alpha = 0.35f)
+    val curvePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val fillBrush = remember(lineColor) {
+        Brush.verticalGradient(
+            listOf(lineColor.copy(alpha = 0.30f), Color.Transparent),
+        )
+    }
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -563,28 +584,24 @@ private fun EqFrequencyCurve(
             Offset(i * stepX, midY - norm * (h * 0.44f))
         }
 
-        val curvePath = Path().apply {
-            moveTo(points.first().x, points.first().y)
-            for (i in 0 until points.lastIndex) {
-                val p0 = points[i]
-                val p1 = points[i + 1]
-                val cx = (p0.x + p1.x) / 2f
-                cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
-            }
+        curvePath.reset()
+        curvePath.moveTo(points.first().x, points.first().y)
+        for (i in 0 until points.lastIndex) {
+            val p0 = points[i]
+            val p1 = points[i + 1]
+            val cx = (p0.x + p1.x) / 2f
+            curvePath.cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
         }
 
-        val fillPath = Path().apply {
-            addPath(curvePath)
-            lineTo(points.last().x, h)
-            lineTo(points.first().x, h)
-            close()
-        }
+        fillPath.reset()
+        fillPath.addPath(curvePath)
+        fillPath.lineTo(points.last().x, h)
+        fillPath.lineTo(points.first().x, h)
+        fillPath.close()
 
         drawPath(
             path = fillPath,
-            brush = Brush.verticalGradient(
-                listOf(lineColor.copy(alpha = 0.30f), Color.Transparent),
-            ),
+            brush = fillBrush,
         )
         drawPath(
             path = curvePath,

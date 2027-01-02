@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.amuseic.app.bridge.AmuseicEngineNative
+import com.amuseic.app.ui.theme.LocalIsTv
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -87,6 +89,9 @@ fun YouLyShaderBackground(
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isTv = LocalIsTv.current
+    // Full-screen 72.dp RenderEffect blur stalls low-end TV GPUs; use the lightweight 128x128 box-blur fallback on TV.
+    val useRenderEffectBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isTv
     var glHasFrame by remember { mutableStateOf(false) }
     var softBlurredBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
@@ -107,10 +112,12 @@ fun YouLyShaderBackground(
         )
     }
 
-    LaunchedEffect(artworkUrl) {
+    LaunchedEffect(artworkUrl, useRenderEffectBlur, isTv, reducedMotion) {
         val bitmap = loadArtworkBitmap128(context, artworkUrl)
         if (bitmap != null && !bitmap.isRecycled) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            val glCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            controller.setArtworkBitmap(glCopy)
+            if (!useRenderEffectBlur && (!isTv || reducedMotion)) {
                 val blurred = withContext(Dispatchers.Default) {
                     fastBoxBlurCopy(bitmap, radius = 14)
                 }
@@ -118,9 +125,7 @@ fun YouLyShaderBackground(
                 softBlurredBitmap = blurred
                 oldSoft?.takeIf { !it.isRecycled }?.recycle()
             }
-            val glCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
             bitmap.recycle()
-            controller.setArtworkBitmap(glCopy)
         } else {
             controller.setArtworkBitmap(null)
         }
@@ -143,11 +148,16 @@ fun YouLyShaderBackground(
         }
     }
 
-    val glAlpha by animateFloatAsState(
+    val glAlphaState = animateFloatAsState(
         targetValue = if (glHasFrame && !reducedMotion) 1f else 0f,
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else 450),
         label = "youlyGlAlpha",
     )
+    val showStaticFallback by remember(reducedMotion, isTv) {
+        derivedStateOf {
+            if (isTv) reducedMotion else (reducedMotion || glAlphaState.value < 0.999f)
+        }
+    }
 
     val satColorFilter = remember {
         ColorFilter.colorMatrix(
@@ -160,61 +170,70 @@ fun YouLyShaderBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(fallbackColor),
+            .background(if (isTv && !reducedMotion) Color.Black else fallbackColor),
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            AsyncImage(
-                model = artworkUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                colorFilter = satColorFilter,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.25f
-                        scaleY = 1.25f
-                    }
-                    .blur(
-                        radius = 72.dp,
-                        edgeTreatment = BlurredEdgeTreatment.Rectangle,
-                    ),
-            )
-        } else {
-            val bmp = softBlurredBitmap
-            if (bmp != null && !bmp.isRecycled) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
+        // Unmount the static blurred fallback once the opaque GL shader covers it (skipped on TV unless reducedMotion).
+        if (showStaticFallback) {
+            if (useRenderEffectBlur) {
+                val blurImageRequest = remember(context, artworkUrl) {
+                    ImageRequest.Builder(context)
+                        .data(artworkUrl)
+                        .size(ARTWORK_TEX_SIZE, ARTWORK_TEX_SIZE)
+                        .build()
+                }
+                AsyncImage(
+                    model = blurImageRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     colorFilter = satColorFilter,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1.2f
-                            scaleY = 1.2f
-                        },
+                            scaleX = 1.25f
+                            scaleY = 1.25f
+                        }
+                        .blur(
+                            radius = 72.dp,
+                            edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                        ),
                 )
             } else {
-                AsyncImage(
-                    model = artworkUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                val bmp = softBlurredBitmap
+                if (bmp != null && !bmp.isRecycled) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = satColorFilter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.2f
+                                scaleY = 1.2f
+                            },
+                    )
+                } else if (!isTv) {
+                    AsyncImage(
+                        model = artworkUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
-        }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color(0x4D14141C),
-                        0.5f to Color(0x5C101018),
-                        1f to Color(0x800C0C12),
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0x4D14141C),
+                            0.5f to Color(0x5C101018),
+                            1f to Color(0x800C0C12),
+                        ),
                     ),
-                ),
-        )
+            )
+        }
 
         if (!reducedMotion) {
             AndroidView(
@@ -226,7 +245,7 @@ fun YouLyShaderBackground(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = glAlpha },
+                    .graphicsLayer { alpha = glAlphaState.value },
             )
         }
     }
@@ -738,7 +757,6 @@ private class YouLyMeshRenderer(private val density: Float) {
     private var saturation = 2.4f
     private var stateInitialised = false
 
-    // Audio-reactive spectrum state (1:1 port of desktop `dynamic_bkg.rs`)
     private val audioEnergyBuf = FloatArray(4)
     private val spectrumLevels = FloatArray(4)
     private val spectrumSmoothed = FloatArray(4)
@@ -1341,7 +1359,7 @@ private class YouLyMeshRenderer(private val density: Float) {
 private const val TAG = "YouLyShaderBg"
 private const val EGL_OPENGL_ES3_BIT_KHR = 0x0040
 private const val ARTWORK_TEX_SIZE = 128
-private const val TARGET_FRAME_MS = 33L // 30 fps matching YouLyPlusEngine `_meshPipeline`
+private const val TARGET_FRAME_MS = 33L // 30 fps
 
 private const val MESH_RENDER_SCALE = 0.35f
 private const val MESH_RENDER_SCALE_LIGHTWEIGHT = 0.2f

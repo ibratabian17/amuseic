@@ -392,6 +392,30 @@ pub fn set_shared_storefront(sf: &str) {
     });
 }
 
+/// Seeds the locale before the UI exists, without emitting locale events.
+pub fn prime_shared_storefront(sf: &str) {
+    let lower = sf.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return;
+    }
+    let mut g = shared_locale().write().unwrap_or_else(|e| e.into_inner());
+    if g.storefront == lower {
+        return;
+    }
+    g.storefront = lower;
+    g.supported_languages = fallback_storefront_languages(&g.storefront)
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    g.default_language = g.supported_languages.first().cloned();
+    g.language = normalize_amp_language(
+        &g.storefront,
+        &g.ui_language,
+        &g.supported_languages,
+        g.default_language.as_deref(),
+    );
+}
+
 pub async fn sync_storefront_supported_languages(client: &AmpClient) {
     let (_, lang) = current_locale();
     if let Ok(val) = amuseic_api::extended_endpoints::fetch_me_storefront(client, &lang).await

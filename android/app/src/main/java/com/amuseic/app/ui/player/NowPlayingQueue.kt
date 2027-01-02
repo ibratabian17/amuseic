@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,6 +67,7 @@ import coil.compose.AsyncImage
 import com.amuseic.app.R
 import com.amuseic.app.bridge.RepeatMode
 import com.amuseic.app.bridge.TrackUi
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.amuseicString
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.screens.formatDurationMs
@@ -84,7 +86,7 @@ internal fun FsQueuePanel(
     autoplayEnabled: Boolean,
     queue: List<TrackUi>,
     history: List<TrackUi>,
-    controlsAlpha: Float,
+    controlsAlphaProvider: () -> Float,
     overlayControlsHeightPx: Float,
     overlayControlsHeightDp: androidx.compose.ui.unit.Dp,
     queueGradientHeightPx: Float,
@@ -234,7 +236,7 @@ internal fun FsQueuePanel(
                 .weight(1f)
                 .fillMaxWidth()
                 .appleMusicQueueMask(
-                    controlsAlpha = controlsAlpha,
+                    controlsAlphaProvider = controlsAlphaProvider,
                     controlsHeightPx = overlayControlsHeightPx,
                     queueGradientHeightPx = queueGradientHeightPx,
                 ),
@@ -275,6 +277,7 @@ internal fun FsQueuePanel(
                     itemsIndexed(
                         items = history,
                         key = { idx, item -> "hist_${idx}_${item.id}" },
+                        contentType = { _, _ -> "history_track" },
                     ) { _, item ->
                         FsQueueTrackRow(
                             item = item,
@@ -358,6 +361,7 @@ internal fun FsQueuePanel(
                 itemsIndexed(
                     items = continueEntries,
                     key = { _, (qIdx, item) -> "q_${qIdx}_${item.id}" },
+                    contentType = { _, _ -> "queue_track" },
                 ) { _, (index, item) ->
                     val current = item.id == currentTrackId
                     val isDragged = draggedQueueIndex == index
@@ -556,6 +560,7 @@ internal fun FsQueuePanel(
                     itemsIndexed(
                         items = autoplayEntries,
                         key = { _, (qIdx, item) -> "auto_${qIdx}_${item.id}" },
+                        contentType = { _, _ -> "autoplay_track" },
                     ) { _, (index, item) ->
                         FsQueueTrackRow(
                             item = item,
@@ -606,20 +611,28 @@ internal fun FsQueueTrackRow(
     trailingHandle: (@Composable () -> Unit)? = null,
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val rowBg by animateColorAsState(
-        targetValue = when {
-            isDragged -> Color(0x40FFFFFF)
-            isCurrent -> FsSubtleBg
-            else -> Color.Transparent
-        },
-        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "queueRowBg",
-    )
+    val targetRowBg = when {
+        isDragged -> Color(0x40FFFFFF)
+        isCurrent -> FsSubtleBg
+        else -> Color.Transparent
+    }
+    var hasEverBeenHighlighted by remember(item.id) { mutableStateOf(isCurrent || isDragged) }
+    if ((isCurrent || isDragged) && !hasEverBeenHighlighted) hasEverBeenHighlighted = true
+    val rowBg = if (hasEverBeenHighlighted && !reducedMotion) {
+        animateColorAsState(
+            targetValue = targetRowBg,
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+            label = "queueRowBg",
+        ).value
+    } else {
+        targetRowBg
+    }
     val subtitleText = when {
         item.artist.isNotBlank() && item.album.isNotBlank() -> "${item.artist} — ${item.album}"
         item.artist.isNotBlank() -> item.artist
         else -> item.album
     }
+    val thumbUrl = remember(item.artworkUrl) { resizedArtworkUrl(item.artworkUrl, 192) }
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
@@ -635,7 +648,7 @@ internal fun FsQueueTrackRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AsyncImage(
-                model = item.artworkUrl,
+                model = thumbUrl,
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

@@ -21,7 +21,7 @@ android {
     val configuredVersionName = (System.getenv("AMUSEIC_VERSION_NAME")
         ?: (findProperty("AMUSEIC_VERSION_NAME") as String?))
         ?.takeIf { it.isNotBlank() }
-        ?: "0.1.0"
+        ?: "1.0.0"
 
     val configuredVersionCode = (System.getenv("AMUSEIC_VERSION_CODE")
         ?: (findProperty("AMUSEIC_VERSION_CODE") as String?))
@@ -138,11 +138,14 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.tv.material)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)
+    implementation(libs.androidx.profileinstaller)
+    implementation(libs.material.color.utilities)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

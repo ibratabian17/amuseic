@@ -130,8 +130,10 @@ import com.amuseic.app.ui.components.PLAYLIST_COVER_SLIDES
 import com.amuseic.app.ui.components.PlaylistCoverPresetArtwork
 import com.amuseic.app.ui.components.ShelfSection
 import com.amuseic.app.ui.components.derivePlaylistCoverPalette
+import com.amuseic.app.tv.TvDetailScreen
 import com.amuseic.app.ui.theme.AmuseicColorMath
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
 import com.amuseic.app.ui.theme.LocalReducedMotion
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -219,8 +221,46 @@ fun DetailScreen(
     onDownloadContainer: (kind: String, id: String) -> Unit = { _, _ -> },
     onRemoveContainerDownloads: (trackIds: List<String>) -> Unit = {},
     onShare: (title: String, url: String) -> Unit,
+    onBack: () -> Unit = {},
+    onOpenBio: (title: String, bio: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    if (LocalIsTv.current) {
+        TvDetailScreen(
+            page = page,
+            isLoading = loading,
+            error = error,
+            currentTrackId = currentTrackId,
+            downloadedTrackIds = downloadedTrackIds,
+            isPinned = isPinned,
+            ambientPageTint = ambientPageTint,
+            animatedArtEnabled = animatedArt,
+            onBack = onBack,
+            onRetry = onRetry,
+            onArtistClick = onArtistClick,
+            onPlayAll = onPlayAll,
+            onPlayShuffled = onPlayShuffled,
+            onPlayContainer = onPlayContainer,
+            onPlayTrack = onTrackClick,
+            onOpenTrackMenu = onTrackMoreClick,
+            onToggleFavorite = onToggleFavorite,
+            onToggleLibrary = { kind, id, currentlyInLibrary ->
+                if (currentlyInLibrary) onRemoveFromLibrary(kind, id) else onAddToLibrary(kind, id)
+            },
+            onTogglePin = onTogglePin,
+            onDownloadContainer = onDownloadContainer,
+            onRemoveContainerDownloads = onRemoveContainerDownloads,
+            onFollowProfile = onFollowProfile,
+            onUnfollowProfile = onUnfollowProfile,
+            onCancelFollowRequest = onCancelFollowRequest,
+            onAcceptFollowRequest = onAcceptFollowRequest,
+            onRejectFollowRequest = onRejectFollowRequest,
+            onOpenBio = onOpenBio,
+            onOpenLockup = onItemClick,
+            onSeeAll = onSeeAllClick,
+        )
+        return
+    }
     val colors = LocalAmuseicColors.current
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -1308,8 +1348,7 @@ fun DetailScreen(
 
         if (displayedTracks.isNotEmpty()) {
             val multiDisc = isAlbumRoute && displayedTracks.map { it.discNumber }.filter { it > 0 }.distinct().size > 1
-            item(key = "tracks") {
-                val motionScheme = MaterialTheme.motionScheme
+            item(key = "tracks_selection_toolbar", contentType = "selection_toolbar") {
                 val crispSizeSpec = remember { tween<IntSize>(durationMillis = 280, easing = FastOutSlowInEasing) }
                 val crispFadeSpec = remember { tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing) }
                 AnimatedVisibility(
@@ -1327,7 +1366,9 @@ fun DetailScreen(
                             fadeOut(crispFadeSpec)
                     },
                 ) {
-                    val selectedTracks = displayedTracks.filter { selectedTrackIds.contains(it.id) }
+                    val selectedTracks = remember(displayedTracks, selectedTrackIds) {
+                        displayedTracks.filter { selectedTrackIds.contains(it.id) }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1394,161 +1435,177 @@ fun DetailScreen(
                         }
                     }
                 }
+            }
+
+            itemsIndexed(
+                items = displayedTracks,
+                key = { idx, track -> "trk_${track.id}_$idx" },
+                contentType = { _, _ -> "track_row" },
+            ) { idx, track ->
+                val motionScheme = MaterialTheme.motionScheme
+                val crispSizeSpec = remember { tween<IntSize>(durationMillis = 280, easing = FastOutSlowInEasing) }
+                val crispFadeSpec = remember { tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing) }
+                val prevDisc = if (idx > 0) displayedTracks[idx - 1].discNumber else -1
+                val isSelected = selectedTrackIds.contains(track.id)
                 Column(
-                    modifier = Modifier.padding(horizontal = HorizontalGutter),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .padding(horizontal = HorizontalGutter)
+                        .padding(bottom = if (idx < displayedTracks.lastIndex) 4.dp else 0.dp),
                 ) {
-                    displayedTracks.forEachIndexed { idx, track ->
-                        val prevDisc = if (idx > 0) displayedTracks[idx - 1].discNumber else -1
-                        if (multiDisc && track.discNumber > 0 && track.discNumber != prevDisc) {
-                            Text(
-                                text = "Disc ${track.discNumber}",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colors.accent,
-                                modifier = Modifier.padding(top = if (idx == 0) 8.dp else 18.dp, bottom = 6.dp),
+                    if (multiDisc && track.discNumber > 0 && track.discNumber != prevDisc) {
+                        Text(
+                            text = "Disc ${track.discNumber}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colors.accent,
+                            modifier = Modifier.padding(top = if (idx == 0) 8.dp else 18.dp, bottom = 10.dp),
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AnimatedVisibility(
+                            visible = selectionMode,
+                            enter = if (reducedMotion) {
+                                EnterTransition.None
+                            } else {
+                                expandHorizontally(crispSizeSpec) +
+                                    fadeIn(crispFadeSpec)
+                            },
+                            exit = if (reducedMotion) {
+                                ExitTransition.None
+                            } else {
+                                shrinkHorizontally(crispSizeSpec) +
+                                    fadeOut(crispFadeSpec)
+                            },
+                        ) {
+                            val selTint by animateColorAsState(
+                                targetValue = if (isSelected) colors.accent else secondaryText,
+                                animationSpec = if (reducedMotion) snap() else motionScheme.defaultEffectsSpec(),
+                                label = "trackSelTint",
+                            )
+                            Icon(
+                                imageVector = if (isSelected) AmuseicIcons.CheckCircle else AmuseicIcons.Add,
+                                contentDescription = null,
+                                tint = selTint,
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .size(22.dp)
+                                    .clickable { onToggleTrackSelection(track.id) },
                             )
                         }
-                        val isSelected = selectedTrackIds.contains(track.id)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AnimatedVisibility(
-                                visible = selectionMode,
-                                enter = if (reducedMotion) {
-                                    EnterTransition.None
-                                } else {
-                                    expandHorizontally(crispSizeSpec) +
-                                        fadeIn(crispFadeSpec)
-                                },
-                                exit = if (reducedMotion) {
-                                    ExitTransition.None
-                                } else {
-                                    shrinkHorizontally(crispSizeSpec) +
-                                        fadeOut(crispFadeSpec)
-                                },
-                            ) {
-                                val selTint by animateColorAsState(
-                                    targetValue = if (isSelected) colors.accent else secondaryText,
-                                    animationSpec = if (reducedMotion) snap() else motionScheme.defaultEffectsSpec(),
-                                    label = "trackSelTint",
-                                )
-                                Icon(
-                                    imageVector = if (isSelected) AmuseicIcons.CheckCircle else AmuseicIcons.Add,
-                                    contentDescription = null,
-                                    tint = selTint,
-                                    modifier = Modifier
-                                        .padding(end = 8.dp)
-                                        .size(22.dp)
-                                        .clickable { onToggleTrackSelection(track.id) },
-                                )
-                            }
-                            Box(modifier = Modifier.weight(1f)) {
-                                TrackRow(
-                                    track = track,
-                                    isCurrent = track.id == currentTrackId,
-                                    showTrackNumber = isAlbumRoute,
-                                    showDuration = false,
-                                    ambientIsDark = ambientOverride,
-                                    onClick = {
-                                        if (selectionMode) {
-                                            onToggleTrackSelection(track.id)
-                                        } else {
-                                            onTrackClick(track, displayedTracks)
-                                        }
-                                    },
-                                    onMoreClick = { onTrackMoreClick(track) },
-                                )
-                            }
-                            if (isPlaylistRoute && data.resourceId.isNotBlank() && !reorderMode && !selectionMode) {
-                                var reactMenuOpen by remember(track.id) { mutableStateOf(false) }
-                                Box {
-                                    IconButton(
-                                        onClick = { reactMenuOpen = true },
-                                        shapes = IconButtonDefaults.shapes(),
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Text(text = "♡", color = secondaryText, fontSize = 16.sp)
+                        Box(modifier = Modifier.weight(1f)) {
+                            TrackRow(
+                                track = track,
+                                isCurrent = track.id == currentTrackId,
+                                showTrackNumber = isAlbumRoute,
+                                showDuration = false,
+                                ambientIsDark = ambientOverride,
+                                onClick = {
+                                    if (selectionMode) {
+                                        onToggleTrackSelection(track.id)
+                                    } else {
+                                        onTrackClick(track, displayedTracks)
                                     }
-                                    DropdownMenu(
-                                        expanded = reactMenuOpen,
-                                        onDismissRequest = { reactMenuOpen = false },
-                                    ) {
-                                        listOf("❤️", "🔥", "👏", "😂", "🎵").forEach { emoji ->
-                                            DropdownMenuItem(
-                                                text = { Text("React $emoji") },
-                                                onClick = {
-                                                    reactMenuOpen = false
-                                                    onReactToPlaylistTrack(data.resourceId, track.id, emoji)
-                                                },
-                                            )
-                                        }
+                                },
+                                onMoreClick = { onTrackMoreClick(track) },
+                            )
+                        }
+                        if (isPlaylistRoute && data.resourceId.isNotBlank() && !reorderMode && !selectionMode) {
+                            var reactMenuOpen by remember(track.id) { mutableStateOf(false) }
+                            Box {
+                                IconButton(
+                                    onClick = { reactMenuOpen = true },
+                                    shapes = IconButtonDefaults.shapes(),
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Text(text = "♡", color = secondaryText, fontSize = 16.sp)
+                                }
+                                DropdownMenu(
+                                    expanded = reactMenuOpen,
+                                    onDismissRequest = { reactMenuOpen = false },
+                                ) {
+                                    listOf("❤️", "🔥", "👏", "😂", "🎵").forEach { emoji ->
+                                        DropdownMenuItem(
+                                            text = { Text("React $emoji") },
+                                            onClick = {
+                                                reactMenuOpen = false
+                                                onReactToPlaylistTrack(data.resourceId, track.id, emoji)
+                                            },
+                                        )
                                     }
                                 }
                             }
-                            AnimatedVisibility(
-                                visible = reorderMode && isEditablePlaylist,
-                                enter = if (reducedMotion) {
-                                    EnterTransition.None
-                                } else {
-                                    expandHorizontally(
-                                        animationSpec = crispSizeSpec,
-                                        expandFrom = Alignment.End,
-                                    ) + fadeIn(crispFadeSpec)
-                                },
-                                exit = if (reducedMotion) {
-                                    ExitTransition.None
-                                } else {
-                                    shrinkHorizontally(
-                                        animationSpec = crispSizeSpec,
-                                        shrinkTowards = Alignment.End,
-                                    ) + fadeOut(crispFadeSpec)
-                                },
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = {
-                                            if (idx > 0) {
-                                                val mutable = displayedTracks.toMutableList()
-                                                val moved = mutable.removeAt(idx)
-                                                mutable.add(idx - 1, moved)
-                                                onReorderPlaylistTracks(data.resourceId, mutable)
-                                            }
-                                        },
-                                        enabled = idx > 0,
-                                        shapes = IconButtonDefaults.shapes(),
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = AmuseicIcons.ChevronUp,
-                                            contentDescription = "Move up",
-                                            tint = if (idx > 0) primaryText else secondaryText.copy(alpha = 0.35f),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            if (idx < displayedTracks.lastIndex) {
-                                                val mutable = displayedTracks.toMutableList()
-                                                val moved = mutable.removeAt(idx)
-                                                mutable.add(idx + 1, moved)
-                                                onReorderPlaylistTracks(data.resourceId, mutable)
-                                            }
-                                        },
-                                        enabled = idx < displayedTracks.lastIndex,
-                                        shapes = IconButtonDefaults.shapes(),
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = AmuseicIcons.ChevronDown,
-                                            contentDescription = "Move down",
-                                            tint = if (idx < displayedTracks.lastIndex) primaryText else secondaryText.copy(alpha = 0.35f),
-                                        )
-                                    }
+                        }
+                        AnimatedVisibility(
+                            visible = reorderMode && isEditablePlaylist,
+                            enter = if (reducedMotion) {
+                                EnterTransition.None
+                            } else {
+                                expandHorizontally(
+                                    animationSpec = crispSizeSpec,
+                                    expandFrom = Alignment.End,
+                                ) + fadeIn(crispFadeSpec)
+                            },
+                            exit = if (reducedMotion) {
+                                ExitTransition.None
+                            } else {
+                                shrinkHorizontally(
+                                    animationSpec = crispSizeSpec,
+                                    shrinkTowards = Alignment.End,
+                                ) + fadeOut(crispFadeSpec)
+                            },
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        if (idx > 0) {
+                                            val mutable = displayedTracks.toMutableList()
+                                            val moved = mutable.removeAt(idx)
+                                            mutable.add(idx - 1, moved)
+                                            onReorderPlaylistTracks(data.resourceId, mutable)
+                                        }
+                                    },
+                                    enabled = idx > 0,
+                                    shapes = IconButtonDefaults.shapes(),
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = AmuseicIcons.ChevronUp,
+                                        contentDescription = "Move up",
+                                        tint = if (idx > 0) primaryText else secondaryText.copy(alpha = 0.35f),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (idx < displayedTracks.lastIndex) {
+                                            val mutable = displayedTracks.toMutableList()
+                                            val moved = mutable.removeAt(idx)
+                                            mutable.add(idx + 1, moved)
+                                            onReorderPlaylistTracks(data.resourceId, mutable)
+                                        }
+                                    },
+                                    enabled = idx < displayedTracks.lastIndex,
+                                    shapes = IconButtonDefaults.shapes(),
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = AmuseicIcons.ChevronDown,
+                                        contentDescription = "Move down",
+                                        tint = if (idx < displayedTracks.lastIndex) primaryText else secondaryText.copy(alpha = 0.35f),
+                                    )
                                 }
                             }
                         }
                     }
+                }
+            }
 
+            item(key = "tracks_footer", contentType = "tracks_footer") {
+                Column(
+                    modifier = Modifier.padding(horizontal = HorizontalGutter),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     if (isLibraryItemRoute && (isAlbumRoute || isPlaylistRoute) && (data.catalogId.isNotBlank() || data.resourceId.isNotBlank() || data.title.isNotBlank())) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
                         val catalogRoute = if (isAlbumRoute) {
                             "/album/${data.catalogId}"
                         } else {
@@ -1597,9 +1654,9 @@ fun DetailScreen(
                         }
                     }
 
-                    val totalMin = (data.tracks.sumOf { it.durationMs } / 60_000L).coerceAtLeast(0L)
+                    val totalMin = remember(data.tracks) { (data.tracks.sumOf { it.durationMs } / 60_000L).coerceAtLeast(0L) }
                     if (data.tracks.isNotEmpty() || data.copyright.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
                         Column(
                             modifier = Modifier.padding(horizontal = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1664,7 +1721,7 @@ fun DetailScreen(
             }
         }
 
-        items(orderedShelves, key = { it.id }) { shelf ->
+        items(orderedShelves, key = { it.id }, contentType = { it.kind }) { shelf ->
             Box(modifier = Modifier.padding(bottom = 26.dp)) {
                 ShelfSection(
                     shelf = shelf,

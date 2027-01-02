@@ -811,6 +811,10 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "התחבר כדי לגשת לספרייה, למיקסים המותאמים אישית, להצמדות ולהמלצות 'האזן עכשיו'."
   },
+  "Amuseic.Home.RefreshFailed": {
+    "description": "Banner shown when a saved Home page is displayed because the background refresh failed.",
+    "value": "לא ניתן היה לרענן את עמוד הבית. מוצג העמוד השמור."
+  },
   "Amuseic.Library.Added": {
     "description": "Toast confirming an item was added to the user's library.",
     "value": "נוסף לספרייה"

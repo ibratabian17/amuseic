@@ -1,11 +1,13 @@
 package com.amuseic.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -32,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,14 +56,15 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.amuseic.app.bridge.NowPlayingUi
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.motion.AmuseicMotion
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 import com.amuseic.app.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -73,6 +79,7 @@ fun FloatingMiniPlayer(
     hasAmbientBg: Boolean = false,
     isDarkAmbient: Boolean = false,
     expandProgress: Float = 0f,
+    expandProgressProvider: (() -> Float)? = null,
     onBoundsChanged: (Rect) -> Unit = {},
     onArtworkBoundsChanged: (Rect) -> Unit = {},
     onExpandDragStart: () -> Unit = {},
@@ -97,7 +104,7 @@ fun FloatingMiniPlayer(
 
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
-    val animatedOffsetX by animateFloatAsState(
+    val animatedOffsetXState = animateFloatAsState(
         targetValue = if (isDragging) dragOffsetX else 0f,
         animationSpec = if (reducedMotion) {
             snap()
@@ -136,7 +143,8 @@ fun FloatingMiniPlayer(
                 onBoundsChanged(coords.boundsInRoot())
             }
             .graphicsLayer {
-                alpha = if (expandProgress > 0.001f) 0f else 1f
+                val p = expandProgressProvider?.invoke() ?: expandProgress
+                alpha = if (p > 0.001f) 0f else 1f
             }
             .pointerInput(nowPlaying.track.id) {
                 var lastVelocityY = 0f
@@ -206,7 +214,7 @@ fun FloatingMiniPlayer(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .offset { IntOffset(animatedOffsetX.roundToInt(), 0) },
+                        .offset { IntOffset(animatedOffsetXState.value.roundToInt(), 0) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -221,8 +229,9 @@ fun FloatingMiniPlayer(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (track.artworkUrl.isNotBlank()) {
+                            val thumbUrl = remember(track.artworkUrl) { resizedArtworkUrl(track.artworkUrl, 192) }
                             AsyncImage(
-                                model = track.artworkUrl,
+                                model = thumbUrl,
                                 contentDescription = track.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -327,26 +336,36 @@ private fun MiniPlayerProgressBar(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val posMs by positionMsFlow.collectAsStateWithLifecycle()
-    val rawProgress = if (durationMs > 0L) (posMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-    val animatedProgress by animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.slowEffectsSpec(),
-        label = "miniProgress",
-    )
-    if (animatedProgress > 0.001f) {
-        Box(
-            modifier = modifier
-                .clip(CircleShape)
-                .background(scheme.onSurface.copy(alpha = 0.14f)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(animatedProgress)
-                    .clip(CircleShape)
-                    .background(scheme.primary),
-            )
+    val trackColor = scheme.onSurface.copy(alpha = 0.14f)
+    val activeColor = scheme.primary
+    val animSpec = if (reducedMotion) snap<Float>() else MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    val animProgress = remember(durationMs) {
+        val init = if (durationMs > 0L) (positionMsFlow.value.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+        Animatable(init)
+    }
+    LaunchedEffect(positionMsFlow, durationMs, reducedMotion) {
+        positionMsFlow.collectLatest { posMs ->
+            val target = if (durationMs > 0L) (posMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+            if (reducedMotion) {
+                animProgress.snapTo(target)
+            } else {
+                animProgress.animateTo(target, animationSpec = animSpec)
+            }
         }
+    }
+    Canvas(modifier = modifier) {
+        val p = animProgress.value.coerceIn(0f, 1f)
+        if (p <= 0.001f || size.width <= 0f || size.height <= 0f) return@Canvas
+        val radius = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(
+            color = trackColor,
+            size = size,
+            cornerRadius = radius,
+        )
+        drawRoundRect(
+            color = activeColor,
+            size = Size(size.width * p, size.height),
+            cornerRadius = radius,
+        )
     }
 }

@@ -1,0 +1,86 @@
+# Baseline Profile for AMuseic Android (startup, navigation, catalog scrolling, NowPlaying & lyrics).
+# Compiled by AGP into assets/dexopt/baseline.prof for release/benchmark builds and installed by androidx.profileinstaller.
+
+# Cold start, Application, Activity, Playback Service & native bridge
+HSPLcom/amuseic/app/AmuseicApplication;->**(**)**
+HSPLcom/amuseic/app/MainActivity;->**(**)**
+HSPLcom/amuseic/app/MainActivity$**;->**(**)**
+HSPLcom/amuseic/app/bridge/AmuseicEngineNative;->**(**)**
+HSPLcom/amuseic/app/bridge/AmuseicEngineNative$**;->**(**)**
+HSPLcom/amuseic/app/bridge/AmuseicViewModel;->**(**)**
+HSPLcom/amuseic/app/bridge/AmuseicViewModel$**;->**(**)**
+HSPLcom/amuseic/app/bridge/AmuseicViewModelKt;->**(**)**
+HSPLcom/amuseic/app/service/AmuseicPlaybackService;->**(**)**
+HSPLcom/amuseic/app/service/AmuseicPlaybackService$**;->**(**)**
+Lcom/amuseic/app/bridge/AmuseicUiState;
+Lcom/amuseic/app/bridge/NowPlayingUi;
+Lcom/amuseic/app/bridge/TrackUi;
+Lcom/amuseic/app/bridge/LockupUi;
+Lcom/amuseic/app/bridge/ShelfUi;
+Lcom/amuseic/app/bridge/RoutePageUi;
+Lcom/amuseic/app/bridge/SettingsUi;
+Lcom/amuseic/app/bridge/NavTab;
+
+# Root shell, navigation, theme & motion
+HSPLcom/amuseic/app/ui/AmuseicAppKt;->**(**)**
+HSPLcom/amuseic/app/ui/AmuseicAppKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/AppRouteHostKt;->**(**)**
+HSPLcom/amuseic/app/ui/AppRouteHostKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/PlayerOverlayHostKt;->**(**)**
+HSPLcom/amuseic/app/ui/PlayerOverlayHostKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/AmuseicStringsKt;->**(**)**
+HSPLcom/amuseic/app/ui/theme/**;->**(**)**
+HSPLcom/amuseic/app/ui/motion/**;->**(**)**
+
+# Persistent chrome & hot list/shelf components
+HSPLcom/amuseic/app/ui/components/FloatingNavBarKt;->**(**)**
+HSPLcom/amuseic/app/ui/components/FloatingNavBarKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/components/FloatingMiniPlayerKt;->**(**)**
+HSPLcom/amuseic/app/ui/components/FloatingMiniPlayerKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/components/TopMobileHeaderKt;->**(**)**
+HSPLcom/amuseic/app/ui/components/TopMobileHeaderKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/components/ShelfRenderersKt;->**(**)**
+HSPLcom/amuseic/app/ui/components/ShelfRenderersKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/components/ExpressivePrimitivesKt;->**(**)**
+HSPLcom/amuseic/app/ui/components/ExpressivePrimitivesKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/components/AmuseicIcons;->**(**)**
+
+# Primary mobile screens (Home, New, Radio, Library, Detail, Search)
+HSPLcom/amuseic/app/ui/screens/CatalogTabScreenKt;->**(**)**
+HSPLcom/amuseic/app/ui/screens/CatalogTabScreenKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/screens/LibraryScreenKt;->**(**)**
+HSPLcom/amuseic/app/ui/screens/LibraryScreenKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/screens/DetailScreenKt;->**(**)**
+HSPLcom/amuseic/app/ui/screens/DetailScreenKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/screens/SearchScreenKt;->**(**)**
+HSPLcom/amuseic/app/ui/screens/SearchScreenKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/screens/ScreenCommonKt;->**(**)**
+HSPLcom/amuseic/app/ui/screens/ScreenCommonKt$**;->**(**)**
+
+# NowPlaying sheet, controls, queue, shader & synced lyrics
+HSPLcom/amuseic/app/ui/player/NowPlayingSheetKt;->**(**)**
+HSPLcom/amuseic/app/ui/player/NowPlayingSheetKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/player/NowPlayingControlsKt;->**(**)**
+HSPLcom/amuseic/app/ui/player/NowPlayingControlsKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/player/NowPlayingQueueKt;->**(**)**
+HSPLcom/amuseic/app/ui/player/NowPlayingQueueKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/player/YouLyShaderBackgroundKt;->**(**)**
+HSPLcom/amuseic/app/ui/player/YouLyShaderBackgroundKt$**;->**(**)**
+HSPLcom/amuseic/app/ui/player/YouLyShaderController;->**(**)**
+HSPLcom/amuseic/app/ui/player/YouLyMeshRenderer;->**(**)**
+HSPLcom/amuseic/app/ui/player/lyrics/**;->**(**)**
+
+# Android TV entry point, shell, browse, components, NowPlaying & search
+HSPLcom/amuseic/app/tv/TvMainActivity;->**(**)**
+HSPLcom/amuseic/app/tv/TvMainActivity$**;->**(**)**
+HSPLcom/amuseic/app/tv/TvAmuseicAppKt;->**(**)**
+HSPLcom/amuseic/app/tv/TvAmuseicAppKt$**;->**(**)**
+HSPLcom/amuseic/app/tv/TvBrowseScreensKt;->**(**)**
+HSPLcom/amuseic/app/tv/TvBrowseScreensKt$**;->**(**)**
+HSPLcom/amuseic/app/tv/TvComponentsKt;->**(**)**
+HSPLcom/amuseic/app/tv/TvComponentsKt$**;->**(**)**
+HSPLcom/amuseic/app/tv/TvNowPlayingScreenKt;->**(**)**
+HSPLcom/amuseic/app/tv/TvNowPlayingScreenKt$**;->**(**)**
+HSPLcom/amuseic/app/tv/TvSearchScreenKt;->**(**)**
+HSPLcom/amuseic/app/tv/TvSearchScreenKt$**;->**(**)**
+HSPLcom/amuseic/app/tv/TvThemeKt;->**(**)**

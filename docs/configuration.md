@@ -10,6 +10,7 @@ AMuseic saves interface and playback preferences as JSON:
 | Windows | `%APPDATA%\amuseic\settings.json` (fallback: `%USERPROFILE%\.config\amuseic\settings.json`) |
 | Linux (with `XDG_CONFIG_HOME` set) | `$XDG_CONFIG_HOME/amuseic/settings.json` |
 | Linux (default) | `~/.config/amuseic/settings.json` |
+| Android / Android TV | App-private `filesDir` (`/data/data/com.amuseic.app/files/settings.json`) |
 
 Settings include appearance (active theme, per-theme `@config` options, and
 custom QML slot opt-in), lyrics (renderer, external sources, translation and
@@ -53,14 +54,18 @@ details.
 
 ## Credentials
 
-AMuseic uses the platform keychain when available. Its encrypted fallback
-credential file is stored at:
+On desktop, AMuseic uses the platform keychain when available, with an
+encrypted fallback credential file at:
 
 - **Windows**: `%APPDATA%\amuseic\credentials.enc` (fallback: `%USERPROFILE%\.config\amuseic\credentials.enc`)
 - **Linux**: `$XDG_CONFIG_HOME/amuseic/credentials.enc` or `~/.config/amuseic/credentials.enc`
 - **macOS**: `~/.config/amuseic/credentials.enc`
 
-Do not copy, publish or attach this file to a bug report.
+On **Android / Android TV**, credentials are encrypted using AES-256-GCM backed
+by the **Android Keystore** (`AndroidKeystoreCrypto`) inside app-private
+storage (Android Auto Backup is disabled).
+
+Do not copy, publish or attach credential files to a bug report.
 
 ## Cache
 
@@ -73,6 +78,7 @@ cache (1 GB on-disk cache with a 7-day TTL, streamed from disk) stored at:
 | macOS | `~/Library/Caches/amuseic/animated_artwork` |
 | Windows | `%LOCALAPPDATA%\amuseic\animated_artwork` |
 | Linux | `$XDG_CACHE_HOME/amuseic/animated_artwork` (or `~/.cache/amuseic/animated_artwork`) |
+| Android / Android TV | App-private `cacheDir` (plus `coil_image_cache`: up to 150 MB on phones/tablets, 50 MB on Android TV) |
 
 External lyrics and translations are cached for a configurable duration.
 Encrypted temporary song caching and offline downloaded tracks (with a 30-day
@@ -105,6 +111,10 @@ These variables are for building or development, not ordinary listening:
 | `AMUSEIC_NO_KEYCHAIN` | Disable keychain use and use credential fallback storage. |
 | `AMUSEIC_USE_KEYCHAIN` | Explicitly opt in to keychain use. |
 | `QV4_GC_TIMELIMIT` | Override the Qt QML V4 garbage collector time limit (ms). |
+| `ANDROID_HOME` / `ANDROID_NDK_HOME` | Override Android SDK / NDK paths used by `./build.sh android*`. |
+| `AMUSEIC_ANDROID_ABIS` | Comma-separated Android ABIs to build (default: `arm64-v8a,armeabi-v7a,x86_64`). |
+| `AMUSEIC_VERSION_NAME` / `AMUSEIC_VERSION_CODE` | Override Android APK `versionName` / `versionCode` in Gradle. |
+| `AMUSEIC_KEYSTORE_PATH` / `AMUSEIC_KEYSTORE_PASSWORD` / `AMUSEIC_KEY_ALIAS` / `AMUSEIC_KEY_PASSWORD` | Release signing credentials required for `./build.sh android --release`. |
 
 Avoid changing keychain variables unless you understand where credentials will
 be stored. A local model path must refer to a model file or a compiled

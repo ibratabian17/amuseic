@@ -2253,6 +2253,55 @@ ApplicationWindow {
                         }
                     }
 
+                    Rectangle {
+                        visible: !pageModel.loading && pageModel.error_message.length === 0 && pageModel.refresh_error.length > 0
+                        Layout.fillWidth: true
+                        Layout.leftMargin: Theme.bodyGutterFor(root.width)
+                        Layout.rightMargin: Theme.bodyGutterFor(root.width)
+                        Layout.preferredHeight: 44
+                        radius: 10
+                        color: Theme.shelfBg
+                        border.width: 1
+                        border.color: Theme.navigationBorderColor
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 8
+                            spacing: 10
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: Strings.t("Amuseic.Home.RefreshFailed")
+                                elide: Text.ElideRight
+                                font.family: Typography.fontFamily
+                                font.pixelSize: Typography.calloutSize
+                                color: Theme.systemSecondary
+                            }
+
+                            Rectangle {
+                                Layout.preferredWidth: 88
+                                Layout.preferredHeight: 28
+                                radius: 6
+                                color: Theme.systemRed
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: Strings.t("ASE.Web.Music.Error.TryAgain")
+                                    font.family: Typography.fontFamily
+                                    font.pixelSize: Typography.calloutSize
+                                    font.weight: Font.DemiBold
+                                    color: "#ffffff"
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: pageModel.load_route(entryHost.routePath)
+                                }
+                            }
+                        }
+                    }
+
                     Loader {
                         id: homePageLoader
                         Layout.fillWidth: true

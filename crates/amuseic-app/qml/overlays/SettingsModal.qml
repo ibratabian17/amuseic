@@ -17,6 +17,7 @@ Item {
     focus: isOpen
 
     property bool isOpen: false
+    property bool _contentLoaded: false
     property var appBridge: null
     property Item backdropSource: null
     property string currentStorefront: "us"
@@ -1001,19 +1002,25 @@ Item {
                                     color: Theme.systemTertiary
                                 }
 
-                                ColumnLayout {
+                                Loader {
                                     visible: root.isCompact || !root.isSearching
                                     Layout.fillWidth: true
-                                    spacing: 12
-
-                                    SettingsGeneralSection { modal: root }
-                                    SettingsAudioSection { modal: root }
-                                    SettingsEqSection { modal: root }
-                                    SettingsLyricsSection { modal: root }
-                                    SettingsAppearanceSection { modal: root }
-                                    SettingsIntegrationsSection { modal: root }
-                                    SettingsAdvancedSection { modal: root }
-                                    SettingsUpdatesSection { modal: root }
+                                    active: root.isOpen || root._contentLoaded
+                                    onLoaded: root._contentLoaded = true
+                                    sourceComponent: Component {
+                                        ColumnLayout {
+                                            width: parent ? parent.width : implicitWidth
+                                            spacing: 12
+                                            SettingsGeneralSection { modal: root }
+                                            SettingsAudioSection { modal: root }
+                                            SettingsEqSection { modal: root }
+                                            SettingsLyricsSection { modal: root }
+                                            SettingsAppearanceSection { modal: root }
+                                            SettingsIntegrationsSection { modal: root }
+                                            SettingsAdvancedSection { modal: root }
+                                            SettingsUpdatesSection { modal: root }
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -109,6 +109,7 @@ import com.amuseic.app.bridge.RoutePageUi
 import com.amuseic.app.bridge.SearchSuggestionUi
 import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.parseHexColor
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.amuseicString
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveActionPill
@@ -121,6 +122,7 @@ import com.amuseic.app.ui.components.ShelfSection
 import com.amuseic.app.ui.components.SquareArtworkTile
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 import com.amuseic.app.ui.theme.LocalReducedMotion
+import com.amuseic.app.ui.theme.tvFocusHighlight
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -526,26 +528,41 @@ internal fun TrackRow(
         ambientIsDark == false -> Color.Black.copy(alpha = 0.08f)
         else -> colorScheme.secondaryContainer
     }
-    val primaryText by animateColorAsState(
-        targetValue = targetPrimaryText,
-        animationSpec = if (reducedMotion) snap() else motionScheme.defaultEffectsSpec(),
-        label = "trackRowPrimary",
-    )
-    val secondaryText by animateColorAsState(
-        targetValue = targetSecondaryText,
-        animationSpec = if (reducedMotion) snap() else motionScheme.defaultEffectsSpec(),
-        label = "trackRowSecondary",
-    )
-    val activeBg by animateColorAsState(
-        targetValue = targetActiveBg,
-        animationSpec = if (reducedMotion) snap() else motionScheme.defaultEffectsSpec(),
-        label = "trackRowBg",
-    )
+    var hasEverBeenCurrent by remember(track.id) { mutableStateOf(isCurrent) }
+    if (isCurrent && !hasEverBeenCurrent) hasEverBeenCurrent = true
+    val primaryText = if (hasEverBeenCurrent && !reducedMotion) {
+        animateColorAsState(
+            targetValue = targetPrimaryText,
+            animationSpec = motionScheme.defaultEffectsSpec(),
+            label = "trackRowPrimary",
+        ).value
+    } else {
+        targetPrimaryText
+    }
+    val secondaryText = if (hasEverBeenCurrent && !reducedMotion) {
+        animateColorAsState(
+            targetValue = targetSecondaryText,
+            animationSpec = motionScheme.defaultEffectsSpec(),
+            label = "trackRowSecondary",
+        ).value
+    } else {
+        targetSecondaryText
+    }
+    val activeBg = if (hasEverBeenCurrent && !reducedMotion) {
+        animateColorAsState(
+            targetValue = targetActiveBg,
+            animationSpec = motionScheme.defaultEffectsSpec(),
+            label = "trackRowBg",
+        ).value
+    } else {
+        targetActiveBg
+    }
     val rowAlpha = if (track.isUnavailable) 0.4f else 1f
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusHighlight(MaterialTheme.shapes.large, focusedScale = 1.015f)
             .clip(MaterialTheme.shapes.large)
             .background(activeBg)
             .heightIn(min = if (showTrackNumber) 56.dp else 64.dp)
@@ -600,8 +617,9 @@ internal fun TrackRow(
                 )
             }
         } else {
+            val thumbUrl = remember(track.artworkUrl) { resizedArtworkUrl(track.artworkUrl, 192) }
             AsyncImage(
-                model = track.artworkUrl,
+                model = thumbUrl,
                 contentDescription = track.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

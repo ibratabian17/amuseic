@@ -486,7 +486,7 @@ static void amuseic_apply_app_metadata() {
     QCoreApplication::setApplicationName(QStringLiteral("AMuseic"));
     QCoreApplication::setOrganizationName(QStringLiteral("AMuseic"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("com.amuseic.app"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("1.0.0"));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("AMuseic"));
     QGuiApplication::setDesktopFileName(QStringLiteral("com.amuseic.app"));
 }

@@ -811,6 +811,10 @@
     "description": "Hero subtitle shown on the Home page encouraging signed-out users to sign in.",
     "value": "Logga in för att komma åt ditt bibliotek, personliga mixar, fästa objekt och rekommendationer i Lyssna nu."
   },
+  "Amuseic.Home.RefreshFailed": {
+    "description": "Banner shown when a saved Home page is displayed because the background refresh failed.",
+    "value": "Det gick inte att uppdatera Hem. Den sparade sidan visas."
+  },
   "Amuseic.Library.Added": {
     "description": "Toast confirming an item was added to the user's library.",
     "value": "Tillagt i biblioteket"

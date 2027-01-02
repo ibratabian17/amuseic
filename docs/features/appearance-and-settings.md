@@ -33,20 +33,24 @@ Settings are organized into seven sections and saved automatically:
 ## Appearance
 
 - Automatic, light or dark appearance and accent color.
-- Persistent **UI Scale** (75%–150% in 5% steps, with `Ctrl+` / `Ctrl-` /
-  `Ctrl+0` shortcuts and a restart/revert prompt).
-- Built-in (**Default** and **Retro**) and custom CSS themes with per-theme
+- **Desktop**: Persistent **UI Scale** (75%–150% in 5% steps, with `Ctrl+` /
+  `Ctrl-` / `Ctrl+0` shortcuts and a restart/revert prompt), built-in
+  (**Default** and **Retro**) and custom CSS themes with per-theme
   configuration options, an **Open Themes Folder** shortcut, one-click GitHub
   community theme installation, and opt-in custom QML slots. See
   [Custom Themes](theming.md).
-- Ambient page tint derived from artwork, glass appearance, and animated
-  artwork toggle.
+- **Android & Android TV**: **Dynamic Color from Now Playing** (generates a
+  Material 3 color scheme from the currently playing song's artwork via
+  Material Color Utilities) and **Material You Dynamic Color** (matches your
+  Android wallpaper).
+- Ambient page tint derived from artwork, glass appearance (desktop), and
+  animated artwork toggle.
 - Increase contrast or reduce motion accessibility options.
 
 ## Integrations
 
-- Discord Rich Presence, Last.fm scrobbling, and Apple Music Android Wrapper
-  configuration. See [Integrations](integrations.md).
+- Discord Rich Presence (desktop), Last.fm and ListenBrainz scrobbling, and
+  Apple Music Android Wrapper configuration. See [Integrations](integrations.md).
 
 ## Advanced
 

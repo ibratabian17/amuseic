@@ -43,6 +43,7 @@ internal fun LazyListScope.settingsAppearanceSection(
     onColorModeChange: (String) -> Unit,
     onAccentPresetChange: (String) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onArtworkDynamicColorChange: (Boolean) -> Unit,
     onAmbientPageTintChange: (Boolean) -> Unit,
     onAnimatedArtChange: (Boolean) -> Unit,
     onIncreasedContrastChange: (Boolean) -> Unit,
@@ -125,6 +126,14 @@ internal fun LazyListScope.settingsAppearanceSection(
                             }
                         }
                     }
+                },
+                {
+                    SettingsSwitchRowContent(
+                        title = "Dynamic Color from Now Playing",
+                        subtitle = "Generate Material 3 accent and palette from the playing song's artwork",
+                        checked = settings.artworkDynamicColor,
+                        onCheckedChange = onArtworkDynamicColorChange,
+                    )
                 },
                 {
                     SettingsSwitchRowContent(

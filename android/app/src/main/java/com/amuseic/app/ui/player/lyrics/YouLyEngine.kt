@@ -68,7 +68,6 @@ internal class YouLyEngine {
     private var userScrolled: Boolean = false
     private var clickSeekUntilWallMs: Double = 0.0
 
-    // Sync state matching lyricsRenderer.js
     private var lastActiveIndex: Int = 0
     private var lastActiveGroupEndIndex: Int = 0
     private var activeIndices = ArrayList<Int>()
@@ -82,7 +81,6 @@ internal class YouLyEngine {
 
     private var scrollTargetSeq: Int = 0
 
-    // Deactivation catch-to-fill & deferred emphasis cleanup state
     private data class DeactState(
         val wallT0Ms: Double,
         val wordClockAtDeactMs: Double,
@@ -91,7 +89,6 @@ internal class YouLyEngine {
 
     private val deactStates = HashMap<Int, DeactState>()
 
-    // Background vocal reflow state (matching lyricsRenderer.js _animateBgVocalReflow + lyrics.css)
     private data class BgState(
         val startWallMs: Double,
         val expanding: Boolean,
@@ -117,7 +114,6 @@ internal class YouLyEngine {
     private val bgStates = HashMap<Int, BgState>()
     private val activeBgSet = HashSet<Int>()
 
-    // Gap state
     private val openGapIndices = HashSet<Int>()
     private val gapCloseDeadlines = HashMap<Int, Double>()
     private val gapEnterWallMs = HashMap<Int, Double>()
@@ -225,7 +221,6 @@ internal class YouLyEngine {
         if (song.lines.isEmpty() || geom.lines.isEmpty()) return
         lastWallTimeMs = wallTimeMs
 
-        // JS: _getEffectiveLyricTimeMs subtracts userOffsetMs
         var currentTime = positionMs - userOffsetMs
         val isBackwardSeek = !scrollOnlyForce && lastHighlightTimeMs >= 0.0 && (lastHighlightTimeMs - currentTime) > BACKWARD_SEEK_THRESHOLD_MS
         val isForwardJump = !scrollOnlyForce && lastHighlightTimeMs >= 0.0 && (currentTime - lastHighlightTimeMs) > SEEK_JUMP_THRESHOLD_MS
@@ -255,7 +250,6 @@ internal class YouLyEngine {
         val overlapTime = currentTime + overlapLookAhead
         val lastLinePredictiveTime = currentTime + LAST_LINE_LOOK_AHEAD_MS
 
-        // Collect raw active lines matching _updateLyricsHighlight
         val hintIdx = getLineIndexAtTime(song.lines, predictiveTime, lastActiveIndex)
         var scanStart = max(0, (if (hintIdx >= 0) hintIdx else lastActiveIndex) - 2)
         while (scanStart > 0 && song.lines[scanStart - 1].endTimeMs > overlapTime) {
@@ -289,7 +283,6 @@ internal class YouLyEngine {
             }
         }
 
-        // Holdover guard matching JS
         if (!isSeek && rawActive.isEmpty() && activeIndices.isNotEmpty()) {
             for (prevIdx in activeIndices) {
                 val prevLine = song.lines.getOrNull(prevIdx) ?: continue
@@ -306,7 +299,6 @@ internal class YouLyEngine {
             }
         }
 
-        // Backward-index filter matching JS (lyricsRenderer.js:4275-4290)
         if (!isSeek && rawActive.isNotEmpty() && activeIndices.isNotEmpty()) {
             val firstCur = activeIndices.first()
             val filtered = rawActive.filter { it == 0 || it >= firstCur }
@@ -318,7 +310,6 @@ internal class YouLyEngine {
             }
         }
 
-        // BG-vocal overlap collapse matching JS (lyricsRenderer.js:4292-4313)
         if (rawActive.size >= 2 && rawActive.any { song.lines[it].hasBackgroundVocals }) {
             val prevIdx = rawActive[rawActive.size - 2]
             val lastIdx = rawActive.last()
@@ -334,7 +325,6 @@ internal class YouLyEngine {
             }
         }
 
-        // Inter-line gap hold matching JS (lyricsRenderer.js:4330-4349)
         if (!isSeek && rawActive.isEmpty() && activeIndices.isNotEmpty() && predictiveTime >= song.lines.first().startTimeMs) {
             val maxPrevEnd = activeIndices.maxOfOrNull { song.lines.getOrNull(it)?.endTimeMs ?: 0.0 } ?: 0.0
             val lastPrevIdx = activeIndices.last()
@@ -398,7 +388,6 @@ internal class YouLyEngine {
         val activeSet = activeIndices.toHashSet()
         val nextPrimary = selectPrimaryIndex(activeIndices, prevActiveIndices, song.lines, currentTime)
 
-        // Gap open/close lifecycle & layout shifts
         val gapH = round(fontSizePx * 1.8)
         val layoutShifts = HashMap<Int, Double>() // lineIdx -> deltaHeightPx (+expanded / -collapsed)
         val bgToggles = HashMap<Int, Boolean>() // lineIdx -> expanding (true) or collapsing (false)
@@ -440,7 +429,6 @@ internal class YouLyEngine {
             }
         }
 
-        // Line activation / deactivation transitions & BG vocal reflow
         val wordClockMs = currentTime - WORD_OFFSET_MS
         val rawDur = min(500.0, max(350.0, round(scrollBaseDurationMs * 0.65)))
         var scrollDurMs = min(450.0, rawDur)
@@ -493,7 +481,6 @@ internal class YouLyEngine {
             }
         }
 
-        // Notify Metrolist-style scroll shifter of any gap/BG layout height shifts
         if (layoutShifts.isNotEmpty() && onLayoutShift != null) {
             for ((sIdx, shift) in layoutShifts) {
                 if (abs(shift) >= 0.5) {
@@ -520,7 +507,6 @@ internal class YouLyEngine {
             )
         }
 
-        // Create BgState entries (matching JS _animateBgVocalReflow)
         for ((idx, expanding) in bgToggles) {
             if (isSeek || lightweight) {
                 bgStates.remove(idx)
@@ -590,7 +576,6 @@ internal class YouLyEngine {
             val posClass = positionClassFor(idx, firstActive, lastActive, song.lines)
             val scrollTy = 0.0
 
-            // Gap dots matching lyrics.css:445-545, 858-878 & line.gapDots timestamps.
             // Keep isGapOpen true for the entire 850ms exit window so height collapses synchronously with onLayoutShift.
             val isGapOpen = line.isGap && idx in openGapIndices
             var gapOpacity = 0.0
@@ -779,7 +764,6 @@ internal class YouLyEngine {
             CSS_DIM_ALPHA
         }
 
-        // Precompute whole-track growable emphasis once per wordGroupIdx across ALL rows
         val groupGrowResults = if (!lightweight && trackLayout.hasGrowable) {
             val map = HashMap<Int, List<YouLyCharEmphasis>>(trackLayout.growGroups.size)
             for ((gid, grp) in trackLayout.growGroups) {
@@ -810,7 +794,6 @@ internal class YouLyEngine {
                 wordClockMs
             }
 
-            // Sample 1:1 JS spring-filtered row sweep timeline
             val currentLineP = rowTimeline.sampleAt(evalClockMs)
 
             for (box in rowTimeline.boxes) {

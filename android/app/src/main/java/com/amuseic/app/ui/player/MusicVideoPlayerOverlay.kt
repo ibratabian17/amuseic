@@ -195,8 +195,8 @@ fun MusicVideoPlayerOverlay(
     var isBuffering by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var retryCounter by remember { mutableIntStateOf(0) }
-    var positionMs by remember { mutableLongStateOf(0L) }
-    var durationMs by remember { mutableLongStateOf(nowPlaying.track.durationMs.coerceAtLeast(0L)) }
+    val positionMsState = remember { mutableLongStateOf(0L) }
+    val durationMsState = remember { mutableLongStateOf(nowPlaying.track.durationMs.coerceAtLeast(0L)) }
     var isSeeking by remember { mutableStateOf(false) }
     var sliderMs by remember { mutableLongStateOf(0L) }
     var showCcMenu by remember { mutableStateOf(false) }
@@ -230,11 +230,6 @@ fun MusicVideoPlayerOverlay(
         }
     }
 
-    val activeCueText = remember(selectedSubtitleTrack, positionMs) {
-        val cues = selectedSubtitleTrack?.cues ?: return@remember ""
-        cues.firstOrNull { positionMs in it.startMs..it.endMs }?.text.orEmpty()
-    }
-
     val httpFactory = remember {
         DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
@@ -265,8 +260,8 @@ fun MusicVideoPlayerOverlay(
         }
         isBuffering = true
         selectedAudioIdx = 0
-        positionMs = 0L
-        durationMs = nowPlaying.track.durationMs.coerceAtLeast(0L)
+        positionMsState.longValue = 0L
+        durationMsState.longValue = nowPlaying.track.durationMs.coerceAtLeast(0L)
         val itemBuilder = MediaItem.Builder().setUri(videoUrl)
         val source = if (videoUrl.contains(".m3u8", ignoreCase = true)) {
             itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -298,7 +293,7 @@ fun MusicVideoPlayerOverlay(
             lastHandledSeekSeq = nowPlaying.videoSeekSeq
             if (videoUrl.isNotEmpty()) {
                 val target = nowPlaying.videoSeekMs.coerceAtLeast(0L)
-                positionMs = target
+                positionMsState.longValue = target
                 exoPlayer.seekTo(target)
             }
         }
@@ -319,7 +314,7 @@ fun MusicVideoPlayerOverlay(
                     playbackError = null
                     val d = exoPlayer.duration
                     if (d > 0L && d != C.TIME_UNSET) {
-                        durationMs = d
+                        durationMsState.longValue = d
                     }
                 } else if (state == Player.STATE_ENDED) {
                     onVideoEnded()
@@ -373,9 +368,11 @@ fun MusicVideoPlayerOverlay(
             delay(200L)
             if (!isSeeking && playbackError == null) {
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val dur = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: durationMs
-                positionMs = pos
-                durationMs = dur
+                val dur = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: durationMsState.longValue
+                positionMsState.longValue = pos
+                if (dur != durationMsState.longValue) {
+                    durationMsState.longValue = dur
+                }
                 if (tick % 3 == 0) {
                     onSyncProgress(pos, dur)
                 }
@@ -437,28 +434,13 @@ fun MusicVideoPlayerOverlay(
             },
         )
 
-        if (activeCueText.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(
-                        start = 24.dp,
-                        end = 24.dp,
-                        bottom = if (controlsVisible) 118.dp else 32.dp,
-                    )
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = 0.78f))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = activeCueText,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                )
-            }
+        if (selectedSubtitleTrack != null) {
+            MusicVideoSubtitleOverlay(
+                cues = selectedSubtitleTrack.cues,
+                positionMsProvider = { positionMsState.longValue },
+                controlsVisible = controlsVisible,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
 
         if ((isPreparingSource || isBuffering) && playbackError == null) {
@@ -735,9 +717,9 @@ fun MusicVideoPlayerOverlay(
                         IconButton(
                             onClick = {
                                 val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
-                                positionMs = target
+                                positionMsState.longValue = target
                                 exoPlayer.seekTo(target)
-                                onSyncProgress(target, durationMs)
+                                onSyncProgress(target, durationMsState.longValue)
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -773,11 +755,12 @@ fun MusicVideoPlayerOverlay(
                         }
                         IconButton(
                             onClick = {
-                                val maxDur = durationMs.coerceAtLeast(exoPlayer.currentPosition + 10_000L)
+                                val dur = durationMsState.longValue
+                                val maxDur = dur.coerceAtLeast(exoPlayer.currentPosition + 10_000L)
                                 val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(maxDur)
-                                positionMs = target
+                                positionMsState.longValue = target
                                 exoPlayer.seekTo(target)
-                                onSyncProgress(target, durationMs)
+                                onSyncProgress(target, dur)
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -808,49 +791,27 @@ fun MusicVideoPlayerOverlay(
                         }
                     }
 
-                    Column(
+                    MusicVideoSeekBar(
+                        positionMsProvider = { positionMsState.longValue },
+                        durationMsProvider = { durationMsState.longValue },
+                        isSeeking = isSeeking,
+                        sliderMs = sliderMs,
+                        onSeekChange = { nextMs ->
+                            isSeeking = true
+                            sliderMs = nextMs
+                        },
+                        onSeekFinished = {
+                            isSeeking = false
+                            positionMsState.longValue = sliderMs
+                            exoPlayer.seekTo(sliderMs)
+                            onSyncProgress(sliderMs, durationMsState.longValue)
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
                             .padding(horizontal = 20.dp, vertical = 16.dp),
-                    ) {
-                        val effectiveDur = durationMs.coerceAtLeast(1L)
-                        val displayPos = if (isSeeking) sliderMs else positionMs
-                        Slider(
-                            value = (displayPos.toFloat() / effectiveDur.toFloat()).coerceIn(0f, 1f),
-                            onValueChange = { frac ->
-                                isSeeking = true
-                                sliderMs = (frac * effectiveDur).toLong()
-                            },
-                            onValueChangeFinished = {
-                                isSeeking = false
-                                positionMs = sliderMs
-                                exoPlayer.seekTo(sliderMs)
-                                onSyncProgress(sliderMs, durationMs)
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = Color.White,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.30f),
-                            ),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = formatVideoTime(displayPos),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.85f),
-                            )
-                            Text(
-                                text = if (durationMs > 0L) "-${formatVideoTime((durationMs - displayPos).coerceAtLeast(0L))}" else "0:00",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.85f),
-                            )
-                        }
-                    }
+                    )
                 }
             }
         }
@@ -880,6 +841,104 @@ private fun updateFitTransform(
     val matrix = Matrix()
     matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
     view.setTransform(matrix)
+}
+
+@Composable
+private fun MusicVideoSubtitleOverlay(
+    cues: List<VideoSubtitleCue>,
+    positionMsProvider: () -> Long,
+    controlsVisible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val activeCueText = findActiveSubtitleCue(cues, positionMsProvider())
+    if (activeCueText.isEmpty()) return
+    Box(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(
+                start = 24.dp,
+                end = 24.dp,
+                bottom = if (controlsVisible) 118.dp else 32.dp,
+            )
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.Black.copy(alpha = 0.78f))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = activeCueText,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun MusicVideoSeekBar(
+    positionMsProvider: () -> Long,
+    durationMsProvider: () -> Long,
+    isSeeking: Boolean,
+    sliderMs: Long,
+    onSeekChange: (Long) -> Unit,
+    onSeekFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val durationMs = durationMsProvider()
+    val effectiveDur = durationMs.coerceAtLeast(1L)
+    val displayPos = if (isSeeking) sliderMs else positionMsProvider()
+    Column(modifier = modifier) {
+        Slider(
+            value = (displayPos.toFloat() / effectiveDur.toFloat()).coerceIn(0f, 1f),
+            onValueChange = { frac -> onSeekChange((frac * effectiveDur).toLong()) },
+            onValueChangeFinished = onSeekFinished,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.30f),
+            ),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = formatVideoTime(displayPos),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+            Text(
+                text = if (durationMs > 0L) "-${formatVideoTime((durationMs - displayPos).coerceAtLeast(0L))}" else "0:00",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+        }
+    }
+}
+
+private fun findActiveSubtitleCue(cues: List<VideoSubtitleCue>, posMs: Long): String {
+    if (cues.isEmpty()) return ""
+    var lo = 0
+    var hi = cues.lastIndex
+    var candidate = -1
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        if (cues[mid].startMs <= posMs) {
+            candidate = mid
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    if (candidate < 0) return ""
+    var idx = candidate
+    while (idx >= 0 && candidate - idx <= 6) {
+        val cue = cues[idx]
+        if (posMs in cue.startMs..cue.endMs) return cue.text
+        if (cue.endMs < posMs - 10_000L) break
+        idx--
+    }
+    return ""
 }
 
 private fun formatVideoTime(ms: Long): String {

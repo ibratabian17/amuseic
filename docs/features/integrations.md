@@ -2,7 +2,7 @@
 
 Open Settings → Integrations to connect AMuseic with external services.
 
-## Discord Rich Presence
+## Discord Rich Presence (desktop)
 
 Display your current listening activity on Discord:
 
@@ -16,11 +16,20 @@ Display your current listening activity on Discord:
 
 ## Last.fm
 
-Scrobble tracks you listen to on AMuseic to your Last.fm profile:
+Scrobble tracks you listen to on AMuseic (desktop and Android) to your Last.fm
+profile:
 
 - Enter your Last.fm API key and API secret, then authorize your Last.fm
   session.
 - Adjust the scrobble threshold percentage to control when a track is scrobbled.
+
+## ListenBrainz
+
+Submit listens from desktop or Android to ListenBrainz:
+
+- Enter and verify your ListenBrainz user token.
+- Adjust the scrobble threshold percentage to control when a listen is
+  submitted.
 
 ## Apple Music Android Wrapper
 

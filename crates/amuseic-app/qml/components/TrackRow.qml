@@ -39,6 +39,7 @@ Rectangle {
     readonly property bool showPointerDot: isHighlightedTrack
     readonly property bool isDownloaded: Theme.isTrackDownloaded(trackIdVal, trackCatalogIdVal)
     readonly property bool isDownloading: Theme.isTrackDownloading(trackIdVal, trackCatalogIdVal)
+    readonly property bool isVideo: /^((library-)?music|uploaded)-videos$/.test((trackData && trackData.kind) || "")
     readonly property bool isUnavailable: !!(trackData && trackData.is_unavailable)
 
     readonly property bool rowHovered: rowHoverHandler.hovered
@@ -414,7 +415,7 @@ Rectangle {
                     id: titleText
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, Math.max(0, parent.width - (explicitBadge.visible ? 20 : 0)))
+                    width: Math.min(implicitWidth, Math.max(0, parent.width - (explicitBadge.visible ? 20 : 0) - (videoIcon.visible ? 22 : 0)))
                     text: root.trackData.title || ""
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
@@ -443,6 +444,21 @@ Rectangle {
                         font.weight: Font.Bold
                         color: root.effDark ? "#d9000000" : "#e6ffffff"
                     }
+                }
+
+                SvgIcon {
+                    id: videoIcon
+                    objectName: "videoIcon"
+                    visible: root.isVideo
+                    anchors.left: explicitBadge.visible ? explicitBadge.right : titleText.right
+                    anchors.leftMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16
+                    height: 16
+                    iconWidth: 16
+                    iconHeight: 16
+                    source: "qrc:/icons/library/tv-movies.svg"
+                    iconColor: root.fgSecondary
                 }
             }
 

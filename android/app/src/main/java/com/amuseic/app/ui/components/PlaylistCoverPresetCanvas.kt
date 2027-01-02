@@ -1,13 +1,15 @@
 package com.amuseic.app.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -37,7 +39,7 @@ data class PlaylistCoverSlide(
     val textColorHex: String,
 )
 
-// Exact Desktop order & textColorHex contract from EditPlaylistModal.qml
+// Preset IDs, order, and textColorHex must match the shared playlist cover contract.
 val PLAYLIST_COVER_SLIDES: List<PlaylistCoverSlide> = listOf(
     PlaylistCoverSlide(0, "Photo", true, Color.White, "FFFFFF"),
     PlaylistCoverSlide(9, "Classic", false, Color.White, "FFFFFF"),
@@ -105,57 +107,53 @@ fun PlaylistCoverPresetArtwork(
     titleFontSize: TextUnit = 18.sp,
     modifier: Modifier = Modifier,
 ) {
+    val c1 = remember(palette.c1Hex) { palette.c1 }
+    val c2 = remember(palette.c2Hex) { palette.c2 }
+    val c3 = remember(palette.c3Hex) { palette.c3 }
+    val c4 = remember(palette.c4Hex) { palette.c4 }
     Box(modifier = modifier) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val s = min(w, h)
-            val k = s / 540f
-            val c1 = palette.c1
-            val c2 = palette.c2
-            val c3 = palette.c3
-            val c4 = palette.c4
-
-            when (slide.id) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val s = min(w, h)
+                    val k = s / 540f
+                    val slideId = slide.id
+                    val b9a = if (slideId == 9) Brush.radialGradient(colorStops = arrayOf(0f to c4, 0.52f to c4, 1f to c1), center = Offset.Zero, radius = hypot(w, h)) else null
+                    val p9 = if (slideId == 9) Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset.Zero, Size(w, h))) } else null
+                    val b9b = if (slideId == 9) Brush.radialGradient(colorStops = arrayOf(0f to c1, 0.751f to c4, 1f to c4), center = Offset(w, h), radius = s) else null
+                    val b9c = if (slideId == 9) Brush.radialGradient(colors = listOf(c3, c3.copy(alpha = 0f)), center = Offset(w, h * 0.5f), radius = s * 0.5f) else null
+                    val b9d = if (slideId == 9) Brush.radialGradient(colors = listOf(c2, c2.copy(alpha = 0f)), center = Offset(0f, 393f * k), radius = 393f * k) else null
+                    val b9e = if (slideId == 9) Brush.verticalGradient(colorStops = arrayOf(0f to c4, 0.551f to c4.copy(alpha = 0f), 1f to Color.Transparent)) else null
+                    val p7 = if (slideId == 7) Path().apply {
+                        moveTo(0f, h * 0.55f)
+                        cubicTo(w * 0.30f, h * 0.30f, w * 0.65f, h * 0.82f, w, h * 0.42f)
+                        lineTo(w, h)
+                        lineTo(0f, h)
+                        close()
+                    } else null
+                    val p8 = if (slideId == 8) Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addRect(androidx.compose.ui.geometry.Rect(Offset.Zero, Size(w, h)))
+                        val rad = s / 6f
+                        for (row in 0 until 3) {
+                            for (col in 0 until 3) {
+                                val cx = (col * 2 + 1) * rad
+                                val cy = (row * 2 + 1) * rad
+                                addOval(androidx.compose.ui.geometry.Rect(cx - rad, cy - rad, cx + rad, cy + rad))
+                            }
+                        }
+                    } else null
+                    onDrawBehind {
+            when (slideId) {
                 9 -> {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colorStops = arrayOf(0f to c4, 0.52f to c4, 1f to c1),
-                            center = Offset.Zero,
-                            radius = hypot(w, h),
-                        ),
-                    )
-                    val circleClip = Path().apply {
-                        addOval(androidx.compose.ui.geometry.Rect(Offset.Zero, Size(w, h)))
-                    }
-                    clipPath(circleClip) {
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colorStops = arrayOf(0f to c1, 0.751f to c4, 1f to c4),
-                                center = Offset(w, h),
-                                radius = s,
-                            ),
-                        )
-                    }
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(c3, c3.copy(alpha = 0f)),
-                            center = Offset(w, h * 0.5f),
-                            radius = s * 0.5f,
-                        ),
-                    )
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(c2, c2.copy(alpha = 0f)),
-                            center = Offset(0f, 393f * k),
-                            radius = 393f * k,
-                        ),
-                    )
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(0f to c4, 0.551f to c4.copy(alpha = 0f), 1f to Color.Transparent),
-                        ),
-                    )
+                    drawRect(brush = b9a!!)
+                    clipPath(p9!!) { drawRect(brush = b9b!!) }
+                    drawRect(brush = b9c!!)
+                    drawRect(brush = b9d!!)
+                    drawRect(brush = b9e!!)
                 }
                 1 -> {
                     drawRect(color = c1)
@@ -346,14 +344,7 @@ fun PlaylistCoverPresetArtwork(
                             end = Offset(w * 0.85f, h),
                         ),
                     )
-                    val wave = Path().apply {
-                        moveTo(0f, h * 0.55f)
-                        cubicTo(w * 0.30f, h * 0.30f, w * 0.65f, h * 0.82f, w, h * 0.42f)
-                        lineTo(w, h)
-                        lineTo(0f, h)
-                        close()
-                    }
-                    clipPath(wave) {
+                    clipPath(p7!!) {
                         drawRect(
                             brush = Brush.linearGradient(
                                 colorStops = arrayOf(0f to c1, 0.18f to c1, 0.45f to c2, 1f to c4),
@@ -383,29 +374,12 @@ fun PlaylistCoverPresetArtwork(
                             colorStops = arrayOf(0f to c4, 0.04f to c4, 0.50f to Color.Transparent),
                         ),
                     )
-                    val maskPath = Path().apply {
-                        fillType = PathFillType.EvenOdd
-                        addRect(androidx.compose.ui.geometry.Rect(Offset.Zero, Size(w, h)))
-                        val rad = s / 6f
-                        for (row in 0 until 3) {
-                            for (col in 0 until 3) {
-                                val cx = (col * 2 + 1) * rad
-                                val cy = (row * 2 + 1) * rad
-                                addOval(
-                                    androidx.compose.ui.geometry.Rect(
-                                        left = cx - rad,
-                                        top = cy - rad,
-                                        right = cx + rad,
-                                        bottom = cy + rad,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                    drawPath(path = maskPath, color = c4)
+                    drawPath(path = p8!!, color = c4)
                 }
             }
-        }
+                    }
+                },
+        )
 
         if (showTitle && title.isNotBlank()) {
             Text(

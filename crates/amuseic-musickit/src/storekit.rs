@@ -600,6 +600,28 @@ impl StoreKit {
         }
     }
 
+    /// Reads the credentials hydrated from disk without waiting on the async state lock.
+    pub fn cached_session(&self) -> (Option<String>, AuthorizationStatus, Option<String>) {
+        match self.state.try_read() {
+            Ok(st) => (
+                st.user_token.clone(),
+                st.authorization_status
+                    .unwrap_or(AuthorizationStatus::NotDetermined),
+                st.storefront_country_code.clone(),
+            ),
+            Err(_) => (None, AuthorizationStatus::NotDetermined, None),
+        }
+    }
+
+    /// Opaque per-account key for on-disk caches. Never exposes the raw token.
+    pub fn cached_account_key(&self) -> String {
+        let (token, status, _) = self.cached_session();
+        match token.filter(|t| !t.trim().is_empty() && status.is_authorized()) {
+            Some(tok) => account_key_for_token(&tok),
+            None => "signed-out".to_owned(),
+        }
+    }
+
     pub async fn set_developer_token(&self, token: impl Into<String>) {
         *self.developer_token.write().await = token.into();
     }
@@ -1201,6 +1223,16 @@ pub fn is_valid_user_token(token: &str) -> bool {
     !token.trim().is_empty()
 }
 
+fn account_key_for_token(token: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, token.as_bytes());
+    let mut key = String::with_capacity(digest.as_ref().len() * 2);
+    for byte in digest.as_ref() {
+        use std::fmt::Write;
+        let _ = write!(key, "{byte:02x}");
+    }
+    key
+}
+
 pub fn parse_location_hash(hash: &str) -> Result<HashAuthPayload, StoreKitError> {
     let trimmed = hash.trim();
     let Some(b64) = trimmed.strip_prefix('#') else {
@@ -1716,5 +1748,21 @@ mod tests {
         );
         assert_eq!(outcomes.len(), 2);
         assert!(outcomes.iter().all(|o| o.ok));
+    }
+
+    #[test]
+    fn account_key_is_stable_and_does_not_reveal_the_token() {
+        let first = account_key_for_token("tok-account-one");
+        assert_eq!(first, account_key_for_token("tok-account-one"));
+        assert_ne!(first, account_key_for_token("tok-account-two"));
+        assert_eq!(first.len(), 64);
+        assert!(!first.contains("tok-account-one"));
+    }
+
+    #[test]
+    fn cached_account_key_is_signed_out_without_credentials() {
+        let store = Arc::new(InMemoryCredentialStore::new());
+        let sk = StoreKit::new("dev-jwt", store as Arc<dyn CredentialStore>);
+        assert_eq!(sk.cached_account_key(), "signed-out");
     }
 }
