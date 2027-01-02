@@ -137,6 +137,7 @@ Availability, audio quality and features can vary by account, storefront, device
 | Up Next | `Q` |
 | Fullscreen player | `F` |
 | Focus search | System Find shortcut |
+| Switch search between Apple Music and Your Library | `Tab` in the search field |
 | Select all songs in the list | `Ctrl+A` / `⌘A` |
 | Edit info of the selected songs | `Ctrl+I` / `⌘I` |
 | Back / forward | `Alt+Left` / `Alt+Right` or `Ctrl+[` / `Ctrl+]` |
