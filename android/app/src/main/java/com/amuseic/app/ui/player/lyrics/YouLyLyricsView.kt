@@ -463,7 +463,7 @@ fun LyricsView(
         val maskCache = remember(songLayout, maskPadPx, isTv) {
             YouLyMaskCache(
                 padPx = maskPadPx,
-                maxCacheBytes = if (isTv) 8L * 1024L * 1024L else 16L * 1024L * 1024L,
+                maxCacheBytes = if (isTv) 4L * 1024L * 1024L else 16L * 1024L * 1024L,
             )
         }
         DisposableEffect(maskCache) {
@@ -497,11 +497,12 @@ fun LyricsView(
         val latestKeepAliveZonePx by rememberUpdatedState(keepAliveZonePx)
         val latestViewportHeightPx by rememberUpdatedState(viewportHeightPx)
 
-        // Sliced 3ms-budget prewarming of Alpha8 glyph & glow masks for active + +/-2 neighbor lines.
-        LaunchedEffect(songLayout, activeVersion, reducedMotion) {
+        // Sliced 3ms-budget prewarming of Alpha8 glyph & glow masks for active + neighbor lines.
+        LaunchedEffect(songLayout, activeVersion, reducedMotion, isTv) {
             if (reducedMotion || !currentAssembled.isWordByWord || !lyricsSynced) return@LaunchedEffect
             val primary = engine.primaryActiveIndex.coerceAtLeast(0)
-            for (offset in intArrayOf(0, 1, -1, 2, -2)) {
+            val offsets = if (isTv) intArrayOf(0, 1, -1) else intArrayOf(0, 1, -1, 2, -2)
+            for (offset in offsets) {
                 val targetIdx = primary + offset
                 val line = songLayout.lines.getOrNull(targetIdx) ?: continue
                 if (!line.line.isGap && !line.line.isMetadata) {
@@ -1870,7 +1871,8 @@ private fun YouLyWordFlowTrack(
                     val tx = (ch.txEm * fontSizePx).toFloat()
                     val ty = (ch.tyEm * fontSizePx).toFloat()
                     val sc = ch.scale.toFloat()
-                    val glowEntry = maskCache.peekGlow(g.textLayout) ?: maskCache.obtainGlow(g.textLayout, glowBlurPx, density) ?: continue
+                    // Peek only during Canvas draw; prewarming populates masks off the draw pass.
+                    val glowEntry = maskCache.peekGlow(g.textLayout) ?: continue
                     withTransform({
                         translate(left = box.rowX + box.mainOffsetX + g.localX + tx, top = box.rowY + ty)
                         if (sc != 1f) {
@@ -1944,7 +1946,7 @@ private fun YouLyWordFlowTrack(
                         val sc = (ch?.scale ?: 1.0).toFloat()
                         val isAnimatingGlyph = activeOrCatching && (sc != 1f || ty != 0f || tx != 0f || useSweep)
                         val cachedMask = if (isAnimatingGlyph) {
-                            maskCache.peekGlyph(g.textLayout) ?: maskCache.obtainGlyph(g.textLayout, density)
+                            maskCache.peekGlyph(g.textLayout)
                         } else {
                             null
                         }

@@ -1,8 +1,10 @@
 package com.amuseic.app.ui.player.lyrics
 
+import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Shader.TileMode as AndroidTileMode
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -157,17 +159,26 @@ internal class YouLyMaskCache(
         } catch (_: OutOfMemoryError) {
             clear()
             return null
+        } catch (_: RuntimeException) {
+            return null
         }
-        rasterScope.draw(density, LayoutDirection.Ltr, Canvas(bmp), Size(w.toFloat(), h.toFloat())) {
-            drawRect(color = Color.Transparent, blendMode = BlendMode.Clear)
-            withTransform({ scale(s, s, Offset.Zero) }) {
-                drawText(
-                    textLayoutResult = layout,
-                    topLeft = Offset(padPx, padPx),
-                    brush = white,
-                    shadow = LyricsClearShadow,
-                )
+        try {
+            rasterScope.draw(density, LayoutDirection.Ltr, Canvas(bmp), Size(w.toFloat(), h.toFloat())) {
+                drawRect(color = Color.Transparent, blendMode = BlendMode.Clear)
+                withTransform({ scale(s, s, Offset.Zero) }) {
+                    drawText(
+                        textLayoutResult = layout,
+                        topLeft = Offset(padPx, padPx),
+                        brush = white,
+                        shadow = LyricsClearShadow,
+                    )
+                }
             }
+        } catch (_: OutOfMemoryError) {
+            clear()
+            return null
+        } catch (_: RuntimeException) {
+            return null
         }
         val finalBmp = finalizeMask(bmp)
         val entry = MaskEntry(
@@ -195,6 +206,8 @@ internal class YouLyMaskCache(
             ImageBitmap(fullW, fullH, ImageBitmapConfig.Alpha8)
         } catch (_: OutOfMemoryError) {
             clear()
+            return null
+        } catch (_: RuntimeException) {
             return null
         }
         val bmp = try {
@@ -226,8 +239,8 @@ internal class YouLyMaskCache(
         } catch (_: OutOfMemoryError) {
             clear()
             return null
-        } finally {
-            full.asAndroidBitmap().takeIf { !it.isRecycled }?.recycle()
+        } catch (_: RuntimeException) {
+            return null
         }
         val finalBmp = finalizeMask(bmp)
         val entry = MaskEntry(
@@ -314,8 +327,7 @@ internal class YouLyMaskCache(
         } catch (_: OutOfMemoryError) {
             return bmp
         } ?: return bmp
-        src.recycle()
-        copy.prepareToDraw()
+        // Let Android release the mutable source and avoid ALPHA_8 prepareToDraw() on TV GPUs.
         return copy.asImageBitmap()
     }
 
@@ -323,18 +335,22 @@ internal class YouLyMaskCache(
         const val MASK_RASTER_SCALE = 1.25f
         const val GLOW_RASTER_SCALE = 0.5f
         const val MAX_MASK_SIDE = 2048f
-        const val MAX_GLOW_FULL_SIDE = 4096
+        const val MAX_GLOW_FULL_SIDE = 2048
         const val DEFAULT_MAX_CACHE_BYTES = 16L * 1024L * 1024L
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object Api33BitmapShader {
+    fun createLinear(bitmap: Bitmap): Shader =
+        BitmapShader(bitmap, AndroidTileMode.CLAMP, AndroidTileMode.CLAMP).apply {
+            filterMode = BitmapShader.FILTER_MODE_LINEAR
+        }
+}
+
 private fun ImageBitmap.filteredImageShader(): Shader? =
     when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-            BitmapShader(asAndroidBitmap(), AndroidTileMode.CLAMP, AndroidTileMode.CLAMP).apply {
-                filterMode = BitmapShader.FILTER_MODE_LINEAR
-            }
-        }
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> Api33BitmapShader.createLinear(asAndroidBitmap())
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> null
         else -> BitmapShader(asAndroidBitmap(), AndroidTileMode.CLAMP, AndroidTileMode.CLAMP)
     }
@@ -397,16 +413,19 @@ internal fun DrawScope.drawMaskGradient(
             val canvas = drawContext.canvas
             maskLayerPaint.alpha = 1f
             canvas.saveLayer(Rect(Offset.Zero, size), maskLayerPaint)
-            drawImage(
-                image = entry.bitmap,
-                srcOffset = IntOffset.Zero,
-                srcSize = IntSize(entry.bitmap.width, entry.bitmap.height),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(entry.bitmap.width, entry.bitmap.height),
-                filterQuality = FilterQuality.Low,
-            )
-            drawRect(brush = ShaderBrush(gradient), size = size, blendMode = BlendMode.SrcIn)
-            canvas.restore()
+            try {
+                drawImage(
+                    image = entry.bitmap,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(entry.bitmap.width, entry.bitmap.height),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(entry.bitmap.width, entry.bitmap.height),
+                    filterQuality = FilterQuality.Low,
+                )
+                drawRect(brush = ShaderBrush(gradient), size = size, blendMode = BlendMode.SrcIn)
+            } finally {
+                canvas.restore()
+            }
         }
     }
 }

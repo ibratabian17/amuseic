@@ -43,9 +43,19 @@ internal class AndroidLyricsPresentationLeadProvider(
     private var smoothedFrameSpanNs = Long.MIN_VALUE
     private var sampledRefreshPeriodNs = 0L
     private var active = false
-    private val vsyncTracker =
+    private val vsyncTracker: VsyncTracker? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Api33VsyncTracker()
+            Api33VsyncTrackerFactory.create(
+                isActive = { active },
+                onFrameSpanSampled = { spanNs ->
+                    sampledRefreshPeriodNs = refreshPeriodNanos(view.display)
+                    smoothedFrameSpanNs = if (smoothedFrameSpanNs <= 0L) {
+                        spanNs
+                    } else {
+                        smoothedFrameSpanNs + (spanNs - smoothedFrameSpanNs) / FRAME_SPAN_SMOOTHING_DIVISOR
+                    }
+                },
+            )
         } else {
             null
         }
@@ -103,19 +113,35 @@ internal class AndroidLyricsPresentationLeadProvider(
         val appFrameNs = (refreshPeriodNs - appOffsetNs).coerceAtLeast(0L)
         return (appFrameNs + deadlineNs).coerceAtLeast(refreshPeriodNs)
     }
+}
 
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private inner class Api33VsyncTracker : Choreographer.VsyncCallback {
+private interface VsyncTracker {
+    fun start()
+    fun stop()
+}
+
+// Isolated in a separate @RequiresApi class so API <= 32 ART never verifies Choreographer.VsyncCallback.
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object Api33VsyncTrackerFactory {
+    fun create(
+        isActive: () -> Boolean,
+        onFrameSpanSampled: (Long) -> Unit,
+    ): VsyncTracker = Api33VsyncTracker(isActive, onFrameSpanSampled)
+
+    private class Api33VsyncTracker(
+        private val isActive: () -> Boolean,
+        private val onFrameSpanSampled: (Long) -> Unit,
+    ) : VsyncTracker, Choreographer.VsyncCallback {
         private var registered = false
 
-        fun start() {
+        override fun start() {
             if (!registered) {
                 registered = true
                 Choreographer.getInstance().postVsyncCallback(this)
             }
         }
 
-        fun stop() {
+        override fun stop() {
             if (registered) {
                 registered = false
                 Choreographer.getInstance().removeVsyncCallback(this)
@@ -124,18 +150,13 @@ internal class AndroidLyricsPresentationLeadProvider(
 
         override fun onVsync(data: Choreographer.FrameData) {
             registered = false
-            if (!active) return
+            if (!isActive()) return
             val expectedPresentNs = data.preferredFrameTimeline.expectedPresentationTimeNanos
             val spanNs = (expectedPresentNs - data.frameTimeNanos).coerceAtLeast(0L)
             if (spanNs > 0L) {
-                sampledRefreshPeriodNs = refreshPeriodNanos(view.display)
-                smoothedFrameSpanNs = if (smoothedFrameSpanNs <= 0L) {
-                    spanNs
-                } else {
-                    smoothedFrameSpanNs + (spanNs - smoothedFrameSpanNs) / FRAME_SPAN_SMOOTHING_DIVISOR
-                }
+                onFrameSpanSampled(spanNs)
             }
-            if (active) start()
+            if (isActive()) start()
         }
     }
 }
