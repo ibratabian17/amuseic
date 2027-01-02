@@ -120,6 +120,7 @@ internal class CrashWebServer(
     private fun buildHtmlPage(summary: String, report: String): String {
         val escapedSummary = escapeHtml(summary)
         val escapedReport = escapeHtml(report)
+        val lineCount = report.lineSequence().count()
         return """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -127,41 +128,93 @@ internal class CrashWebServer(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AMuseic Crash Report</title>
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --bg: #111318;
+    --surface-lowest: #0c0e13;
+    --surface-low: #191b22;
+    --surface: #1e2028;
+    --surface-high: #282b34;
+    --on-surface: #e3e2e9;
+    --on-surface-variant: #c4c6d0;
+    --outline-variant: #44474f;
+    --primary: #adc6ff;
+    --on-primary: #102f60;
+    --secondary-container: #3e4759;
+    --on-secondary-container: #dae2f9;
+    --error-container: #93000a;
+    --on-error-container: #ffdad6;
+  }
+  * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 20px 16px 32px;
-    background: #101114; color: #f1f3f5;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    margin: 0;
+    padding: 24px 16px 40px;
+    background: var(--bg);
+    color: var(--on-surface);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 960px; margin: 0 auto; }
-  h1 { margin: 0 0 6px; font-size: 22px; color: #ff6b6b; }
-  .summary { margin: 0 0 16px; color: #c5c9d3; font-size: 14px; word-break: break-word; }
-  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+  .wrap { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .hero { display: flex; align-items: center; gap: 16px; }
+  .badge {
+    flex: 0 0 54px; height: 54px; border-radius: 18px;
+    background: var(--error-container); color: var(--on-error-container);
+    display: grid; place-items: center; font-size: 24px; font-weight: 800;
+  }
+  h1 { margin: 0 0 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+  .summary { margin: 0; color: var(--on-surface-variant); font-size: 14px; line-height: 1.45; word-break: break-word; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
   button, a.btn {
-    appearance: none; border: 0; border-radius: 10px;
-    padding: 10px 16px; font-size: 14px; font-weight: 600;
+    appearance: none; border: 0; border-radius: 999px;
+    padding: 12px 22px; font-size: 14px; font-weight: 700;
     text-decoration: none; cursor: pointer;
-    background: #2b303b; color: #f1f3f5;
+    transition: border-radius 140ms ease, transform 140ms ease, background-color 140ms ease;
+    background: var(--secondary-container); color: var(--on-secondary-container);
   }
-  button.primary { background: #fa233b; color: #fff; }
+  button.primary { background: var(--primary); color: var(--on-primary); }
+  button:active, a.btn:active { border-radius: 14px; transform: scale(0.98); }
+  .log-card {
+    background: var(--surface-lowest);
+    border: 1px solid var(--outline-variant);
+    border-radius: 24px;
+    overflow: hidden;
+  }
+  .log-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 18px;
+    background: var(--surface-low);
+    border-bottom: 1px solid var(--outline-variant);
+    font-size: 13px; font-weight: 700;
+  }
+  .log-head span:last-child { color: var(--on-surface-variant); font-weight: 500; }
   pre {
-    margin: 0; padding: 14px; border-radius: 12px;
-    background: #181a20; border: 1px solid #2a2e38;
+    margin: 0; padding: 16px 18px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 12px; line-height: 1.45; overflow-x: auto;
+    font-size: 12px; line-height: 1.5; overflow-x: auto;
     white-space: pre-wrap; word-break: break-word;
   }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>AMuseic Crash Report</h1>
-  <p class="summary">$escapedSummary</p>
+  <div class="hero">
+    <div class="badge">!</div>
+    <div>
+      <h1>AMuseic stopped</h1>
+      <p class="summary">$escapedSummary</p>
+    </div>
+  </div>
   <div class="actions">
-    <button class="primary" id="copyBtn" onclick="copyLog()">Copy Crash Log</button>
+    <button class="primary" id="copyBtn" onclick="copyLog()">Copy crash log</button>
     <a class="btn" href="/crash.txt" download="amuseic-crash.txt">Download .txt</a>
   </div>
-  <pre id="log">$escapedReport</pre>
+  <div class="log-card">
+    <div class="log-head">
+      <span>Diagnostic log</span>
+      <span>$lineCount lines</span>
+    </div>
+    <pre id="log">$escapedReport</pre>
+  </div>
 </div>
 <script>
 function copyLog() {
@@ -169,7 +222,7 @@ function copyLog() {
   var btn = document.getElementById('copyBtn');
   function done() {
     btn.textContent = 'Copied!';
-    setTimeout(function() { btn.textContent = 'Copy Crash Log'; }, 2000);
+    setTimeout(function() { btn.textContent = 'Copy crash log'; }, 2200);
   }
   if (navigator.clipboard && window.isSecureContext) {
     navigator.clipboard.writeText(text).then(done, fallbackCopy);
