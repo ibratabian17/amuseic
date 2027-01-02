@@ -217,6 +217,8 @@ fun CatalogTabScreen(
     onPlayAll: ((List<TrackUi>) -> Unit)? = null,
     onPlayShuffled: ((List<TrackUi>) -> Unit)? = null,
     onPlayLibrarySongsShuffled: (() -> Unit)? = null,
+    songUploadCurrent: Int = 0,
+    songUploadTotal: Int = 0,
     librarySongFilterResults: List<TrackUi> = emptyList(),
     libraryArtistFilterIds: Set<String> = emptySet(),
     onFindLibrarySongs: (String) -> Unit = {},
@@ -557,7 +559,7 @@ fun CatalogTabScreen(
                 }
             }
 
-            if (isLibraryList && page != null && (page.tracks.isNotEmpty() || page.shelves.isNotEmpty())) {
+            if (isLibraryList && page != null && (isLibrarySongs || page.tracks.isNotEmpty() || page.shelves.isNotEmpty())) {
                 item {
                     Column(
                         modifier = sectionGapMod.padding(horizontal = HorizontalGutter),
@@ -679,6 +681,18 @@ fun CatalogTabScreen(
                                 onClick = { showSongSortPicker = true },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+
+                            if (songUploadTotal > 0) {
+                                Text(
+                                    text = amuseicString(
+                                        R.string.amuseic_songupload_progress,
+                                        "current" to songUploadCurrent,
+                                        "total" to songUploadTotal,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colorScheme.onSurfaceVariant,
+                                )
+                            }
 
                             if (displayedTracks.isNotEmpty() && onPlayAll != null && onPlayShuffled != null) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

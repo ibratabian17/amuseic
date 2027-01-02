@@ -104,6 +104,15 @@ object AmuseicEngineNative {
         return nativeSearchSuggestionsJson(query, scope)
     }
 
+    /** Empty without an Apple Account, which uploads need. */
+    fun songUploadAccount(): String {
+        if (!isLoaded) return ""
+        return nativeSongUploadAccount()
+    }
+
+    /** Blocks during the upload. Returns "" or the locale key of what went wrong. */
+    fun uploadSong(path: String, account: String): String = nativeUploadSong(path, account)
+
     fun pollAudioEnergy(out: FloatArray): Boolean {
         if (!isLoaded || out.size < 4) return false
         return try {
@@ -133,6 +142,10 @@ object AmuseicEngineNative {
     private external fun nativeLoadRouteJson(path: String): String
 
     private external fun nativeSearchSuggestionsJson(query: String, scope: String): String
+
+    private external fun nativeSongUploadAccount(): String
+
+    private external fun nativeUploadSong(path: String, account: String): String
 
     private external fun nativePollAudioEnergy(out: FloatArray): Boolean
 

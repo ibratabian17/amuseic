@@ -1,11 +1,18 @@
 package com.amuseic.app.ui
 
 import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.amuseic.app.R
 import com.amuseic.app.bridge.AmuseicUiState
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.tv.TvAccountMoreDialog
@@ -272,6 +279,28 @@ internal fun AppModalsHost(
         )
     }
 
+    if (state.songUploadErrors.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissSongUploadErrors,
+            title = { Text(amuseicString(R.string.amuseic_songupload_error)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    state.songUploadErrors.forEach { error ->
+                        Text("${error.file}: ${amuseicString(songUploadErrorText(error.key))}")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissSongUploadErrors) {
+                    Text(amuseicString(R.string.ase_web_music_ok))
+                }
+            },
+        )
+    }
+
     if (state.showLyricsSnippetDialog && nowPlaying != null) {
         LyricsSnippetDialog(
             nowPlaying = nowPlaying,
@@ -493,4 +522,13 @@ internal fun AppModalsHost(
             )
         }
     }
+}
+
+private fun songUploadErrorText(key: String): Int = when (key) {
+    "Amuseic.SongUpload.Unsupported" -> R.string.amuseic_songupload_unsupported
+    "Amuseic.SongUpload.TooLarge" -> R.string.amuseic_songupload_toolarge
+    "Amuseic.SongUpload.Unreadable" -> R.string.amuseic_songupload_unreadable
+    "Amuseic.SongUpload.CoverFailed" -> R.string.amuseic_songupload_coverfailed
+    "Amuseic.SongUpload.Failed" -> R.string.amuseic_songupload_failed
+    else -> error("unknown song upload error $key")
 }

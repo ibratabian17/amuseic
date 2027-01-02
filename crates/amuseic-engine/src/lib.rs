@@ -11,6 +11,7 @@ pub mod page;
 pub mod platform;
 pub mod player;
 pub mod settings;
+pub mod song_upload;
 pub mod state;
 
 pub use events::{EngineCommand, EngineEvent, LogLevel, dispatch, emit_event, subscribe_events};

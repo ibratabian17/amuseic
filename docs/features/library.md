@@ -52,6 +52,10 @@ extra install is required. On Windows and Linux, `ffmpeg` on `PATH` is required 
 formats other than MP3 and AAC. Video files and songs over Apple's limit of 200 MB or 2 hours
 are refused.
 
+On Android, **Upload Songs…** is in the three-dot menu at the top of the Songs page. It opens the
+system file picker, where you can choose several songs, and the page shows the progress. It takes MP3 and AAC (M4A) files only, and has no folder upload. Keep AMuseic
+in the foreground until it finishes, because Android can pause an app in the background.
+
 ## Editing song info
 
 When you are signed in with an Apple Account, right-click a library song and

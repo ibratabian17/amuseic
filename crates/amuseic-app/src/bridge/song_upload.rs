@@ -1,7 +1,8 @@
 use super::library_sync::spawn_library_sync_after_change;
 use super::qobject;
-use super::state::{log_error, log_info, shared_hls_backend, shared_runtime};
-use amuseic_playback::{SongFileError, find_song_files, read_song_file};
+use super::state::{log_error, shared_runtime};
+use amuseic_engine::song_upload::{COVER_FAILED, upload_account, upload_song_file};
+use amuseic_playback::find_song_files;
 use cxx_qt::Threading;
 use cxx_qt_lib::QString;
 use serde_json::json;
@@ -9,13 +10,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-const UNSUPPORTED: &str = "Amuseic.SongUpload.Unsupported";
-const TOO_LARGE: &str = "Amuseic.SongUpload.TooLarge";
-const UNREADABLE: &str = "Amuseic.SongUpload.Unreadable";
 const EMPTY_FOLDER: &str = "Amuseic.SongUpload.EmptyFolder";
 const UNREADABLE_FOLDER: &str = "Amuseic.SongUpload.UnreadableFolder";
-const FAILED: &str = "Amuseic.SongUpload.Failed";
-const COVER_FAILED: &str = "Amuseic.SongUpload.CoverFailed";
 
 impl qobject::AuthBridge {
     /// Uploads local songs to the cloud library, one at a time. `urls_json` is an array of
@@ -46,7 +42,7 @@ impl qobject::AuthBridge {
         self.as_mut().set_song_upload_current(1);
         self.as_mut().set_song_upload_total(total);
         let qt_thread = self.qt_thread();
-        let account = signed_in_account();
+        let account = upload_account();
         shared_runtime().spawn_blocking(move || {
             let (songs, mut errors) = songs_to_upload(&urls);
             let total = i32::try_from(songs.len()).unwrap_or(i32::MAX);
@@ -56,17 +52,17 @@ impl qobject::AuthBridge {
             let mut uploaded = false;
             for (current, path) in (1..).zip(&songs) {
                 // The rest must not end up in the library of the next account.
-                if signed_in_account() != account {
+                if upload_account() != account {
                     break;
                 }
                 let _ = qt_thread.queue(move |qobj| qobj.set_song_upload_current(current));
-                let result = upload(path, account.as_deref());
+                let result = upload_song_file(path, account.as_deref());
                 uploaded |= matches!(result, Ok(()) | Err(COVER_FAILED));
                 if let Err(key) = result {
                     errors.push(upload_error(path, key));
                 }
             }
-            let same_account = signed_in_account() == account;
+            let same_account = upload_account() == account;
             if uploaded && same_account {
                 spawn_library_sync_after_change();
             }
@@ -110,40 +106,6 @@ fn songs_to_upload(urls: &[String]) -> (Vec<PathBuf>, Vec<serde_json::Value>) {
 fn upload_error(path: &Path, key: &str) -> serde_json::Value {
     let file = path.file_name().unwrap_or(path.as_os_str());
     json!({ "file": file.to_string_lossy(), "key": key })
-}
-
-fn signed_in_account() -> Option<String> {
-    let (id, _) = shared_hls_backend().apple_store().account_summary()?;
-    Some(id)
-}
-
-/// Uploads one file, or returns the string key of what to tell the user.
-fn upload(path: &Path, account_id: Option<&str>) -> Result<(), &'static str> {
-    let fail = |key, err: &dyn std::fmt::Display| {
-        log_error("library", &format!("Upload of {}: {err}", path.display()));
-        key
-    };
-    let song = read_song_file(path).map_err(|err| {
-        let key = match err {
-            SongFileError::Unsupported => UNSUPPORTED,
-            SongFileError::TooLarge => TOO_LARGE,
-            SongFileError::Unreadable(_) => UNREADABLE,
-        };
-        fail(key, &err)
-    })?;
-    let store = shared_hls_backend().apple_store();
-    let cloud_id = store
-        .upload_song(&song.upload, account_id)
-        .map_err(|err| fail(FAILED, &err))?;
-    log_info("library", &format!("Uploaded a song as {cloud_id}"));
-    if let Some(cover) = &song.cover
-        && signed_in_account().as_deref() == account_id
-    {
-        store
-            .upload_song_artwork(&[cloud_id], cover)
-            .map_err(|err| fail(COVER_FAILED, &err))?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

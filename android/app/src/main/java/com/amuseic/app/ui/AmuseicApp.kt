@@ -2,6 +2,8 @@ package com.amuseic.app.ui
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -396,6 +398,10 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
             val cleanActiveRoute = state.currentRoute.substringBefore("?").trimEnd('/')
             val showTopHeader = !canExitSearch && cleanActiveRoute != "/search"
             val headerEffectsSpec = AmuseicMotion.HeaderFadeSpec
+            val songPicker = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenMultipleDocuments(),
+                viewModel::uploadSongs,
+            )
             androidx.compose.animation.AnimatedVisibility(
                 visible = showTopHeader,
                 enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = headerEffectsSpec),
@@ -423,6 +429,12 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
                     } else {
                         null
                     },
+                    onUploadSongsClick = if (cleanActiveRoute == "/library/songs") {
+                        { if (viewModel.canUploadSongs()) songPicker.launch(arrayOf("audio/*")) }
+                    } else {
+                        null
+                    },
+                    uploadSongsEnabled = state.songUploadTotal == 0,
                     isDetailRoute = onDetail,
                     userAvatarUrl = state.userAvatarUrl,
                     collapsedTitle = collapsedTitle,
