@@ -411,6 +411,7 @@ internal fun TvMediaShelf(
     animatedArtEnabled: Boolean = true,
     startPadding: Dp = TvMetrics.ScreenHorizontalPadding,
     endPadding: Dp = TvMetrics.ScreenHorizontalPadding,
+    categoryColumns: Int = 4,
     onItemFocused: ((LockupUi) -> Unit)? = null,
     onOpenLockup: (LockupUi) -> Unit,
     onSeeAll: ((String) -> Unit)? = null,
@@ -519,11 +520,12 @@ internal fun TvMediaShelf(
                 }
             }
             k == "category_grid" && shelf.items.isNotEmpty() -> {
+                val cols = categoryColumns.coerceAtLeast(1)
                 Column(
                     modifier = Modifier.padding(start = startPadding, end = endPadding),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    val rows = remember(shelf.items) { shelf.items.chunked(4) }
+                    val rows = remember(shelf.items, cols) { shelf.items.chunked(cols) }
                     rows.forEach { rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -536,7 +538,7 @@ internal fun TvMediaShelf(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
-                            repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(cols - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }

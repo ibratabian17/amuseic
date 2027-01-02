@@ -700,6 +700,7 @@ private fun TvSearchDiscoverySplitView(
                                 downloadedTrackIds = downloadedTrackIds,
                                 startPadding = 0.dp,
                                 endPadding = 12.dp,
+                                categoryColumns = 2,
                                 onOpenLockup = onOpenLockup,
                                 onSeeAll = onSeeAll,
                                 onPlayTrack = onPlayTrack,
