@@ -5,7 +5,7 @@
 ![Linux x86_64 | aarch64](https://img.shields.io/badge/Linux-x86__64%20%7C%20aarch64-lightgrey)
 ![Windows x64 | arm64](https://img.shields.io/badge/Windows-x64%20%7C%20arm64-lightgrey)
 
-A native Apple Music client for desktop (Rust + Qt 6) and Android (Rust JNI + Jetpack Compose / Material 3 Expressive), with synchronized lyrics and **Sing Mode**, which reduces vocals in the playing track so you can sing along.
+A native Apple Music client for desktop (Rust + Qt 6) and Android / Android TV (Rust JNI + Jetpack Compose / Material 3 Expressive), with synchronized lyrics and **Sing Mode**, which reduces vocals in the playing track so you can sing along.
 
 ![AMuseic banner](docs/amuseic-image.png)
 
@@ -18,7 +18,7 @@ A native Apple Music client for desktop (Rust + Qt 6) and Android (Rust JNI + Je
 ## Features
 
 **Sing Mode & Lyrics**
-- Real-time vocal reduction (**Sing Mode**) with selectable studio (**HTDemucs**) and fast (**UVR-MDX-NET**) models on macOS, Windows, and Linux.
+- Real-time vocal reduction (**Sing Mode**) with selectable studio (**HTDemucs**) and fast (**UVR-MDX-NET**) models on macOS, Windows, Linux, and Android.
 - Word-by-word synced lyrics with two visual styles (**YouLyPlus** and **yourLyrics**) and dynamic artwork backgrounds.
 - Offline pronunciation guides (romanization), lyrics translation via Google Translate, Gemini AI, OpenRouter, or DeepL, and optional external lyrics sources.
 
@@ -39,11 +39,15 @@ A native Apple Music client for desktop (Rust + Qt 6) and Android (Rust JNI + Je
 - Native **Lossless** and **Hi-Res Lossless** playback via Apple Account sign-in (with built-in device management in Settings → General), plus **Dolby Atmos** and surround-sound passthrough to compatible receivers.
 - 10-band equalizer, Sound Check (consistent volume between tracks), gapless playback, crossfade, Up Next queue management, and autoplay.
 - **Cast** to **AirPlay**, **Google Cast (Chromecast)**, and **DLNA / UPnP** speakers and TVs (with optional TV lyrics/visuals), plus **Continue on iPhone** to hand off your current song, playback position, and queue straight to Apple Music on iPhone via Shortcuts.
-- Mini-player, fullscreen player, music video player with subtitles, encrypted song caching, and desktop media controls.
+- Mini-player, fullscreen player, music video player with subtitles (with TV badges on video items in track lists), encrypted song caching, background song-change notifications, and desktop/Android media controls.
+
+**Android & Android TV**
+- Native Kotlin / Jetpack Compose client (**Material 3 Expressive**) for Android 8.0+ phones, tablets, and **Android TV** (`TvMainActivity` with Leanback launcher, minimalist sidebar, D-pad navigation, media remote keys, TV Now Playing, and TV music video playback).
+- **Dynamic Color from Now Playing** powered by Material Color Utilities (generating a Material 3 palette from the playing song's artwork) alongside **Material You** wallpaper color.
 
 **Customization & Integrations**
-- **Discord Rich Presence** with customizable status formatting, **Last.fm** and **ListenBrainz** scrobbling, and optional **Apple Music Android Wrapper** support in Settings → Integrations.
-- Light, dark, or automatic appearance, accent colors, UI scaling (75%–150%), custom CSS themes, ambient artwork tint, animated artwork, and accessibility options for contrast and reduced motion.
+- **Discord Rich Presence** (desktop) with customizable status formatting, **Last.fm** and **ListenBrainz** scrobbling, and optional **Apple Music Android Wrapper** support in Settings → Integrations.
+- Light, dark, or automatic appearance, accent colors, UI scaling (75%–150%, desktop), custom CSS themes (desktop), dynamic artwork/Material You theming (Android), ambient artwork tint, animated artwork, and accessibility options for contrast and reduced motion.
 - 40 interface languages, plus Apple Music storefront and language switching.
 
 See the [feature guides](docs/index.md) for details.
@@ -52,10 +56,10 @@ See the [feature guides](docs/index.md) for details.
 
 ### Prebuilt downloads
 
-Prebuilt desktop bundles for **macOS (arm64, x86_64)**, **Linux (x86_64, aarch64)**, and **Windows (x64, arm64)** are published via GitHub Releases:
+Prebuilt bundles for **macOS (arm64, x86_64)**, **Linux (x86_64, aarch64)**, **Windows (x64, arm64)**, and **Android / Android TV (arm64-v8a, armeabi-v7a, x86_64)** are published via GitHub Releases:
 
-- **Stable releases** (`v*` tags): `AMuseic-macos-arm64.zip`, `AMuseic-macos-x86_64.zip`, `AMuseic-linux-x86_64.AppImage` / `.deb` / `.rpm` / `.flatpak` / `.tar.gz`, `AMuseic-linux-aarch64.AppImage` / `.deb` / `.rpm` / `.flatpak` / `.tar.gz`, `AMuseic-windows-x64.zip`, `AMuseic-windows-arm64.zip`
-- **Nightly prereleases** (`nightly` tag, built from `main`): rolling builds for testing latest changes
+- **Stable releases** (`v*` tags): `AMuseic-macos-arm64.zip`, `AMuseic-macos-x86_64.zip`, `AMuseic-linux-x86_64.AppImage` / `.deb` / `.rpm` / `.flatpak` / `.tar.gz`, `AMuseic-linux-aarch64.AppImage` / `.deb` / `.rpm` / `.flatpak` / `.tar.gz`, `AMuseic-windows-x64.zip`, `AMuseic-windows-arm64.zip`, `AMuseic-android-arm64-v8a.apk`, `AMuseic-android-armeabi-v7a.apk`, `AMuseic-android-x86_64.apk`
+- **Nightly prereleases** (`nightly` tag, built from `main`): rolling desktop and Android builds for testing latest changes
 
 ### Build from source
 
@@ -95,16 +99,19 @@ sudo apt install build-essential cmake clang lld pkg-config \
 .\build.ps1 bundle --release  # outputs target\AMuseic-windows\ and target\AMuseic-windows.zip
 ```
 
-**Android (arm64-v8a & x86_64 — Android 8.0 / API 26+)**
+**Android & Android TV (arm64-v8a, armeabi-v7a & x86_64 — Android 8.0 / API 26+)**
 ```sh
 # Requires Android SDK (ANDROID_HOME), Android NDK, JDK 17+ (or Android Studio JBR), Python 3, and cargo-ndk
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 cargo install cargo-ndk
 
 ./build.sh doctor
 ./build.sh android              # builds Rust JNI libs, syncs assets, and outputs debug APK
 ./build.sh android --benchmark  # release Rust + R8 minified APK signed with debug key
 ./build.sh android --release    # release APK (requires AMUSEIC_KEYSTORE_* env vars)
+
+# Install & launch on a connected device/emulator (supports phone, tablet, and tv layouts via scrcpy)
+./build.sh run --target=android --benchmark --layout=tv
 ```
 
 If Qt tools aren't on `PATH`, set `QMAKE=/path/to/qmake6` and `QSB_PATH=/path/to/qsb` (or `$env:QMAKE` / `$env:QSB_PATH` on Windows). See [Installation](docs/installation.md) for full per-platform instructions, `aqtinstall` commands, Android signing/incremental commands, and bundling details.
@@ -141,7 +148,7 @@ macOS menus add more, including `⌘1`–`⌘5` for Home/New/Radio/Library/Searc
 
 **Is Sing Mode a karaoke catalog?** No. It processes the current track to reduce vocals and doesn't guarantee complete removal.
 
-**Which platforms are supported?** Desktop: macOS (`arm64`, `x86_64`), Linux (`x86_64`, `aarch64`), and Windows (`x64`, `arm64`). Mobile: Android 8.0+ (`arm64-v8a`, `x86_64`, built from source via `./build.sh android`). Build and bundle helpers are provided for macOS/Linux (`build.sh`) and Windows (`build.ps1`).
+**Which platforms are supported?** Desktop: macOS (`arm64`, `x86_64`), Linux (`x86_64`, `aarch64`), and Windows (`x64`, `arm64`). Mobile & TV: Android 8.0+ phones, tablets, and Android TV (`arm64-v8a`, `armeabi-v7a`, `x86_64`), with prebuilt APKs on GitHub Releases and source builds via `./build.sh android`. Build and bundle helpers are provided for macOS/Linux (`build.sh`) and Windows (`build.ps1`).
 
 More help: [FAQ](docs/faq.md) and [troubleshooting](docs/troubleshooting.md).
 

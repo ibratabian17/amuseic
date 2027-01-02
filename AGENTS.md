@@ -10,7 +10,7 @@ Guardrails and architectural rules for AI coding agents working in **AMuseic** (
 - **Git actions need approval:** Commit, push, open a PR, merge, or rewrite history only when the user explicitly asks.
 - **Surface real errors:** Read values from user/system settings and let a missing one fail visibly. Placeholder values, hardcoded fallback defaults (e.g. `"en"` or `"us"` storefront/locale) and workarounds that mask errors hide bugs.
 - **Comments explain why:** Default to no comment. In Rust, QML, JS, Kotlin and C++, add one only where the code alone can't carry a non-obvious invariant or workaround: one line, two at most when the second carries a distinct fact. State the constraint itself, not the history or the because-chain behind it. Keep existing comments you aren't changing, including QML `@style`/`@slot` directives. When writing or cleaning up comments, follow [`.agents/skills/amuseic-deslop/SKILL.md`](.agents/skills/amuseic-deslop/SKILL.md).
-- **Verify cross-platform impact:** AMuseic targets macOS (`arm64`, `x86_64`), Linux (`x86_64`, `aarch64`), Windows (`x64`, `arm64`), and Android (`arm64-v8a`, `x86_64`, API 26+). Gate OS-specific code with `#[cfg(target_os = ...)]` and keep shared paths/APIs portable.
+- **Verify cross-platform impact:** AMuseic targets macOS (`arm64`, `x86_64`), Linux (`x86_64`, `aarch64`), Windows (`x64`, `arm64`), and Android / Android TV (`arm64-v8a`, `armeabi-v7a`, `x86_64`, API 26+). Gate OS-specific code with `#[cfg(target_os = ...)]` and keep shared paths/APIs portable.
 
 ## 2. Crate Boundaries
 
@@ -28,7 +28,7 @@ Workspace crates live under `crates/` (see `docs/architecture.md`):
 | `amuseic-auth-helper` | Separate desktop webview executable for Apple sign-in | Main app binary |
 | `amuseic-android` | Rust JNI bridge wrapping `amuseic-engine` for Android | Desktop / Qt types |
 | `amuseic-app` | `AMuseic` binary, `cxx-qt` bridge, Qt 6/QML UI, shaders, desktop settings & integrations | Domain business logic |
-| `android/` | Kotlin / Jetpack Compose (Material 3 Expressive) UI, Media3 ExoPlayer, OpenGL ES 3.0 shaders | Domain business logic |
+| `android/` | Kotlin / Jetpack Compose (Material 3 Expressive) phone/tablet & Android TV UI, Media3 ExoPlayer, OpenGL ES 3.0 shaders, Material Color Utilities | Domain business logic |
 
 Put new logic in the crate that owns its domain. `amuseic-app`/QML and `android/` only wire that logic to the UI.
 

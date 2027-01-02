@@ -1,9 +1,9 @@
 # Architecture
 
 AMuseic is organized as a shared Rust workspace powering two native frontends:
-a **desktop client** written in Qt 6 / QML (`cxx-qt`) and an **Android client**
-written in Kotlin / Jetpack Compose (Material 3 Expressive) backed by a Rust
-JNI bridge.
+a **desktop client** written in Qt 6 / QML (`cxx-qt`) and an **Android & Android TV
+client** written in Kotlin / Jetpack Compose (Material 3 Expressive & Compose for
+TV) backed by a Rust JNI bridge.
 
 ## Workspace map
 
@@ -57,12 +57,27 @@ sequenceDiagram
   the `cxx-qt` bridge, desktop-specific settings (`DesktopSettings`), theme
   management, updater, and platform window/rendering glue.
 - **`amuseic-android`** exposes the Rust `amuseic-engine` to Android over JNI,
-  compiled into `libamuseic_android.so` for `arm64-v8a` and `x86_64`.
+  compiled into `libamuseic_android.so` for `arm64-v8a`, `armeabi-v7a`, and
+  `x86_64`.
 - **`android/`** is the Kotlin / Jetpack Compose (Material 3 Expressive)
-  Android application (`minSdk 26`, `targetSdk 36`), including the Now Playing
-  sheet, GPU-accelerated live 3×4 artwork progressive blur/mirror renderer
-  (`PortraitLiveVideoBleed`), synced lyrics view, and generated resources
-  synced from desktop locales and SVG icons.
+  Android and Android TV application (`minSdk 26`, `compileSdk 37`,
+  `targetSdk 36`). It provides:
+  - Touch phone/tablet UI (`MainActivity`) and a dedicated 10-foot **Android TV**
+    Leanback UI (`TvMainActivity`, `com.amuseic.app.tv.*`, `androidx.tv.material`)
+    with D-pad focus highlights, minimalist sidebar, 2-column search categories,
+    media remote key handling, TV Now Playing, TV Music Video player, and
+    TV-friendly sign-in.
+  - **Dynamic artwork theming** (`ArtworkDynamicPalette.kt`) using Material
+    Color Utilities (`QuantizerCelebi`, `Score`, `SchemeTonalSpot` in HCT) to
+    derive a Material 3 palette from the currently playing song's artwork,
+    alongside Material You wallpaper dynamic color.
+  - GPU-accelerated live 3×4 artwork progressive blur/mirror renderer
+    (`PortraitLiveVideoBleed`), synced lyrics view (`YouLyLyricsView`),
+    foreground media service (`AmuseicPlaybackService`), Android Keystore
+    AES-256-GCM credential encryption (`AndroidKeystoreCrypto`), `music.apple.com`
+    deep links, Baseline Profile (`baseline-prof.txt` + `androidx.profileinstaller`),
+    device-tuned Coil image caches (`AmuseicApplication`), and generated
+    resources synced from desktop locales and SVG icons.
 - **`amuseic-engine`** is the Qt-free headless application layer shared by
   both desktop and Android: `platform` (`PlatformContext`), `events`
   (`EngineCommand`/`EngineEvent` bus), `settings` (`CoreSettings`), `state`,
@@ -134,7 +149,8 @@ distributable desktop bundles.
 ## Platform boundaries
 
 macOS (`arm64`, `x86_64`), Linux (`x86_64`, `aarch64`), Windows (`x64`,
-`arm64`), and Android (`arm64-v8a`, `x86_64`, API 26+) are supported targets:
+`arm64`), and Android / Android TV (`arm64-v8a`, `armeabi-v7a`, `x86_64`,
+API 26+) are supported targets:
 
 - **macOS** configures native menus and windows, integrates with MediaPlayer /
   Now Playing, and can use CoreML (Apple Neural Engine) or ONNX Runtime for
@@ -145,9 +161,11 @@ macOS (`arm64`, `x86_64`), Linux (`x86_64`, `aarch64`), Windows (`x64`,
 - **Windows** uses Qt, WebView2 (`amuseic-auth-helper`), Windows SMTC media
   controls, DirectML/ONNX Runtime for Sing Mode, and `scripts/bundle-windows.ps1`
   for portable `.zip` packaging.
-- **Android** uses Kotlin, Jetpack Compose (Material 3 Expressive), Media3
-  ExoPlayer, OpenGL ES 3.0 shaders, and `amuseic-android` JNI bindings built
-  with `cargo-ndk` and Gradle.
+- **Android & Android TV** uses Kotlin, Jetpack Compose (Material 3 Expressive
+  and Compose for TV), Material Color Utilities, Media3 ExoPlayer, OpenGL ES 3.0
+  shaders, Android Keystore crypto, Baseline Profiles, and `amuseic-android` JNI
+  bindings built with `cargo-ndk` and Gradle (`ort` uses dynamic loading on
+  32-bit `armeabi-v7a`).
 
 ## Data and external services
 

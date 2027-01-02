@@ -33,20 +33,22 @@ or romanization provider for that track.
 ## Where are preferences and credentials stored?
 
 Preferences are stored in the platform-specific settings path described in
-[Configuration](configuration.md). Credentials use the platform keychain when
-available, with an encrypted fallback file.
+[Configuration](configuration.md). On desktop, credentials use the platform
+keychain when available, with an encrypted fallback file; on Android,
+credentials are encrypted with AES-256-GCM backed by the Android Keystore.
 
 ## Which operating systems are supported?
 
 Desktop: macOS (`arm64`, Intel `x86_64`), Linux (`x86_64`, `aarch64`), and
 Windows (`x64`, `arm64`), with build and bundling helpers in
 [`build.sh`](../build.sh) (macOS/Linux) and [`build.ps1`](../build.ps1)
-(Windows). Mobile: Android 8.0+ (`arm64-v8a`, `x86_64`), built from source via
-`./build.sh android`.
+(Windows). Mobile & TV: Android 8.0+ phones, tablets, and Android TV
+(`arm64-v8a`, `armeabi-v7a`, `x86_64`), with prebuilt APKs on GitHub Releases
+and source builds via `./build.sh android`.
 
 ## Where can I download a release?
 
-Prebuilt bundles for macOS, Linux, and Windows are published on the
-repository's GitHub Releases page (including tagged stable releases and rolling
-`nightly` prereleases). You can also build from source using
-[Installation](installation.md).
+Prebuilt bundles for macOS, Linux, Windows, and Android / Android TV are
+published on the repository's GitHub Releases page (including tagged stable
+releases and rolling `nightly` prereleases). You can also build from source
+using [Installation](installation.md).
