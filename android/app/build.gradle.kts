@@ -145,6 +145,7 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.profileinstaller)
+    implementation(libs.material.color.utilities)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

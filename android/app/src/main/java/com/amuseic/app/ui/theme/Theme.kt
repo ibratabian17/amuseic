@@ -115,7 +115,60 @@ fun buildAmuseicColors(
     accentPreset: AmuseicAccentPreset,
     increasedContrast: Boolean,
     accentOverride: Color? = null,
+    dynamicScheme: ColorScheme? = null,
 ): AmuseicColors {
+    if (dynamicScheme != null) {
+        val accent = dynamicScheme.primary
+        val accentPressed = if (isDark) {
+            lerp(accent, Color.White, 0.16f)
+        } else {
+            lerp(accent, Color.Black, 0.14f)
+        }
+        val border = if (increasedContrast) dynamicScheme.outline else dynamicScheme.outlineVariant
+        return AmuseicColors(
+            isDark = isDark,
+            increasedContrast = increasedContrast,
+            accentPreset = accentPreset,
+            pageBg = dynamicScheme.background,
+            shelfBg = dynamicScheme.surfaceContainer,
+            sidebarSurface = dynamicScheme.surfaceContainerLow,
+            tertiarySurface = dynamicScheme.surfaceContainerHigh,
+            surfaceLow = dynamicScheme.surfaceContainerLow,
+            surfaceMid = dynamicScheme.surfaceContainer,
+            surfaceHigh = dynamicScheme.surfaceContainerHigh,
+            surfaceHighest = dynamicScheme.surfaceContainerHighest,
+            accentContainer = dynamicScheme.primaryContainer,
+            onAccentContainer = dynamicScheme.onPrimaryContainer,
+            secondaryContainer = dynamicScheme.secondaryContainer,
+            onSecondaryContainer = dynamicScheme.onSecondaryContainer,
+            navigationBorderColor = border,
+            playerBackground = dynamicScheme.surfaceContainerHigh,
+            glassMaterialBackground = dynamicScheme.surfaceContainerHigh,
+            glassMaterialInnerStroke = border,
+            systemPrimary = dynamicScheme.onSurface,
+            systemSecondary = dynamicScheme.onSurfaceVariant,
+            systemTertiary = dynamicScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            systemQuaternary = dynamicScheme.outlineVariant.copy(alpha = 0.45f),
+            systemQuinary = dynamicScheme.outlineVariant.copy(alpha = 0.28f),
+            tertiaryFill = dynamicScheme.surfaceContainerHigh,
+            quaternaryFill = dynamicScheme.surfaceContainer,
+            navActiveIndicator = dynamicScheme.secondaryContainer,
+            accent = accent,
+            accentPressed = accentPressed,
+            favoriteColor = if (isDark) {
+                if (increasedContrast) Color(0xFFFFE033) else Color(0xFFFFCC00)
+            } else {
+                if (increasedContrast) Color(0xFFCA8A04) else Color(0xFFE5A800)
+            },
+            destructiveColor = dynamicScheme.error,
+            playerMissingArtworkBg = dynamicScheme.surfaceContainerHigh,
+            playerMissingArtworkIcon = dynamicScheme.onSurfaceVariant,
+            mobileHeaderBtnBg = dynamicScheme.surfaceContainerHigh,
+            mobileHeaderBtnBorder = Color.Transparent,
+            mobileTabBarBg = if (isDark) dynamicScheme.surfaceContainerHigh else dynamicScheme.surfaceContainerLow,
+            mobileMiniPlayerBg = if (isDark) dynamicScheme.surfaceContainerHighest else dynamicScheme.surfaceContainer,
+        )
+    }
     val accent = accentOverride ?: accentPreset.resolve(isDark, increasedContrast)
     val accentPressed = if (isDark) {
         lerp(accent, Color.White, 0.16f)
@@ -787,7 +840,7 @@ fun AmuseicTheme(
 
     val artworkScheme = remember(artworkSeedColor, darkTheme, increasedContrast) {
         artworkSeedColor?.let { seed ->
-            AmuseicColorMath.seedColorScheme(
+            material3SeedColorScheme(
                 seedColor = seed,
                 isDark = darkTheme,
                 increasedContrast = increasedContrast,
@@ -803,6 +856,7 @@ fun AmuseicTheme(
             accentPreset = preset,
             increasedContrast = increasedContrast,
             accentOverride = effectiveDynamicScheme?.primary,
+            dynamicScheme = effectiveDynamicScheme,
         )
     }
 

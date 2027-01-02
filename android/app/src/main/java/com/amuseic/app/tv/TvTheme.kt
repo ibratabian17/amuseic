@@ -29,8 +29,8 @@ import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 import androidx.tv.material3.lightColorScheme
 import com.amuseic.app.ui.theme.AmuseicAccentPreset
-import com.amuseic.app.ui.theme.AmuseicColorMath
 import com.amuseic.app.ui.theme.AmuseicTheme
+import com.amuseic.app.ui.theme.material3SeedColorScheme
 import com.amuseic.app.ui.theme.InterFontFamily
 import com.amuseic.app.ui.theme.LocalIsTv
 import com.amuseic.app.ui.theme.buildAmuseicColors
@@ -272,7 +272,7 @@ fun TvAmuseicTheme(
 
     val artworkScheme = remember(artworkSeedColor, isDark, increasedContrast) {
         artworkSeedColor?.let { seed ->
-            AmuseicColorMath.seedColorScheme(
+            material3SeedColorScheme(
                 seedColor = seed,
                 isDark = isDark,
                 increasedContrast = increasedContrast,
@@ -289,6 +289,7 @@ fun TvAmuseicTheme(
             accentPreset = preset,
             increasedContrast = increasedContrast,
             accentOverride = effectiveDynamicScheme?.primary,
+            dynamicScheme = effectiveDynamicScheme,
         )
     }
 
