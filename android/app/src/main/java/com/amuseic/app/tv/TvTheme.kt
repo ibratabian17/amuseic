@@ -33,7 +33,7 @@ import com.amuseic.app.ui.theme.LocalIsTv
 import com.amuseic.app.ui.theme.buildAmuseicColors
 
 internal object TvMetrics {
-    val RailCollapsedWidth = 68.dp
+    val RailCollapsedWidth = 80.dp
     val ScreenHorizontalPadding = 48.dp
     val ScreenVerticalPadding = 28.dp
     val ShelfVerticalSpacing = 28.dp

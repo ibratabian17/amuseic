@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,13 +26,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,11 +47,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,7 +55,6 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.ModalNavigationDrawer
 import androidx.tv.material3.NavigationDrawerItem
-import androidx.tv.material3.NavigationDrawerItemDefaults
 import androidx.tv.material3.Text
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.rememberDrawerState
@@ -73,6 +68,7 @@ import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.isMusicVideoKind
 import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.components.AmuseicIcons
+import com.amuseic.app.ui.components.ExpressiveLoadingIndicator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -87,6 +83,9 @@ private data class TvShellSlice(
     val userDisplayName: String,
     val nowPlaying: NowPlayingUi?,
     val reducedMotion: Boolean,
+    val isCurrentRouteLoading: Boolean,
+    val hasActivePage: Boolean,
+    val hasCurrentRouteError: Boolean,
 )
 
 private fun AmuseicUiState.toTvShellSlice(): TvShellSlice {
@@ -103,6 +102,9 @@ private fun AmuseicUiState.toTvShellSlice(): TvShellSlice {
         userDisplayName = userDisplayName,
         nowPlaying = nowPlaying,
         reducedMotion = settings.reducedMotion,
+        isCurrentRouteLoading = isCurrentRouteLoading,
+        hasActivePage = activePage != null,
+        hasCurrentRouteError = currentRouteError != null,
     )
 }
 
@@ -118,18 +120,27 @@ internal fun TvNavigationShell(
     }.collectAsStateWithLifecycle(initialValue = viewModel.uiState.value.toTvShellSlice())
     val palette = LocalTvPalette.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val contentFocusRequester = remember { FocusRequester() }
+    val contentHoldRequester = remember { FocusRequester() }
+    val contentBodyRequester = remember { FocusRequester() }
     var contentFocusEpoch by remember { mutableIntStateOf(0) }
-    var lastDirectionLeftAtMs by remember { mutableLongStateOf(0L) }
     var selectedLockupMenu by remember { mutableStateOf<LockupUi?>(null) }
 
+    val cleanRoute = shellState.currentRoute.substringBefore("?").trimEnd('/')
+    val isSettingsRoute = cleanRoute == "/settings" || cleanRoute.startsWith("/settings/")
+    val isPageRoute = !isSettingsRoute && cleanRoute != "/search" && cleanRoute != "/library"
+    val isContentLoading = shellState.isCurrentRouteLoading ||
+        (isPageRoute && !shellState.hasActivePage && !shellState.hasCurrentRouteError)
+    var holdContentFocus by remember { mutableStateOf(isContentLoading) }
+    if (isContentLoading && !holdContentFocus) {
+        holdContentFocus = true
+    }
+
     fun closeDrawerAndFocusContent() {
+        holdContentFocus = true
         drawerState.setValue(DrawerValue.Closed)
         contentFocusEpoch++
     }
 
-    val cleanRoute = shellState.currentRoute.substringBefore("?").trimEnd('/')
-    val isSettingsRoute = cleanRoute == "/settings" || cleanRoute.startsWith("/settings/")
     val nowPlaying = shellState.nowPlaying
     val isVideoActive = nowPlaying != null &&
         (nowPlaying.videoUrl.isNotBlank() || (nowPlaying.isVideo && nowPlaying.isLoading))
@@ -150,22 +161,36 @@ internal fun TvNavigationShell(
     }
 
     LaunchedEffect(shellState.currentRoute, shellState.currentTab, contentFocusEpoch, isVideoActive, isNowPlayingOpen) {
-        if (!isVideoActive && !isNowPlayingOpen) {
-            drawerState.setValue(DrawerValue.Closed)
+        if (isVideoActive || isNowPlayingOpen) return@LaunchedEffect
+        drawerState.setValue(DrawerValue.Closed)
+        if (isContentLoading) {
+            holdContentFocus = true
+            withFrameNanos { }
+            runCatching { contentHoldRequester.requestFocus() }
+        } else {
             withFrameNanos { }
             withFrameNanos { }
-            runCatching { contentFocusRequester.requestFocus() }
+            runCatching { contentBodyRequester.requestFocus() }
+            holdContentFocus = false
         }
     }
 
-    LaunchedEffect(drawerState.currentValue) {
-        if (drawerState.currentValue == DrawerValue.Open) {
-            val elapsedSinceLeft = android.os.SystemClock.elapsedRealtime() - lastDirectionLeftAtMs
-            if (elapsedSinceLeft > 450L) {
-                drawerState.setValue(DrawerValue.Closed)
+    LaunchedEffect(isContentLoading, isVideoActive, isNowPlayingOpen) {
+        if (isVideoActive || isNowPlayingOpen) return@LaunchedEffect
+        if (isContentLoading) {
+            if (!isDrawerOpen) {
                 withFrameNanos { }
-                runCatching { contentFocusRequester.requestFocus() }
+                runCatching { contentHoldRequester.requestFocus() }
             }
+        } else if (holdContentFocus) {
+            // Keep contentHoldRequester focused across the LazyColumn SubcomposeLayout gap
+            // so Compose never falls back to ModalNavigationDrawer when loading UI detaches.
+            withFrameNanos { }
+            withFrameNanos { }
+            if (!isDrawerOpen) {
+                runCatching { contentBodyRequester.requestFocus() }
+            }
+            holdContentFocus = false
         }
     }
 
@@ -188,23 +213,6 @@ internal fun TvNavigationShell(
             .statusBarsPadding(),
     ) {
         if (!isVideoActive && !isNowPlayingOpen) {
-            val drawerItemColors = NavigationDrawerItemDefaults.colors(
-                containerColor = Color.Transparent,
-                contentColor = palette.onSurfaceVariant,
-                focusedContainerColor = palette.focusContainer,
-                focusedContentColor = palette.onFocusContainer,
-                selectedContainerColor = palette.primaryContainer,
-                selectedContentColor = palette.onPrimaryContainer,
-                focusedSelectedContainerColor = palette.focusContainer,
-                focusedSelectedContentColor = palette.onFocusContainer,
-            )
-            val drawerItemShape = NavigationDrawerItemDefaults.shape(
-                shape = TvShapes.Pill,
-                focusedShape = TvShapes.ButtonFocused,
-                selectedShape = TvShapes.Pill,
-                focusedSelectedShape = TvShapes.ButtonFocused,
-            )
-
             ModalNavigationDrawer(
                 drawerState = drawerState,
                 scrimBrush = Brush.horizontalGradient(
@@ -216,9 +224,9 @@ internal fun TvNavigationShell(
                 drawerContent = { drawerValue ->
                     val drawerBg by animateColorAsState(
                         targetValue = if (drawerValue == DrawerValue.Open) {
-                            palette.surfaceLow.copy(alpha = 0.96f)
+                            MaterialTheme.colorScheme.surface
                         } else {
-                            palette.surfaceLowest.copy(alpha = 0.92f)
+                            Color.Transparent
                         },
                         animationSpec = tween(200),
                         label = "tvDrawerBg",
@@ -228,17 +236,10 @@ internal fun TvNavigationShell(
                             .fillMaxHeight()
                             .background(drawerBg)
                             .padding(horizontal = 12.dp, vertical = 20.dp)
+                            .selectableGroup()
                             .focusRestorer()
-                            .focusProperties { right = contentFocusRequester }
-                            .onPreviewKeyEvent { keyEvent ->
-                                if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionRight) {
-                                    closeDrawerAndFocusContent()
-                                    true
-                                } else {
-                                    false
-                                }
-                            },
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                            .focusGroup(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         NavigationDrawerItem(
                             selected = false,
@@ -246,8 +247,6 @@ internal fun TvNavigationShell(
                                 drawerState.setValue(DrawerValue.Closed)
                                 viewModel.setMoreSheetVisible(true)
                             },
-                            colors = drawerItemColors,
-                            shape = drawerItemShape,
                             leadingContent = {
                                 if (shellState.userAvatarUrl.isNotBlank()) {
                                     AsyncImage(
@@ -262,15 +261,12 @@ internal fun TvNavigationShell(
                                     Icon(AmuseicIcons.Account, contentDescription = "Account", modifier = Modifier.size(21.dp))
                                 }
                             },
-                            supportingContent = if (drawerValue == DrawerValue.Open) {
-                                {
-                                    Text(
-                                        text = if (shellState.isAuthenticated) "Account & Profile" else "Sign in",
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                            } else {
-                                null
+                            supportingContent = {
+                                Text(
+                                    text = if (shellState.isAuthenticated) "Account & Profile" else "Sign in",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             },
                         ) {
                             Text(
@@ -303,8 +299,6 @@ internal fun TvNavigationShell(
                                     viewModel.selectTab(tab)
                                     closeDrawerAndFocusContent()
                                 },
-                                colors = drawerItemColors,
-                                shape = drawerItemShape,
                                 leadingContent = {
                                     Icon(
                                         imageVector = if (selected) filledIcon else outlinedIcon,
@@ -320,45 +314,67 @@ internal fun TvNavigationShell(
                         Spacer(Modifier.weight(1f))
 
                         if (nowPlaying != null) {
-                            if (drawerValue == DrawerValue.Open) {
-                                TvDrawerNowPlayingCard(
-                                    nowPlaying = nowPlaying,
-                                    onClick = {
-                                        drawerState.setValue(DrawerValue.Closed)
-                                        viewModel.setPlayerExpanded(true)
-                                    },
+                            val nowPlayingSubtitle = when {
+                                nowPlaying.isLoading -> "Loading…"
+                                nowPlaying.track.artist.isNotBlank() -> nowPlaying.track.artist
+                                nowPlaying.isPlaying -> "Now Playing"
+                                else -> "Paused"
+                            }
+                            NavigationDrawerItem(
+                                selected = false,
+                                onClick = {
+                                    drawerState.setValue(DrawerValue.Closed)
+                                    viewModel.setPlayerExpanded(true)
+                                },
+                                leadingContent = {
+                                    if (nowPlaying.track.artworkUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = resizedArtworkUrl(nowPlaying.track.artworkUrl, 192),
+                                            contentDescription = nowPlaying.track.title.ifBlank { "Now Playing" },
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .border(1.8.dp, palette.primary.copy(alpha = 0.92f), CircleShape),
+                                        )
+                                    } else {
+                                        TvPlayingEqualizerBars(
+                                            color = palette.primary,
+                                            animated = nowPlaying.isPlaying,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = nowPlayingSubtitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                trailingContent = {
+                                    when {
+                                        nowPlaying.isLoading -> ExpressiveLoadingIndicator(
+                                            color = palette.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        nowPlaying.isPlaying -> TvPlayingEqualizerBars(
+                                            color = palette.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        else -> Icon(
+                                            imageVector = AmuseicIcons.Play,
+                                            contentDescription = "Paused",
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = nowPlaying.track.title.ifBlank { "Now Playing" },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                            } else {
-                                NavigationDrawerItem(
-                                    selected = false,
-                                    onClick = {
-                                        drawerState.setValue(DrawerValue.Closed)
-                                        viewModel.setPlayerExpanded(true)
-                                    },
-                                    colors = drawerItemColors,
-                                    shape = drawerItemShape,
-                                    leadingContent = {
-                                        if (nowPlaying.track.artworkUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = resizedArtworkUrl(nowPlaying.track.artworkUrl, 192),
-                                                contentDescription = "Now Playing",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .clip(CircleShape)
-                                                    .border(1.8.dp, palette.primary.copy(alpha = 0.92f), CircleShape),
-                                            )
-                                        } else {
-                                            TvPlayingEqualizerBars(
-                                                color = palette.primary,
-                                                animated = nowPlaying.isPlaying,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    Text("Now Playing", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
                             }
                         }
 
@@ -368,8 +384,6 @@ internal fun TvNavigationShell(
                                 viewModel.navigateTo("/settings")
                                 closeDrawerAndFocusContent()
                             },
-                            colors = drawerItemColors,
-                            shape = drawerItemShape,
                             leadingContent = {
                                 Icon(AmuseicIcons.Settings, contentDescription = "Settings", modifier = Modifier.size(21.dp))
                             },
@@ -382,38 +396,44 @@ internal fun TvNavigationShell(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = TvMetrics.RailCollapsedWidth)
-                        .onPreviewKeyEvent { keyEvent ->
-                            if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionLeft) {
-                                lastDirectionLeftAtMs = android.os.SystemClock.elapsedRealtime()
-                            }
-                            false
-                        }
-                        .focusRequester(contentFocusRequester)
-                        .focusRestorer()
-                        .focusGroup(),
+                        .padding(start = TvMetrics.RailCollapsedWidth),
                 ) {
-                    val reducedMotion = shellState.reducedMotion
-                    AnimatedContent(
-                        targetState = shellState.currentRoute,
-                        transitionSpec = {
-                            if (reducedMotion) {
-                                EnterTransition.None togetherWith ExitTransition.None
-                            } else {
-                                (fadeIn(tween(220)) + slideInVertically(tween(240)) { 18 }) togetherWith
-                                    fadeOut(tween(150))
-                            }
-                        },
-                        label = "tvRouteTransition",
-                    ) { _ ->
-                        CompositionLocalProvider(
-                            LocalTvLockupMenuAction provides { item ->
-                                if (item.id.isNotBlank() || item.catalogId.isNotBlank() || item.routePath.isNotBlank()) {
-                                    selectedLockupMenu = item
+                    Box(
+                        modifier = Modifier
+                            .size(1.dp)
+                            .focusRequester(contentHoldRequester)
+                            .focusProperties { canFocus = holdContentFocus || isContentLoading }
+                            .focusable(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .focusRequester(contentBodyRequester)
+                            .focusRestorer()
+                            .focusGroup(),
+                    ) {
+                        val reducedMotion = shellState.reducedMotion
+                        AnimatedContent(
+                            targetState = shellState.currentRoute,
+                            transitionSpec = {
+                                if (reducedMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    (fadeIn(tween(220)) + slideInVertically(tween(240)) { 18 }) togetherWith
+                                        fadeOut(tween(150))
                                 }
                             },
-                        ) {
-                            content()
+                            label = "tvRouteTransition",
+                        ) { _ ->
+                            CompositionLocalProvider(
+                                LocalTvLockupMenuAction provides { item ->
+                                    if (item.id.isNotBlank() || item.catalogId.isNotBlank() || item.routePath.isNotBlank()) {
+                                        selectedLockupMenu = item
+                                    }
+                                },
+                            ) {
+                                content()
+                            }
                         }
                     }
                 }

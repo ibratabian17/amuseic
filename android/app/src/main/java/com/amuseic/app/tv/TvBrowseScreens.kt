@@ -13,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -232,7 +233,9 @@ fun TvCatalogScreen(
                     text = "Nothing to show right now.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = palette.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = TvMetrics.ScreenHorizontalPadding),
+                    modifier = Modifier
+                        .padding(horizontal = TvMetrics.ScreenHorizontalPadding)
+                        .focusable(),
                 )
             }
         }
@@ -282,7 +285,10 @@ fun TvDetailScreen(
         TvCenteredMessage(title = "Error", message = error, actionLabel = "Retry", onAction = onRetry)
         return
     }
-    if (page == null) return
+    if (page == null) {
+        TvCenteredMessage(title = "Loading", message = "Fetching details…", isLoading = true)
+        return
+    }
 
     val playFocus = remember { FocusRequester() }
     var showMoreActionsDialog by rememberSaveable(page.path) { mutableStateOf(false) }
@@ -1039,7 +1045,7 @@ fun TvLibraryScreen(
             ) { _ ->
                 when {
                     isLoading && activePage == null -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().focusable(), contentAlignment = Alignment.Center) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1126,7 +1132,7 @@ fun TvLibraryScreen(
                     }
 
                     else -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().focusable(), contentAlignment = Alignment.Center) {
                             Text(
                                 text = "No items in ${selectedCategory.label}.",
                                 style = MaterialTheme.typography.bodyLarge,
