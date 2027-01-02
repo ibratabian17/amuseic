@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amuseic.app.bridge.AmuseicEngineNative
 import com.amuseic.app.bridge.AmuseicViewModel
+import com.amuseic.app.crash.CrashReporter
 import com.amuseic.app.ui.AmuseicApp
 import com.amuseic.app.ui.theme.rememberArtworkSeedColor
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,6 +29,11 @@ class TvMainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (CrashReporter.checkAndLaunchPendingNativeCrash(this, isTv = true)) {
+            finish()
+            return
+        }
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),

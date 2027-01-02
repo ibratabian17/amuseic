@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amuseic.app.bridge.AmuseicEngineNative
 import com.amuseic.app.bridge.AmuseicViewModel
+import com.amuseic.app.crash.CrashReporter
 import com.amuseic.app.ui.AmuseicApp
 import com.amuseic.app.ui.theme.AmuseicTheme
 import com.amuseic.app.ui.theme.rememberArtworkSeedColor
@@ -43,6 +44,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (CrashReporter.checkAndLaunchPendingNativeCrash(this, isTv = false)) {
+            finish()
+            return
+        }
 
         if (intent?.getStringExtra("amuseic_ui_mode")?.equals("tv", ignoreCase = true) == true) {
             startActivity(Intent(this, com.amuseic.app.tv.TvMainActivity::class.java).apply {

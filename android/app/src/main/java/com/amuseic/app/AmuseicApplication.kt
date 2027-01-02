@@ -8,7 +8,14 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 
+import com.amuseic.app.crash.CrashReporter
+
 class AmuseicApplication : Application(), ImageLoaderFactory {
+    override fun onCreate() {
+        super.onCreate()
+        CrashReporter.install(this)
+    }
+
     override fun newImageLoader(): ImageLoader {
         val uiModeManager = getSystemService(UI_MODE_SERVICE) as? UiModeManager
         val isTv = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION

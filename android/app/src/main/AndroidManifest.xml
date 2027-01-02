@@ -55,6 +55,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".crash.CrashActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":crash"
+            android:theme="@style/Theme.AMuseic.Tv" />
+
         <service
             android:name=".service.AmuseicPlaybackService"
             android:exported="false"
