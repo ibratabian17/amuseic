@@ -1,5 +1,6 @@
 package com.amuseic.app.tv
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,8 +35,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -46,6 +51,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -56,11 +63,11 @@ import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Switch
-import androidx.tv.material3.Tab
-import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import com.amuseic.app.R
 import com.amuseic.app.bridge.AmuseicUiState
+import com.amuseic.app.ui.amuseicString
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.bridge.CastStateUi
 import com.amuseic.app.bridge.LockupUi
@@ -2379,6 +2386,8 @@ private fun TvTextInputDialog(
     }
 }
 
+private enum class TvSignInMode { AppleAccount, UserToken }
+
 @Composable
 fun TvSignInDialog(
     state: AmuseicUiState,
@@ -2389,78 +2398,292 @@ fun TvSignInDialog(
     onImportToken: (String, String) -> Unit,
 ) {
     val palette = LocalTvPalette.current
-    var mode by remember { mutableIntStateOf(0) }
+    val busy = state.authBusy
+    val needs2fa = state.authNeeds2fa
+    val error = state.authError
+
+    var mode by remember { mutableStateOf(TvSignInMode.AppleAccount) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var otp by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var otpCode by remember { mutableStateOf("") }
+    var userToken by remember { mutableStateOf("") }
     var storefront by remember { mutableStateOf("") }
 
-    TvDialogContainer(onDismiss = onDismiss, width = 540.dp) {
+    val emailFocusRequester = remember { FocusRequester() }
+    val otpFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { emailFocusRequester.requestFocus() }
+    }
+    LaunchedEffect(needs2fa) {
+        if (needs2fa) {
+            runCatching { otpFocusRequester.requestFocus() }
+        }
+    }
+
+    TvDialogContainer(
+        onDismiss = {
+            if (needs2fa) {
+                otpCode = ""
+                onCancel2fa()
+            } else {
+                onDismiss()
+            }
+        },
+        width = 560.dp,
+        scrollable = true,
+    ) {
         Text(
-            text = "Sign In to Apple Music",
+            text = amuseicString(R.string.ase_web_platform_shared_ax_signin),
             style = MaterialTheme.typography.headlineSmall,
             color = palette.onSurface,
         )
 
-        TabRow(selectedTabIndex = mode) {
-            listOf("Apple Account", "User Token").forEachIndexed { idx, label ->
-                Tab(
-                    selected = mode == idx,
-                    onFocus = {},
-                    onClick = { mode = idx },
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(TvShapes.Pill)
+                .background(palette.surfaceHigh)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                TvSignInMode.AppleAccount to "Apple Account",
+                TvSignInMode.UserToken to "Media User Token",
+            ).forEach { (option, label) ->
+                val selected = mode == option
+                Surface(
+                    onClick = {
+                        if (!busy && !needs2fa) {
+                            mode = option
+                        }
+                    },
+                    enabled = !busy && !needs2fa,
+                    modifier = Modifier.weight(1f),
+                    shape = ClickableSurfaceDefaults.shape(
+                        shape = TvShapes.Pill,
+                        focusedShape = TvShapes.ButtonFocused,
+                    ),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (selected) palette.primary else Color.Transparent,
+                        contentColor = if (selected) palette.onPrimary else palette.onSurfaceVariant,
+                        focusedContainerColor = palette.focusContainer,
+                        focusedContentColor = palette.onFocusContainer,
+                    ),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+                    border = ClickableSurfaceDefaults.border(
+                        focusedBorder = Border(
+                            border = BorderStroke(2.dp, palette.focusBorder),
+                            shape = TvShapes.ButtonFocused,
+                        ),
+                    ),
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
 
-        if (state.authNeeds2fa) {
-            TvDpadTextField(value = otp, onValueChange = { otp = it }, placeholder = "6-digit 2FA Verification Code")
-        } else if (mode == 0) {
-            TvDpadTextField(value = email, onValueChange = { email = it }, placeholder = "Apple Account Email")
-            TvDpadTextField(value = password, onValueChange = { password = it }, placeholder = "Password", isPassword = true)
+        if (mode == TvSignInMode.AppleAccount) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Email",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.onSurfaceVariant,
+                )
+                TvDpadTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    placeholder = "Email",
+                    enabled = !busy && !needs2fa,
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next,
+                    focusRequester = emailFocusRequester,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Password",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TvDpadTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        placeholder = "Password",
+                        isPassword = !showPassword,
+                        enabled = !busy && !needs2fa,
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                        onAction = {
+                            if (!busy && email.isNotBlank() && password.isNotEmpty()) {
+                                onSignInAppleAccount(email, password, otpCode)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TvExpressiveIconButton(
+                        icon = if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription = if (showPassword) "Hide password" else "Show password",
+                        onClick = { if (!busy && !needs2fa) showPassword = !showPassword },
+                        size = 48.dp,
+                        iconSize = 20.dp,
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = needs2fa) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter the 6-digit verification code sent to your Apple device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.onSurfaceVariant,
+                    )
+                    TvDpadTextField(
+                        value = otpCode,
+                        onValueChange = { value ->
+                            otpCode = value.filter(Char::isDigit).take(6)
+                        },
+                        placeholder = "Verification Code",
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done,
+                        focusRequester = otpFocusRequester,
+                        onAction = {
+                            if (otpCode.isNotBlank()) onSubmit2fa(otpCode)
+                        },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TvOutlinedActionButton(
+                            text = amuseicString(R.string.ase_web_music_cancel),
+                            onClick = {
+                                otpCode = ""
+                                onCancel2fa()
+                            },
+                        )
+                        TvPrimaryButton(
+                            text = "Verify",
+                            enabled = otpCode.isNotBlank(),
+                            onClick = { onSubmit2fa(otpCode) },
+                        )
+                    }
+                }
+            }
         } else {
-            TvDpadTextField(value = token, onValueChange = { token = it }, placeholder = "media-user-token")
-            TvDpadTextField(value = storefront, onValueChange = { storefront = it }, placeholder = "Storefront (optional, e.g. us, id)")
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Media User Token",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.onSurfaceVariant,
+                )
+                TvDpadTextField(
+                    value = userToken,
+                    onValueChange = { userToken = it.replace("\n", "").replace("\r", "") },
+                    placeholder = "Media User Token",
+                    enabled = !busy,
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 4,
+                    imeAction = ImeAction.Next,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Storefront (optional, e.g. us, id)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.onSurfaceVariant,
+                )
+                TvDpadTextField(
+                    value = storefront,
+                    onValueChange = { storefront = it.lowercase().take(4) },
+                    placeholder = "Storefront (optional, e.g. us, id)",
+                    enabled = !busy,
+                    imeAction = ImeAction.Done,
+                    onAction = {
+                        if (!busy && userToken.isNotBlank()) {
+                            onImportToken(userToken, storefront)
+                        }
+                    },
+                )
+            }
         }
 
-        if (state.authError.isNotBlank()) {
+        if (error.isNotBlank()) {
             Text(
-                text = state.authError,
-                style = MaterialTheme.typography.bodyMedium,
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
                 color = palette.error,
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TvOutlinedActionButton(
-                text = "Cancel",
-                onClick = { if (state.authNeeds2fa) onCancel2fa() else onDismiss() },
-            )
-            TvPrimaryButton(
-                text = when {
-                    state.authBusy -> "Signing in…"
-                    state.authNeeds2fa -> "Verify"
-                    else -> "Continue"
-                },
-                enabled = !state.authBusy,
-                onClick = {
-                    when {
-                        state.authNeeds2fa -> onSubmit2fa(otp)
-                        mode == 0 -> onSignInAppleAccount(email, password, otp)
-                        else -> onImportToken(token, storefront)
-                    }
-                },
-            )
+        if (!needs2fa) {
+            if (busy) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ExpressiveLoadingIndicator(
+                        color = palette.primary,
+                        modifier = Modifier.size(30.dp),
+                    )
+                    Text(
+                        text = "Signing in…",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.onSurfaceVariant,
+                    )
+                }
+            } else {
+                val canSubmit = when (mode) {
+                    TvSignInMode.AppleAccount -> email.isNotBlank() && password.isNotEmpty()
+                    TvSignInMode.UserToken -> userToken.isNotBlank()
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TvOutlinedActionButton(
+                        text = amuseicString(R.string.ase_web_music_cancel),
+                        onClick = onDismiss,
+                    )
+                    TvPrimaryButton(
+                        text = amuseicString(R.string.ase_web_platform_shared_ax_signin),
+                        enabled = canSubmit,
+                        onClick = {
+                            if (mode == TvSignInMode.AppleAccount) {
+                                onSignInAppleAccount(email, password, otpCode)
+                            } else {
+                                onImportToken(userToken, storefront)
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 }

@@ -31,10 +31,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -77,6 +81,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -85,6 +90,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -1954,24 +1960,38 @@ internal fun TvDpadTextField(
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
     isPassword: Boolean = false,
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else 4,
+    keyboardType: KeyboardType = if (isPassword) KeyboardType.Password else KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Done,
+    focusRequester: FocusRequester = remember { FocusRequester() },
     onAction: (() -> Unit)? = null,
 ) {
     val palette = LocalTvPalette.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     var isFocused by remember { mutableStateOf(false) }
 
     val borderColor by animateColorAsState(
-        targetValue = if (isFocused) palette.focusBorder else palette.outline,
+        targetValue = when {
+            !enabled -> palette.outline.copy(alpha = 0.45f)
+            isFocused -> palette.focusBorder
+            else -> palette.outline
+        },
         label = "tvFieldBorder",
     )
     val bgColor by animateColorAsState(
-        targetValue = if (isFocused) palette.surfaceHighest else palette.surfaceHigh,
+        targetValue = when {
+            !enabled -> palette.surfaceHigh.copy(alpha = 0.55f)
+            isFocused -> palette.surfaceHighest
+            else -> palette.surfaceHigh
+        },
         label = "tvFieldBg",
     )
     val borderWidth by animateDpAsState(
-        targetValue = if (isFocused) 2.dp else 1.dp,
+        targetValue = if (isFocused && enabled) 2.dp else 1.dp,
         label = "tvFieldBorderW",
     )
 
@@ -1982,15 +2002,32 @@ internal fun TvDpadTextField(
             .background(bgColor)
             .border(borderWidth, borderColor, TvShapes.Control)
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type == KeyEventType.KeyDown &&
-                    (keyEvent.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
-                        keyEvent.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_ENTER)
-                ) {
-                    runCatching { focusRequester.requestFocus() }
-                    keyboard?.show()
-                    false
-                } else {
-                    false
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (keyEvent.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+                    AndroidKeyEvent.KEYCODE_ENTER,
+                    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (enabled) {
+                            runCatching { focusRequester.requestFocus() }
+                            keyboard?.show()
+                        }
+                        false
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (singleLine || !value.contains('\n')) {
+                            focusManager.moveFocus(FocusDirection.Down)
+                        } else {
+                            false
+                        }
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                        if (singleLine || !value.contains('\n')) {
+                            focusManager.moveFocus(FocusDirection.Up)
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
                 }
             }
             .padding(horizontal = 16.dp, vertical = 13.dp),
@@ -1998,14 +2035,29 @@ internal fun TvDpadTextField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            singleLine = true,
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = if (singleLine) 1 else minLines,
+            maxLines = if (singleLine) 1 else maxLines,
             visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-            textStyle = MaterialTheme.typography.titleMedium.copy(color = palette.onSurface),
+            textStyle = MaterialTheme.typography.titleMedium.copy(
+                color = if (enabled) palette.onSurface else palette.onSurface.copy(alpha = 0.55f),
+            ),
             cursorBrush = SolidColor(palette.primary),
-            keyboardOptions = KeyboardOptions(imeAction = imeAction),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = keyboardType,
+                imeAction = imeAction,
+            ),
             keyboardActions = KeyboardActions(
-                onSearch = { onAction?.invoke() },
-                onDone = { onAction?.invoke() },
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                onSearch = {
+                    keyboard?.hide()
+                    onAction?.invoke()
+                },
+                onDone = {
+                    keyboard?.hide()
+                    onAction?.invoke()
+                },
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -2013,14 +2065,14 @@ internal fun TvDpadTextField(
                 .onFocusChanged { isFocused = it.isFocused },
             decorationBox = { inner ->
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (leadingIcon != null) {
                         Icon(
                             imageVector = leadingIcon,
                             contentDescription = null,
-                            tint = if (isFocused) palette.primary else palette.onSurfaceVariant,
+                            tint = if (isFocused && enabled) palette.primary else palette.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -2029,8 +2081,8 @@ internal fun TvDpadTextField(
                             Text(
                                 text = placeholder,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = palette.onSurfaceVariant,
-                                maxLines = 1,
+                                color = palette.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.55f),
+                                maxLines = if (singleLine) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -2046,6 +2098,7 @@ internal fun TvDpadTextField(
 internal fun TvDialogContainer(
     onDismiss: () -> Unit,
     width: Dp = 500.dp,
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalTvPalette.current
@@ -2057,6 +2110,8 @@ internal fun TvDialogContainer(
     ) {
         Column(
             modifier = Modifier
+                .imePadding()
+                .padding(vertical = 20.dp)
                 .width(width)
                 .onPreviewKeyEvent { keyEvent ->
                     val code = keyEvent.nativeKeyEvent.keyCode
@@ -2090,6 +2145,7 @@ internal fun TvDialogContainer(
                 .clip(TvShapes.Dialog)
                 .background(palette.surfaceLow)
                 .border(1.dp, palette.outline, TvShapes.Dialog)
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             content = content,
