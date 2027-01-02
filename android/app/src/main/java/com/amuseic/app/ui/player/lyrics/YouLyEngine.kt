@@ -250,94 +250,19 @@ internal class YouLyEngine {
         val overlapTime = currentTime + overlapLookAhead
         val lastLinePredictiveTime = currentTime + LAST_LINE_LOOK_AHEAD_MS
 
-        val hintIdx = getLineIndexAtTime(song.lines, predictiveTime, lastActiveIndex)
-        var scanStart = max(0, (if (hintIdx >= 0) hintIdx else lastActiveIndex) - 2)
-        while (scanStart > 0 && song.lines[scanStart - 1].endTimeMs > overlapTime) {
-            scanStart--
-        }
-
-        val rawActive = ArrayList<Int>(4)
-        var maxActiveEndMs = -1.0
         val currentActiveSet = activeIndices.toHashSet()
         val lastRealIdx = song.lines.indexOfLast { !it.isMetadata && !it.isGap }
-
-        for (i in scanStart until song.lines.size) {
-            val line = song.lines[i]
-            if (line.isMetadata) continue
-            if (line.startTimeMs > predictiveTime) break
-            if (line.endTimeMs <= line.startTimeMs) continue
-
-            val isOverlappingNext = rawActive.isNotEmpty() && line.startTimeMs < maxActiveEndMs
-            val startCheck = if (isOverlappingNext && i !in currentActiveSet) overlapTime else predictiveTime
-            val nextLine = song.lines.getOrNull(i + 1)
-            val overlapsNext = nextLine != null && !nextLine.isMetadata && nextLine.startTimeMs < line.endTimeMs
-            val endCheck = when {
-                overlapsNext -> overlapTime
-                i == lastRealIdx -> lastLinePredictiveTime
-                else -> predictiveTime
-            }
-
-            if (startCheck >= line.startTimeMs && endCheck < line.endTimeMs) {
-                rawActive.add(i)
-                if (line.endTimeMs > maxActiveEndMs) maxActiveEndMs = line.endTimeMs
-            }
-        }
-
-        if (!isSeek && rawActive.isEmpty() && activeIndices.isNotEmpty()) {
-            for (prevIdx in activeIndices) {
-                val prevLine = song.lines.getOrNull(prevIdx) ?: continue
-                val nextLine = song.lines.getOrNull(prevIdx + 1)
-                val overlapsNext = nextLine != null && !nextLine.isMetadata && nextLine.startTimeMs < prevLine.endTimeMs
-                val prevEndCheck = when {
-                    overlapsNext -> overlapTime
-                    prevIdx == lastRealIdx -> lastLinePredictiveTime
-                    else -> predictiveTime
-                }
-                if (currentTime + 750.0 >= prevLine.startTimeMs && prevEndCheck < prevLine.endTimeMs) {
-                    rawActive.add(prevIdx)
-                }
-            }
-        }
-
-        if (!isSeek && rawActive.isNotEmpty() && activeIndices.isNotEmpty()) {
-            val firstCur = activeIndices.first()
-            val filtered = rawActive.filter { it == 0 || it >= firstCur }
-            rawActive.clear()
-            if (filtered.isNotEmpty()) {
-                rawActive.addAll(filtered)
-            } else {
-                rawActive.addAll(activeIndices)
-            }
-        }
-
-        if (rawActive.size >= 2 && rawActive.any { song.lines[it].hasBackgroundVocals }) {
-            val prevIdx = rawActive[rawActive.size - 2]
-            val lastIdx = rawActive.last()
-            val prevLine = song.lines[prevIdx]
-            val lastLine = song.lines[lastIdx]
-            if (lastIdx - prevIdx == 1 && (!hasActiveMainVocals(prevLine, currentTime) || !prevLine.hasBackgroundVocals || !lastLine.hasBackgroundVocals)) {
-                rawActive.clear()
-                rawActive.add(prevIdx)
-                rawActive.add(lastIdx)
-            } else {
-                rawActive.clear()
-                rawActive.add(lastIdx)
-            }
-        }
-
-        if (!isSeek && rawActive.isEmpty() && activeIndices.isNotEmpty() && predictiveTime >= song.lines.first().startTimeMs) {
-            val maxPrevEnd = activeIndices.maxOfOrNull { song.lines.getOrNull(it)?.endTimeMs ?: 0.0 } ?: 0.0
-            val lastPrevIdx = activeIndices.last()
-            val exitedGap = song.lines.getOrNull(lastPrevIdx)?.isGap == true
-            val exitedLast = lastPrevIdx == lastRealIdx
-            if (!exitedGap && !exitedLast && (predictiveTime - maxPrevEnd) < 1000.0 + scrollLookAhead) {
-                for (prevIdx in activeIndices) {
-                    if (song.lines.getOrNull(prevIdx)?.isGap == false) {
-                        rawActive.add(prevIdx)
-                    }
-                }
-            }
-        }
+        val rawActive = computeRawActiveLines(
+            lines = song.lines,
+            currentTime = currentTime,
+            predictiveTime = predictiveTime,
+            overlapTime = overlapTime,
+            lastLinePredictiveTime = lastLinePredictiveTime,
+            scrollLookAhead = scrollLookAhead,
+            isSeek = isSeek,
+            lastRealIdx = lastRealIdx,
+            currentActiveSet = currentActiveSet,
+        )
 
         if (rawActive.isNotEmpty()) {
             val rawEnd = rawActive.maxOf { song.lines[it].endTimeMs }
@@ -541,8 +466,7 @@ internal class YouLyEngine {
         prevPrimaryIdx = nextPrimary
         primaryActiveIndex = nextPrimary
 
-        var anyActiveAnim = false
-        var lifecycleChanged = prevPrimaryForVersion != nextPrimary ||
+        val lifecycleChanged = prevPrimaryForVersion != nextPrimary ||
             prevSet != activeSet ||
             prevOpenGapsSize != openGapIndices.size ||
             layoutShifts.isNotEmpty() ||
@@ -550,6 +474,150 @@ internal class YouLyEngine {
 
         val firstActive = activeIndices.firstOrNull() ?: nextPrimary
         val lastActive = activeIndices.lastOrNull() ?: nextPrimary
+
+        // Evaluate per-line state in a dedicated helper to keep tick()'s ARM32 JIT stack frame small.
+        val evalOutcome = evaluateAllLinesInTick(
+            song = song,
+            geom = geom,
+            activeSet = activeSet,
+            firstActive = firstActive,
+            lastActive = lastActive,
+            nextPrimary = nextPrimary,
+            currentTime = currentTime,
+            wordClockMs = wordClockMs,
+            wallTimeMs = wallTimeMs,
+            isSeek = isSeek,
+            lightweight = lightweight,
+            initialLifecycleChanged = lifecycleChanged,
+        )
+        if (evalOutcome.lifecycleChanged) {
+            activeVersion++
+        }
+        hasActiveAnimations = evalOutcome.anyActiveAnim
+    }
+
+    private fun computeRawActiveLines(
+        lines: List<YouLyTimedLine>,
+        currentTime: Double,
+        predictiveTime: Double,
+        overlapTime: Double,
+        lastLinePredictiveTime: Double,
+        scrollLookAhead: Double,
+        isSeek: Boolean,
+        lastRealIdx: Int,
+        currentActiveSet: Set<Int>,
+    ): ArrayList<Int> {
+        val hintIdx = getLineIndexAtTime(lines, predictiveTime, lastActiveIndex)
+        var scanStart = max(0, (if (hintIdx >= 0) hintIdx else lastActiveIndex) - 2)
+        while (scanStart > 0 && lines[scanStart - 1].endTimeMs > overlapTime) {
+            scanStart--
+        }
+
+        val rawActive = ArrayList<Int>(4)
+        var maxActiveEndMs = -1.0
+
+        for (i in scanStart until lines.size) {
+            val line = lines[i]
+            if (line.isMetadata) continue
+            if (line.startTimeMs > predictiveTime) break
+            if (line.endTimeMs <= line.startTimeMs) continue
+
+            val isOverlappingNext = rawActive.isNotEmpty() && line.startTimeMs < maxActiveEndMs
+            val startCheck = if (isOverlappingNext && i !in currentActiveSet) overlapTime else predictiveTime
+            val nextLine = lines.getOrNull(i + 1)
+            val overlapsNext = nextLine != null && !nextLine.isMetadata && nextLine.startTimeMs < line.endTimeMs
+            val endCheck = when {
+                overlapsNext -> overlapTime
+                i == lastRealIdx -> lastLinePredictiveTime
+                else -> predictiveTime
+            }
+
+            if (startCheck >= line.startTimeMs && endCheck < line.endTimeMs) {
+                rawActive.add(i)
+                if (line.endTimeMs > maxActiveEndMs) maxActiveEndMs = line.endTimeMs
+            }
+        }
+
+        if (!isSeek && rawActive.isEmpty() && activeIndices.isNotEmpty()) {
+            for (prevIdx in activeIndices) {
+                val prevLine = lines.getOrNull(prevIdx) ?: continue
+                val nextLine = lines.getOrNull(prevIdx + 1)
+                val overlapsNext = nextLine != null && !nextLine.isMetadata && nextLine.startTimeMs < prevLine.endTimeMs
+                val prevEndCheck = when {
+                    overlapsNext -> overlapTime
+                    prevIdx == lastRealIdx -> lastLinePredictiveTime
+                    else -> predictiveTime
+                }
+                if (currentTime + 750.0 >= prevLine.startTimeMs && prevEndCheck < prevLine.endTimeMs) {
+                    rawActive.add(prevIdx)
+                }
+            }
+        }
+
+        if (!isSeek && rawActive.isNotEmpty() && activeIndices.isNotEmpty()) {
+            val firstCur = activeIndices.first()
+            val filtered = rawActive.filter { it == 0 || it >= firstCur }
+            rawActive.clear()
+            if (filtered.isNotEmpty()) {
+                rawActive.addAll(filtered)
+            } else {
+                rawActive.addAll(activeIndices)
+            }
+        }
+
+        if (rawActive.size >= 2 && rawActive.any { lines[it].hasBackgroundVocals }) {
+            val prevIdx = rawActive[rawActive.size - 2]
+            val lastIdx = rawActive.last()
+            val prevLine = lines[prevIdx]
+            val lastLine = lines[lastIdx]
+            if (lastIdx - prevIdx == 1 && (!hasActiveMainVocals(prevLine, currentTime) || !prevLine.hasBackgroundVocals || !lastLine.hasBackgroundVocals)) {
+                rawActive.clear()
+                rawActive.add(prevIdx)
+                rawActive.add(lastIdx)
+            } else {
+                rawActive.clear()
+                rawActive.add(lastIdx)
+            }
+        }
+
+        if (!isSeek && rawActive.isEmpty() && activeIndices.isNotEmpty() && predictiveTime >= lines.first().startTimeMs) {
+            val maxPrevEnd = activeIndices.maxOfOrNull { lines.getOrNull(it)?.endTimeMs ?: 0.0 } ?: 0.0
+            val lastPrevIdx = activeIndices.last()
+            val exitedGap = lines.getOrNull(lastPrevIdx)?.isGap == true
+            val exitedLast = lastPrevIdx == lastRealIdx
+            if (!exitedGap && !exitedLast && (predictiveTime - maxPrevEnd) < 1000.0 + scrollLookAhead) {
+                for (prevIdx in activeIndices) {
+                    if (lines.getOrNull(prevIdx)?.isGap == false) {
+                        rawActive.add(prevIdx)
+                    }
+                }
+            }
+        }
+
+        return rawActive
+    }
+
+    private data class TickEvalOutcome(
+        val anyActiveAnim: Boolean,
+        val lifecycleChanged: Boolean,
+    )
+
+    private fun evaluateAllLinesInTick(
+        song: YouLyAssembledLyrics,
+        geom: MeasuredSongLayout,
+        activeSet: Set<Int>,
+        firstActive: Int,
+        lastActive: Int,
+        nextPrimary: Int,
+        currentTime: Double,
+        wordClockMs: Double,
+        wallTimeMs: Double,
+        isSeek: Boolean,
+        lightweight: Boolean,
+        initialLifecycleChanged: Boolean,
+    ): TickEvalOutcome {
+        var anyActiveAnim = false
+        var lifecycleChanged = initialLifecycleChanged
 
         for ((idx, line) in song.lines.withIndex()) {
             val isActive = idx in activeSet
@@ -574,71 +642,10 @@ internal class YouLyEngine {
             if (alreadySettled) continue
 
             val posClass = positionClassFor(idx, firstActive, lastActive, song.lines)
-            val scrollTy = 0.0
-
-            // Keep isGapOpen true for the entire 850ms exit window so height collapses synchronously with onLayoutShift.
             val isGapOpen = line.isGap && idx in openGapIndices
-            var gapOpacity = 0.0
-            var gapLoopScale = 1.0
-            var gapEndedScale = 0.0
-            val gapAlphas = ArrayList<Double>(3)
-
-            if (line.isGap) {
-                if (idx in openGapIndices && isActive) {
-                    anyActiveAnim = true
-                    val enterT0 = gapEnterWallMs[idx] ?: wallTimeMs
-                    val el = max(0.0, wallTimeMs - enterT0)
-                    gapOpacity = if (el <= 300.0) 0.0 else cubicBezierY(((el - 300.0) / 200.0).coerceIn(0.0, 1.0), 0.25, 0.1, 0.25, 1.0)
-                    val phase = (el % (GAP_LOOP_HALF_PERIOD_MS * 2.0)) / GAP_LOOP_HALF_PERIOD_MS
-                    val rawT = if (phase <= 1.0) phase else (2.0 - phase)
-                    val easedLoop = cubicBezierY(rawT.coerceIn(0.0, 1.0), 0.25, 0.1, 0.25, 1.0)
-                    gapLoopScale = 1.1 - 0.2 * easedLoop
-
-                    if (line.gapDots.isNotEmpty()) {
-                        val dotCount = min(3, line.gapDots.size)
-                        for (d in 0 until dotCount) {
-                            val dot = line.gapDots[d]
-                            val dDur = max(1.0, if (dot.durationMs > 0.0) dot.durationMs else (dot.endTimeMs - dot.startTimeMs))
-                            val p = ((currentTime - dot.startTimeMs) / dDur).coerceIn(0.0, 1.0)
-                            val easedDot = cubicBezierY(p, 0.0, 0.0, 0.58, 1.0)
-                            gapAlphas.add(0.35 + 0.65 * easedDot)
-                        }
-                        while (gapAlphas.size < 3) gapAlphas.add(0.35)
-                    } else {
-                        val dur = max(1.0, line.endTimeMs - line.startTimeMs)
-                        val segDur = dur / 3.0
-                        val gapPad = segDur * 0.3
-                        val sylDur = max(1.0, segDur * 0.7)
-                        for (d in 0 until 3) {
-                            val dStart = line.startTimeMs + d * segDur + gapPad
-                            val p = ((currentTime - dStart) / sylDur).coerceIn(0.0, 1.0)
-                            val easedDot = cubicBezierY(p, 0.0, 0.0, 0.58, 1.0)
-                            gapAlphas.add(0.35 + 0.65 * easedDot)
-                        }
-                    }
-                } else if (gapExitWallMs.containsKey(idx)) {
-                    val exitT0 = gapExitWallMs[idx] ?: wallTimeMs
-                    val el = max(0.0, wallTimeMs - exitT0)
-                    if (el < GAP_ENDED_DURATION_MS) {
-                        anyActiveAnim = true
-                        gapOpacity = if (el <= 500.0) 1.0 else (1.0 - ((el - 500.0) / 200.0).coerceIn(0.0, 1.0))
-                        val p = (el / GAP_ENDED_DURATION_MS).coerceIn(0.0, 1.0)
-                        val easedEnd = cubicBezierY(p, 0.25, 0.1, 0.25, 1.0)
-                        gapEndedScale = if (easedEnd < 0.35) {
-                            1.0 + 0.2 * (easedEnd / 0.35)
-                        } else {
-                            1.2 * (1.0 - ((easedEnd - 0.35) / 0.65).coerceIn(0.0, 1.0))
-                        }
-                        for (d in 0 until 3) gapAlphas.add(1.0)
-                    } else {
-                        gapExitWallMs.remove(idx)
-                        if (isGapOpen) anyActiveAnim = true
-                        lifecycleChanged = true
-                    }
-                } else if (isGapOpen) {
-                    anyActiveAnim = true
-                }
-            }
+            val gapEval = evaluateGapState(idx, line, isActive, isGapOpen, currentTime, wallTimeMs)
+            if (gapEval.anyActiveAnim) anyActiveAnim = true
+            if (gapEval.lifecycleChanged) lifecycleChanged = true
 
             var bgProg = if (idx in activeBgSet) 1.0 else 0.0
             var bgOpacity = if (idx in activeBgSet) CSS_BG_OPACITY else 0.0
@@ -658,13 +665,13 @@ internal class YouLyEngine {
                 isNoFade = isSeek,
                 isPast = nextPrimary >= 0 && idx < nextPrimary && !isActive,
                 positionClass = posClass,
-                scrollTranslateY = scrollTy,
+                scrollTranslateY = 0.0,
                 bgSiblingTranslateY = bgSiblingTy,
                 isGapOpen = isGapOpen,
-                gapOpacity = gapOpacity,
-                gapLoopScale = gapLoopScale,
-                gapEndedScale = gapEndedScale,
-                gapDotAlphas = gapAlphas,
+                gapOpacity = gapEval.opacity,
+                gapLoopScale = gapEval.loopScale,
+                gapEndedScale = gapEval.endedScale,
+                gapDotAlphas = gapEval.dotAlphas,
                 bgProgress = bgProg,
                 bgOpacity = bgOpacity,
                 hasActiveBgAnim = hasBgAnim,
@@ -694,10 +701,92 @@ internal class YouLyEngine {
             }
         }
 
-        if (lifecycleChanged) {
-            activeVersion++
+        return TickEvalOutcome(anyActiveAnim = anyActiveAnim, lifecycleChanged = lifecycleChanged)
+    }
+
+    private data class GapEvalState(
+        val opacity: Double,
+        val loopScale: Double,
+        val endedScale: Double,
+        val dotAlphas: List<Double>,
+        val anyActiveAnim: Boolean,
+        val lifecycleChanged: Boolean,
+    )
+
+    private fun evaluateGapState(
+        idx: Int,
+        line: YouLyTimedLine,
+        isActive: Boolean,
+        isGapOpen: Boolean,
+        currentTime: Double,
+        wallTimeMs: Double,
+    ): GapEvalState {
+        if (!line.isGap) {
+            return GapEvalState(0.0, 1.0, 0.0, emptyList(), anyActiveAnim = false, lifecycleChanged = false)
         }
-        hasActiveAnimations = anyActiveAnim
+        var gapOpacity = 0.0
+        var gapLoopScale = 1.0
+        var gapEndedScale = 0.0
+        val gapAlphas = ArrayList<Double>(3)
+        var anyActiveAnim = false
+        var lifecycleChanged = false
+
+        if (idx in openGapIndices && isActive) {
+            anyActiveAnim = true
+            val enterT0 = gapEnterWallMs[idx] ?: wallTimeMs
+            val el = max(0.0, wallTimeMs - enterT0)
+            gapOpacity = if (el <= 300.0) 0.0 else cubicBezierY(((el - 300.0) / 200.0).coerceIn(0.0, 1.0), 0.25, 0.1, 0.25, 1.0)
+            val phase = (el % (GAP_LOOP_HALF_PERIOD_MS * 2.0)) / GAP_LOOP_HALF_PERIOD_MS
+            val rawT = if (phase <= 1.0) phase else (2.0 - phase)
+            val easedLoop = cubicBezierY(rawT.coerceIn(0.0, 1.0), 0.25, 0.1, 0.25, 1.0)
+            gapLoopScale = 1.1 - 0.2 * easedLoop
+
+            if (line.gapDots.isNotEmpty()) {
+                val dotCount = min(3, line.gapDots.size)
+                for (d in 0 until dotCount) {
+                    val dot = line.gapDots[d]
+                    val dDur = max(1.0, if (dot.durationMs > 0.0) dot.durationMs else (dot.endTimeMs - dot.startTimeMs))
+                    val p = ((currentTime - dot.startTimeMs) / dDur).coerceIn(0.0, 1.0)
+                    val easedDot = cubicBezierY(p, 0.0, 0.0, 0.58, 1.0)
+                    gapAlphas.add(0.35 + 0.65 * easedDot)
+                }
+                while (gapAlphas.size < 3) gapAlphas.add(0.35)
+            } else {
+                val dur = max(1.0, line.endTimeMs - line.startTimeMs)
+                val segDur = dur / 3.0
+                val gapPad = segDur * 0.3
+                val sylDur = max(1.0, segDur * 0.7)
+                for (d in 0 until 3) {
+                    val dStart = line.startTimeMs + d * segDur + gapPad
+                    val p = ((currentTime - dStart) / sylDur).coerceIn(0.0, 1.0)
+                    val easedDot = cubicBezierY(p, 0.0, 0.0, 0.58, 1.0)
+                    gapAlphas.add(0.35 + 0.65 * easedDot)
+                }
+            }
+        } else if (gapExitWallMs.containsKey(idx)) {
+            val exitT0 = gapExitWallMs[idx] ?: wallTimeMs
+            val el = max(0.0, wallTimeMs - exitT0)
+            if (el < GAP_ENDED_DURATION_MS) {
+                anyActiveAnim = true
+                gapOpacity = if (el <= 500.0) 1.0 else (1.0 - ((el - 500.0) / 200.0).coerceIn(0.0, 1.0))
+                val p = (el / GAP_ENDED_DURATION_MS).coerceIn(0.0, 1.0)
+                val easedEnd = cubicBezierY(p, 0.25, 0.1, 0.25, 1.0)
+                gapEndedScale = if (easedEnd < 0.35) {
+                    1.0 + 0.2 * (easedEnd / 0.35)
+                } else {
+                    1.2 * (1.0 - ((easedEnd - 0.35) / 0.65).coerceIn(0.0, 1.0))
+                }
+                for (d in 0 until 3) gapAlphas.add(1.0)
+            } else {
+                gapExitWallMs.remove(idx)
+                if (isGapOpen) anyActiveAnim = true
+                lifecycleChanged = true
+            }
+        } else if (isGapOpen) {
+            anyActiveAnim = true
+        }
+
+        return GapEvalState(gapOpacity, gapLoopScale, gapEndedScale, gapAlphas, anyActiveAnim, lifecycleChanged)
     }
 
     private data class SpringParams(

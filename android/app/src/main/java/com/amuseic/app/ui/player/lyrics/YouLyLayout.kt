@@ -187,7 +187,65 @@ private val EmptyTrackLayout = MeasuredTrackLayout(
     hasGrowable = false,
 )
 
-internal fun measureYouLySongLayout(
+private class YouLyMeasureConfig(
+    val safeWidth: Float,
+    val safeHeight: Float,
+    val isPlainTextMode: Boolean,
+    val containerMarginHorizPx: Float,
+    val innerPadHorizPx: Float,
+    val innerPadTopPx: Float,
+    val innerPadBottomPx: Float,
+    val baseSidePadPx: Float,
+    val scrollPaddingTopPx: Float,
+    val linesColumnTopPx: Float,
+    val lineBetweenSpacingPx: Float,
+    val dualExtraInsetPx: Float,
+    val fontSizePx: Float,
+    val bgFontSizePx: Float,
+    val subFontSizePx: Float,
+    val bgSubFontSizePx: Float,
+    val sylPadX: Float,
+    val growSylPadX: Float,
+    val bgPadX: Float,
+    val bgSubPadX: Float,
+    val bgWrapPadPx: Float,
+    val mainStyleLtr: TextStyle,
+    val mainStyleRtl: TextStyle,
+    val bgStyleLtr: TextStyle,
+    val bgStyleRtl: TextStyle,
+    val subStyle: TextStyle,
+    val bgSubStyle: TextStyle,
+    val bgTransStyle: TextStyle,
+    val spaceWidthMain: Float,
+    val spaceWidthBg: Float,
+    val spaceWidthSub: Float,
+    val spaceWidthBgSub: Float,
+    val mainFadeWidth: Double,
+    val showTranslation: Boolean,
+    val showTransliteration: Boolean,
+    val lightweight: Boolean,
+    val isDualSide: Boolean,
+    val isMixedDirection: Boolean,
+    val isWordByWord: Boolean,
+)
+
+private class MainTracksResult(
+    val mainTrack: MeasuredTrackLayout,
+    val rubyTrack: MeasuredTrackLayout,
+    val translitTrack: MeasuredTrackLayout,
+    val useRtlSubrows: Boolean,
+    val hasInlinePerSylTranslit: Boolean,
+)
+
+private class BgTracksResult(
+    val bgTrack: MeasuredTrackLayout,
+    val bgRubyTrack: MeasuredTrackLayout,
+    val bgTranslitTrack: MeasuredTrackLayout,
+    val bgHasInlinePerSylTranslit: Boolean,
+)
+
+// Kept split from measureYouLySongLayout so ARM32 ART JIT doesn't hit vldr spill limits.
+private fun buildYouLyMeasureConfig(
     assembled: YouLyAssembledLyrics,
     textMeasurer: TextMeasurer,
     density: Density,
@@ -199,10 +257,10 @@ internal fun measureYouLySongLayout(
     showTransliteration: Boolean,
     isSynced: Boolean,
     lightweight: Boolean,
-    anchorTopRatio: Float = YOULY_ANCHOR_TOP_RATIO,
-    lineSpacingDp: Dp = YOULY_BETWEEN_LINE_SPACING_DP,
-    bgSpacingDp: Dp = YOULY_BG_MARGIN_TOP_DP,
-): MeasuredSongLayout {
+    anchorTopRatio: Float,
+    lineSpacingDp: Dp,
+    bgSpacingDp: Dp,
+): YouLyMeasureConfig {
     val safeWidth = max(1f, viewportWidthPx)
     val safeHeight = max(1f, viewportHeightPx)
     val isPlainTextMode = !isSynced
@@ -252,6 +310,7 @@ internal fun measureYouLySongLayout(
     val growSylPadX = max(sylPadX, ceil(fontSizePx * 0.45f))
     val bgPadX = round(bgFontSizePx * 0.25f)
     val bgSubPadX = round(bgSubFontSizePx * 0.25f)
+    val bgWrapPadPx = round(with(density) { bgSpacingDp.toPx() })
 
     val mainStyleLtr = TextStyle(
         fontFamily = fontFamily,
@@ -310,531 +369,666 @@ internal fun measureYouLySongLayout(
     val spaceWidthSub = measureTextWidth(textMeasurer, "\u00A0", subStyle)
     val spaceWidthBgSub = measureTextWidth(textMeasurer, "\u00A0", bgSubStyle)
 
-    val mainFadeWidth = 0.88 * fontSizePx.toDouble()
-    val measuredLines = ArrayList<MeasuredLineLayout>(assembled.lines.size)
+    return YouLyMeasureConfig(
+        safeWidth = safeWidth,
+        safeHeight = safeHeight,
+        isPlainTextMode = isPlainTextMode,
+        containerMarginHorizPx = containerMarginHorizPx,
+        innerPadHorizPx = innerPadHorizPx,
+        innerPadTopPx = innerPadTopPx,
+        innerPadBottomPx = innerPadBottomPx,
+        baseSidePadPx = baseSidePadPx,
+        scrollPaddingTopPx = scrollPaddingTopPx,
+        linesColumnTopPx = linesColumnTopPx,
+        lineBetweenSpacingPx = lineBetweenSpacingPx,
+        dualExtraInsetPx = dualExtraInsetPx,
+        fontSizePx = fontSizePx,
+        bgFontSizePx = bgFontSizePx,
+        subFontSizePx = subFontSizePx,
+        bgSubFontSizePx = bgSubFontSizePx,
+        sylPadX = sylPadX,
+        growSylPadX = growSylPadX,
+        bgPadX = bgPadX,
+        bgSubPadX = bgSubPadX,
+        bgWrapPadPx = bgWrapPadPx,
+        mainStyleLtr = mainStyleLtr,
+        mainStyleRtl = mainStyleRtl,
+        bgStyleLtr = bgStyleLtr,
+        bgStyleRtl = bgStyleRtl,
+        subStyle = subStyle,
+        bgSubStyle = bgSubStyle,
+        bgTransStyle = bgTransStyle,
+        spaceWidthMain = spaceWidthMain,
+        spaceWidthBg = spaceWidthBg,
+        spaceWidthSub = spaceWidthSub,
+        spaceWidthBgSub = spaceWidthBgSub,
+        mainFadeWidth = 0.88 * fontSizePx.toDouble(),
+        showTranslation = showTranslation,
+        showTransliteration = showTransliteration,
+        lightweight = lightweight,
+        isDualSide = assembled.isDualSide,
+        isMixedDirection = assembled.isMixedDirection,
+        isWordByWord = assembled.isWordByWord,
+    )
+}
 
-    var runningY = linesColumnTopPx
-    val isMixedDual = assembled.isMixedDirection && assembled.isDualSide
-
-    for (line in assembled.lines) {
-        val isRightAligned = line.singerSide == "singer-right"
-        val isSingerLeft = line.singerSide == "singer-left"
-        val originIsRight = (isRightAligned && !line.isRtl) ||
-            (line.isRtl && !isRightAligned && !isMixedDual) ||
-            (isMixedDual && line.isRtl && isRightAligned)
-        val targetRight = if (isMixedDual) {
-            isRightAligned
-        } else if (line.isRtl) {
-            !isRightAligned
-        } else {
-            isRightAligned
+private fun measureMainLineTracks(
+    line: YouLyTimedLine,
+    cfg: YouLyMeasureConfig,
+    textMeasurer: TextMeasurer,
+    mainStyle: TextStyle,
+    flowWidth: Float,
+    isRightAligned: Boolean,
+    targetRight: Boolean,
+    isJoining: Boolean,
+    lineWordByWord: Boolean,
+): MainTracksResult {
+    val mainTranslitSource = when {
+        !cfg.showTransliteration -> emptyList()
+        line.translitSyllables.isNotEmpty() -> line.translitSyllables
+        lineWordByWord && line.syllables.any { !it.isBackground && !it.romanizedText.isNullOrBlank() } -> line.syllables
+        else -> emptyList()
+    }
+    val mainTranslitSample = buildString {
+        for (s in mainTranslitSource) {
+            if (!s.isBackground) append(s.romanizedText ?: s.text)
         }
+    }.ifBlank { line.romanizedText.orEmpty() }
+    val mainTranslitIsRtl = isRtlText(mainTranslitSample)
+    val mainTranslitJoining = hasJoiningScript(mainTranslitSample) || mainTranslitIsRtl
+    val mainTranslitTargetRight = resolveSubtextRightAligned(
+        subText = mainTranslitSample,
+        isRom = true,
+        lineIsRtl = line.isRtl,
+        isRightAligned = isRightAligned,
+        isDualSide = cfg.isDualSide,
+        isMixedDirection = cfg.isMixedDirection,
+    )
 
-        val padRight20 = assembled.isDualSide && (
-            (!line.isRtl && !isRightAligned && isSingerLeft) ||
-                (!isMixedDual && line.isRtl && isRightAligned) ||
-                (isMixedDual && line.isRtl && !isRightAligned && isSingerLeft)
-            )
-        val padLeft20 = assembled.isDualSide && (
-            (!line.isRtl && isRightAligned) ||
-                (!isMixedDual && line.isRtl && !isRightAligned && isSingerLeft) ||
-                (isMixedDual && line.isRtl && isRightAligned)
-            )
-        val innerPadLeft = if (padLeft20) innerPadHorizPx + dualExtraInsetPx else innerPadHorizPx
-        val innerPadRight = if (padRight20) innerPadHorizPx + dualExtraInsetPx else innerPadHorizPx
-        val padLeft = containerMarginHorizPx + innerPadLeft
-        val padRight = containerMarginHorizPx + innerPadRight
-        val flowWidth = max(40f, safeWidth - padLeft - padRight)
+    val hasInlinePerSylTranslit = cfg.showTransliteration &&
+        lineWordByWord &&
+        !line.isRtl &&
+        !mainTranslitIsRtl &&
+        line.translitSyllables.isEmpty() &&
+        line.syllables.any { !it.isBackground && !it.romanizedText.isNullOrBlank() }
 
-        if (line.isMetadata) {
-            measuredLines.add(
-                MeasuredLineLayout(
-                    line = line,
-                    offsetTopPx = runningY,
-                    offsetHeightPx = 0f,
-                    contentWidthPx = flowWidth,
-                    containerMarginHorizPx = containerMarginHorizPx,
-                    innerPadLeftPx = innerPadHorizPx,
-                    innerPadRightPx = innerPadHorizPx,
-                    innerPadTopPx = 0f,
-                    innerPadBottomPx = 0f,
-                    lineBetweenSpacingPx = 0f,
-                    padLeftPx = baseSidePadPx,
-                    padRightPx = baseSidePadPx,
-                    isRightAligned = isRightAligned,
-                    originIsRight = originIsRight,
-                    targetRight = targetRight,
-                    isJoiningScript = false,
-                    isInterleavedRtlSubrows = false,
-                    romanizedRightAligned = targetRight,
-                    translatedRightAligned = targetRight,
-                    bgRomanizedRightAligned = targetRight,
-                    bgTranslatedRightAligned = targetRight,
-                    bgHeightPx = 0f,
-                    bgTrack = EmptyTrackLayout,
-                    bgTranslitTrack = EmptyTrackLayout,
-                    mainTrack = EmptyTrackLayout,
-                    translitTrack = EmptyTrackLayout,
-                    plainTextHeightPx = 0f,
-                    romanizedHeightPx = 0f,
-                    translatedHeightPx = 0f,
-                    bgRomanizedHeightPx = 0f,
-                    bgTranslatedHeightPx = 0f,
-                )
-            )
-            continue
-        }
+    val useRtlSubrows = cfg.showTransliteration &&
+        lineWordByWord &&
+        mainTranslitSource.isNotEmpty() &&
+        !hasInlinePerSylTranslit &&
+        (line.isRtl || mainTranslitIsRtl)
 
-        if (line.isGap) {
-            val gapH = round(fontSizePx * 1.8f)
-            measuredLines.add(
-                MeasuredLineLayout(
-                    line = line,
-                    offsetTopPx = runningY,
-                    offsetHeightPx = gapH,
-                    contentWidthPx = flowWidth,
-                    containerMarginHorizPx = containerMarginHorizPx,
-                    innerPadLeftPx = innerPadLeft,
-                    innerPadRightPx = innerPadRight,
-                    innerPadTopPx = 0f,
-                    innerPadBottomPx = 0f,
-                    lineBetweenSpacingPx = 0f,
-                    padLeftPx = padLeft,
-                    padRightPx = padRight,
-                    isRightAligned = isRightAligned,
-                    originIsRight = originIsRight,
-                    targetRight = targetRight,
-                    isJoiningScript = false,
-                    isInterleavedRtlSubrows = false,
-                    romanizedRightAligned = targetRight,
-                    translatedRightAligned = targetRight,
-                    bgRomanizedRightAligned = targetRight,
-                    bgTranslatedRightAligned = targetRight,
-                    bgHeightPx = 0f,
-                    bgTrack = EmptyTrackLayout,
-                    bgTranslitTrack = EmptyTrackLayout,
-                    mainTrack = EmptyTrackLayout,
-                    translitTrack = EmptyTrackLayout,
-                    plainTextHeightPx = 0f,
-                    romanizedHeightPx = 0f,
-                    translatedHeightPx = 0f,
-                    bgRomanizedHeightPx = 0f,
-                    bgTranslatedHeightPx = 0f,
-                )
-            )
-            continue
-        }
-
-        val isJoining = hasJoiningScript(line.text) || line.isRtl
-        val mainStyle = if (isJoining) mainStyleRtl else mainStyleLtr
-        val bgStyle = if (isJoining) bgStyleRtl else bgStyleLtr
-        val lineWordByWord = assembled.isWordByWord && !isPlainTextMode && line.syllables.isNotEmpty()
-
-        val mainTranslitSource = when {
-            !showTransliteration -> emptyList()
-            line.translitSyllables.isNotEmpty() -> line.translitSyllables
-            lineWordByWord && line.syllables.any { !it.isBackground && !it.romanizedText.isNullOrBlank() } -> line.syllables
-            else -> emptyList()
-        }
-        val mainTranslitSample = buildString {
-            for (s in mainTranslitSource) {
-                if (!s.isBackground) append(s.romanizedText ?: s.text)
-            }
-        }.ifBlank { line.romanizedText.orEmpty() }
-        val mainTranslitIsRtl = isRtlText(mainTranslitSample)
-        val mainTranslitJoining = hasJoiningScript(mainTranslitSample) || mainTranslitIsRtl
-        val mainTranslitTargetRight = resolveSubtextRightAligned(
-            subText = mainTranslitSample,
-            isRom = true,
-            lineIsRtl = line.isRtl,
-            isRightAligned = isRightAligned,
-            isDualSide = assembled.isDualSide,
-            isMixedDirection = assembled.isMixedDirection,
+    val mainTrack: MeasuredTrackLayout
+    val rubyTrack: MeasuredTrackLayout
+    val translitTrack: MeasuredTrackLayout
+    if (useRtlSubrows) {
+        val (mTrack, tTrack) = layoutInterleavedRtlTracks(
+            mainSyllables = line.syllables,
+            translitSyllables = mainTranslitSource,
+            mainStyle = mainStyle,
+            subStyle = cfg.subStyle,
+            textMeasurer = textMeasurer,
+            flowWidth = flowWidth,
+            padX = cfg.sylPadX,
+            growPadX = cfg.growSylPadX,
+            subPadX = cfg.bgSubPadX,
+            spaceWidthMain = cfg.spaceWidthMain,
+            spaceWidthSub = cfg.spaceWidthSub,
+            mainRowHeightPx = round(cfg.fontSizePx * 1.22f),
+            subRowHeightPx = round(cfg.subFontSizePx * 1.3f),
+            fontSizePx = cfg.fontSizePx,
+            subFontSizePx = cfg.subFontSizePx,
+            fadeWidth = cfg.mainFadeWidth,
+            lineStartMs = line.startTimeMs,
+            mainTargetRight = targetRight,
+            translitTargetRight = mainTranslitTargetRight,
+            mainIsRtl = line.isRtl,
+            mainIsJoining = isJoining,
+            translitIsRtl = mainTranslitIsRtl,
+            translitIsJoining = mainTranslitJoining,
+            lightweight = cfg.lightweight,
         )
-
-        val hasInlinePerSylTranslit = showTransliteration &&
-            lineWordByWord &&
-            !line.isRtl &&
-            !mainTranslitIsRtl &&
-            line.translitSyllables.isEmpty() &&
-            line.syllables.any { !it.isBackground && !it.romanizedText.isNullOrBlank() }
-
-        val useRtlSubrows = showTransliteration &&
-            lineWordByWord &&
-            mainTranslitSource.isNotEmpty() &&
-            !hasInlinePerSylTranslit &&
-            (line.isRtl || mainTranslitIsRtl)
-
-        val mainTrack: MeasuredTrackLayout
-        val rubyTrack: MeasuredTrackLayout
-        val translitTrack: MeasuredTrackLayout
-        if (useRtlSubrows) {
-            val (mTrack, tTrack) = layoutInterleavedRtlTracks(
-                mainSyllables = line.syllables,
-                translitSyllables = mainTranslitSource,
-                mainStyle = mainStyle,
-                subStyle = subStyle,
-                textMeasurer = textMeasurer,
-                flowWidth = flowWidth,
-                padX = sylPadX,
-                growPadX = growSylPadX,
-                subPadX = bgSubPadX,
-                spaceWidthMain = spaceWidthMain,
-                spaceWidthSub = spaceWidthSub,
-                mainRowHeightPx = round(fontSizePx * 1.22f),
-                subRowHeightPx = round(subFontSizePx * 1.3f),
-                fontSizePx = fontSizePx,
-                subFontSizePx = subFontSizePx,
-                fadeWidth = mainFadeWidth,
-                lineStartMs = line.startTimeMs,
-                mainTargetRight = targetRight,
-                translitTargetRight = mainTranslitTargetRight,
-                mainIsRtl = line.isRtl,
-                mainIsJoining = isJoining,
-                translitIsRtl = mainTranslitIsRtl,
-                translitIsJoining = mainTranslitJoining,
-                lightweight = lightweight,
-            )
-            mainTrack = mTrack
-            rubyTrack = EmptyTrackLayout
-            translitTrack = tTrack
-        } else if (hasInlinePerSylTranslit) {
-            val (mTrack, rTrack) = layoutMainWithInlineRuby(
+        mainTrack = mTrack
+        rubyTrack = EmptyTrackLayout
+        translitTrack = tTrack
+    } else if (hasInlinePerSylTranslit) {
+        val (mTrack, rTrack) = layoutMainWithInlineRuby(
+            syllables = line.syllables,
+            isBackground = false,
+            mainTrackId = 0,
+            rubyTrackId = 3,
+            mainStyle = mainStyle,
+            rubyStyle = cfg.subStyle,
+            rubyGapPx = round(cfg.fontSizePx * 0.06f),
+            textMeasurer = textMeasurer,
+            flowWidth = flowWidth,
+            padX = cfg.sylPadX,
+            growPadX = cfg.growSylPadX,
+            rubyPadX = cfg.bgSubPadX,
+            spaceWidthMain = cfg.spaceWidthMain,
+            spaceWidthRuby = cfg.spaceWidthSub,
+            mainRowHeightPx = round(cfg.fontSizePx * 1.22f),
+            rubyRowHeightPx = round(cfg.subFontSizePx * 1.3f),
+            fontSizePx = cfg.fontSizePx.toDouble(),
+            fadeWidth = cfg.mainFadeWidth,
+            lineStartMs = line.startTimeMs,
+            targetRight = targetRight,
+            isRtl = line.isRtl,
+            isJoiningScript = isJoining,
+            rubyIsRtl = mainTranslitIsRtl,
+            rubyIsJoining = mainTranslitJoining,
+            lightweight = cfg.lightweight,
+        )
+        mainTrack = mTrack
+        rubyTrack = rTrack
+        translitTrack = EmptyTrackLayout
+    } else {
+        mainTrack = if (lineWordByWord) {
+            layoutTrackSyllables(
                 syllables = line.syllables,
                 isBackground = false,
-                mainTrackId = 0,
-                rubyTrackId = 3,
-                mainStyle = mainStyle,
-                rubyStyle = subStyle,
-                rubyGapPx = round(fontSizePx * 0.06f),
-                textMeasurer = textMeasurer,
-                flowWidth = flowWidth,
-                padX = sylPadX,
-                growPadX = growSylPadX,
-                rubyPadX = bgSubPadX,
-                spaceWidthMain = spaceWidthMain,
-                spaceWidthRuby = spaceWidthSub,
-                mainRowHeightPx = round(fontSizePx * 1.22f),
-                rubyRowHeightPx = round(subFontSizePx * 1.3f),
-                fontSizePx = fontSizePx.toDouble(),
-                fadeWidth = mainFadeWidth,
-                lineStartMs = line.startTimeMs,
-                targetRight = targetRight,
-                isRtl = line.isRtl,
-                isJoiningScript = isJoining,
-                rubyIsRtl = mainTranslitIsRtl,
-                rubyIsJoining = mainTranslitJoining,
-                lightweight = lightweight,
-            )
-            mainTrack = mTrack
-            rubyTrack = rTrack
-            translitTrack = EmptyTrackLayout
-        } else {
-            mainTrack = if (lineWordByWord) {
-                layoutTrackSyllables(
-                    syllables = line.syllables,
-                    isBackground = false,
-                    isPronunciation = false,
-                    track = 0,
-                    style = mainStyle,
-                    rubyStyle = null,
-                    rubyGapPx = 0f,
-                    textMeasurer = textMeasurer,
-                    flowWidth = flowWidth,
-                    padX = sylPadX,
-                    growPadX = growSylPadX,
-                    spaceWidth = spaceWidthMain,
-                    rowHeightPx = round(fontSizePx * 1.22f),
-                    fontSizePx = fontSizePx.toDouble(),
-                    fadeWidth = mainFadeWidth,
-                    lineStartMs = line.startTimeMs,
-                    targetRight = targetRight,
-                    isRtl = line.isRtl,
-                    isJoiningScript = isJoining,
-                    lightweight = lightweight,
-                )
-            } else {
-                EmptyTrackLayout
-            }
-            rubyTrack = EmptyTrackLayout
-            translitTrack = if (mainTranslitSource.isNotEmpty()) {
-                layoutTrackSyllables(
-                    syllables = mainTranslitSource,
-                    isBackground = false,
-                    isPronunciation = true,
-                    track = 2,
-                    style = subStyle,
-                    rubyStyle = null,
-                    rubyGapPx = 0f,
-                    textMeasurer = textMeasurer,
-                    flowWidth = flowWidth,
-                    padX = bgSubPadX,
-                    growPadX = bgSubPadX,
-                    spaceWidth = spaceWidthSub,
-                    rowHeightPx = round(subFontSizePx * 1.3f),
-                    fontSizePx = subFontSizePx.toDouble(),
-                    fadeWidth = mainFadeWidth,
-                    lineStartMs = line.startTimeMs,
-                    targetRight = mainTranslitTargetRight,
-                    isRtl = mainTranslitIsRtl,
-                    isJoiningScript = mainTranslitJoining,
-                    lightweight = lightweight,
-                )
-            } else {
-                EmptyTrackLayout
-            }
-        }
-
-        val bgTranslitSource = when {
-            !showTransliteration || !line.hasBackgroundVocals -> emptyList()
-            line.translitSyllables.isNotEmpty() -> line.translitSyllables
-            lineWordByWord && line.syllables.any { it.isBackground && !it.romanizedText.isNullOrBlank() } -> line.syllables
-            else -> emptyList()
-        }
-        val bgTranslitSample = buildString {
-            for (s in bgTranslitSource) {
-                if (s.isBackground) append(s.romanizedText ?: s.text)
-            }
-        }.ifBlank { line.bgRomanizedText.orEmpty() }
-        val bgTranslitIsRtl = isRtlText(bgTranslitSample)
-        val bgTranslitJoining = hasJoiningScript(bgTranslitSample) || bgTranslitIsRtl
-        val bgTranslitTargetRight = resolveSubtextRightAligned(
-            subText = bgTranslitSample,
-            isRom = true,
-            lineIsRtl = line.isRtl,
-            isRightAligned = isRightAligned,
-            isDualSide = assembled.isDualSide,
-            isMixedDirection = assembled.isMixedDirection,
-        )
-        val bgHasInlinePerSylTranslit = showTransliteration &&
-            lineWordByWord &&
-            line.hasBackgroundVocals &&
-            !line.isRtl &&
-            !bgTranslitIsRtl &&
-            line.translitSyllables.isEmpty() &&
-            line.syllables.any { it.isBackground && !it.romanizedText.isNullOrBlank() }
-
-        val bgTrack: MeasuredTrackLayout
-        val bgRubyTrack: MeasuredTrackLayout
-        if (bgHasInlinePerSylTranslit) {
-            val (bTrack, brTrack) = layoutMainWithInlineRuby(
-                syllables = line.syllables,
-                isBackground = true,
-                mainTrackId = 1,
-                rubyTrackId = 4,
-                mainStyle = bgStyle,
-                rubyStyle = bgSubStyle,
-                rubyGapPx = round(bgFontSizePx * 0.06f),
-                textMeasurer = textMeasurer,
-                flowWidth = flowWidth,
-                padX = bgPadX,
-                growPadX = bgPadX,
-                rubyPadX = bgSubPadX,
-                spaceWidthMain = spaceWidthBg,
-                spaceWidthRuby = spaceWidthBgSub,
-                mainRowHeightPx = round(bgFontSizePx * 1.2f),
-                rubyRowHeightPx = round(bgSubFontSizePx * 1.3f),
-                fontSizePx = bgFontSizePx.toDouble(),
-                fadeWidth = mainFadeWidth,
-                lineStartMs = line.startTimeMs,
-                targetRight = targetRight,
-                isRtl = line.isRtl,
-                isJoiningScript = isJoining,
-                rubyIsRtl = bgTranslitIsRtl,
-                rubyIsJoining = bgTranslitJoining,
-                lightweight = lightweight,
-            )
-            bgTrack = bTrack
-            bgRubyTrack = brTrack
-        } else {
-            bgTrack = if (lineWordByWord && line.hasBackgroundVocals) {
-                layoutTrackSyllables(
-                    syllables = line.syllables,
-                    isBackground = true,
-                    isPronunciation = false,
-                    track = 1,
-                    style = bgStyle,
-                    rubyStyle = null,
-                    rubyGapPx = 0f,
-                    textMeasurer = textMeasurer,
-                    flowWidth = flowWidth,
-                    padX = bgPadX,
-                    growPadX = bgPadX,
-                    spaceWidth = spaceWidthBg,
-                    rowHeightPx = round(bgFontSizePx * 1.2f),
-                    fontSizePx = bgFontSizePx.toDouble(),
-                    fadeWidth = mainFadeWidth,
-                    lineStartMs = line.startTimeMs,
-                    targetRight = targetRight,
-                    isRtl = line.isRtl,
-                    isJoiningScript = isJoining,
-                    lightweight = true,
-                )
-            } else {
-                EmptyTrackLayout
-            }
-            bgRubyTrack = EmptyTrackLayout
-        }
-
-        val bgTranslitTrack = if (bgTranslitSource.isNotEmpty() && !bgHasInlinePerSylTranslit) {
-            layoutTrackSyllables(
-                syllables = bgTranslitSource,
-                isBackground = true,
-                isPronunciation = true,
-                track = 5,
-                style = bgSubStyle,
+                isPronunciation = false,
+                track = 0,
+                style = mainStyle,
                 rubyStyle = null,
                 rubyGapPx = 0f,
                 textMeasurer = textMeasurer,
                 flowWidth = flowWidth,
-                padX = bgSubPadX,
-                growPadX = bgSubPadX,
-                spaceWidth = spaceWidthBgSub,
-                rowHeightPx = round(bgSubFontSizePx * 1.3f),
-                fontSizePx = bgSubFontSizePx.toDouble(),
-                fadeWidth = mainFadeWidth,
+                padX = cfg.sylPadX,
+                growPadX = cfg.growSylPadX,
+                spaceWidth = cfg.spaceWidthMain,
+                rowHeightPx = round(cfg.fontSizePx * 1.22f),
+                fontSizePx = cfg.fontSizePx.toDouble(),
+                fadeWidth = cfg.mainFadeWidth,
                 lineStartMs = line.startTimeMs,
-                targetRight = bgTranslitTargetRight,
-                isRtl = bgTranslitIsRtl,
-                isJoiningScript = bgTranslitJoining,
-                lightweight = lightweight,
+                targetRight = targetRight,
+                isRtl = line.isRtl,
+                isJoiningScript = isJoining,
+                lightweight = cfg.lightweight,
             )
         } else {
             EmptyTrackLayout
         }
-
-        val subTopPadPx = round(fontSizePx * 0.2f)
-        val plainTextHeightPx = if (!lineWordByWord && line.text.isNotBlank()) {
-            measureWrappedHeight(textMeasurer, line.text, mainStyle, flowWidth)
-        } else {
-            0f
-        }
-
-        val romanizedRightAligned = resolveSubtextRightAligned(
-            subText = line.romanizedText.orEmpty(),
-            isRom = true,
-            lineIsRtl = line.isRtl,
-            isRightAligned = isRightAligned,
-            isDualSide = assembled.isDualSide,
-            isMixedDirection = assembled.isMixedDirection,
-        )
-        val translatedRightAligned = resolveSubtextRightAligned(
-            subText = line.translatedText.orEmpty(),
-            isRom = false,
-            lineIsRtl = line.isRtl,
-            isRightAligned = isRightAligned,
-            isDualSide = assembled.isDualSide,
-            isMixedDirection = assembled.isMixedDirection,
-        )
-        val bgRomanizedRightAligned = resolveSubtextRightAligned(
-            subText = line.bgRomanizedText.orEmpty(),
-            isRom = true,
-            lineIsRtl = line.isRtl,
-            isRightAligned = isRightAligned,
-            isDualSide = assembled.isDualSide,
-            isMixedDirection = assembled.isMixedDirection,
-        )
-        val bgTranslatedRightAligned = resolveSubtextRightAligned(
-            subText = line.bgTranslatedText.orEmpty(),
-            isRom = false,
-            lineIsRtl = line.isRtl,
-            isRightAligned = isRightAligned,
-            isDualSide = assembled.isDualSide,
-            isMixedDirection = assembled.isMixedDirection,
-        )
-
-        val romanizedHeightPx = if (showTransliteration && !hasInlinePerSylTranslit && translitTrack.boxes.isEmpty() && !line.romanizedText.isNullOrBlank()) {
-            measureWrappedHeight(textMeasurer, line.romanizedText, subStyle, flowWidth) + subTopPadPx
-        } else {
-            0f
-        }
-
-        val translatedHeightPx = if (showTranslation && !line.translatedText.isNullOrBlank()) {
-            measureWrappedHeight(textMeasurer, line.translatedText, subStyle, flowWidth) + subTopPadPx
-        } else {
-            0f
-        }
-
-        val bgRomanizedHeightPx = if (showTransliteration && line.hasBackgroundVocals && !bgHasInlinePerSylTranslit && bgTranslitTrack.boxes.isEmpty() && !line.bgRomanizedText.isNullOrBlank()) {
-            measureWrappedHeight(textMeasurer, line.bgRomanizedText, bgSubStyle, flowWidth)
-        } else {
-            0f
-        }
-
-        val bgTranslatedHeightPx = if (showTranslation && line.hasBackgroundVocals && !line.bgTranslatedText.isNullOrBlank()) {
-            measureWrappedHeight(textMeasurer, line.bgTranslatedText, bgTransStyle, flowWidth)
-        } else {
-            0f
-        }
-
-        val bgWrapPadPx = round(with(density) { bgSpacingDp.toPx() })
-        val bgContentH = bgTrack.totalHeightPx + bgTranslitTrack.totalHeightPx + bgRomanizedHeightPx + bgTranslatedHeightPx
-        val bgHeightPx = if (bgContentH > 0f) bgContentH + bgWrapPadPx else 0f
-
-        val separateTranslitH = if (!useRtlSubrows && translitTrack.boxes.isNotEmpty()) {
-            translitTrack.totalHeightPx + subTopPadPx
-        } else {
-            0f
-        }
-        val mainContentH = max(mainTrack.totalHeightPx, plainTextHeightPx) +
-            separateTranslitH +
-            romanizedHeightPx +
-            translatedHeightPx
-
-        val lineHeightPx = mainContentH + innerPadTopPx + innerPadBottomPx + lineBetweenSpacingPx
-
-        measuredLines.add(
-            MeasuredLineLayout(
-                line = line,
-                offsetTopPx = runningY,
-                offsetHeightPx = lineHeightPx,
-                contentWidthPx = flowWidth,
-                containerMarginHorizPx = containerMarginHorizPx,
-                innerPadLeftPx = innerPadLeft,
-                innerPadRightPx = innerPadRight,
-                innerPadTopPx = innerPadTopPx,
-                innerPadBottomPx = innerPadBottomPx,
-                lineBetweenSpacingPx = lineBetweenSpacingPx,
-                padLeftPx = padLeft,
-                padRightPx = padRight,
-                isRightAligned = isRightAligned,
-                originIsRight = originIsRight,
-                targetRight = targetRight,
-                isJoiningScript = isJoining,
-                isInterleavedRtlSubrows = useRtlSubrows,
-                romanizedRightAligned = romanizedRightAligned,
-                translatedRightAligned = translatedRightAligned,
-                bgRomanizedRightAligned = bgRomanizedRightAligned,
-                bgTranslatedRightAligned = bgTranslatedRightAligned,
-                bgHeightPx = bgHeightPx,
-                bgWrapPadPx = bgWrapPadPx,
-                bgTrack = bgTrack,
-                bgRubyTrack = bgRubyTrack,
-                bgTranslitTrack = bgTranslitTrack,
-                mainTrack = mainTrack,
-                rubyTrack = rubyTrack,
-                translitTrack = translitTrack,
-                plainTextHeightPx = plainTextHeightPx,
-                romanizedHeightPx = romanizedHeightPx,
-                translatedHeightPx = translatedHeightPx,
-                bgRomanizedHeightPx = bgRomanizedHeightPx,
-                bgTranslatedHeightPx = bgTranslatedHeightPx,
+        rubyTrack = EmptyTrackLayout
+        translitTrack = if (mainTranslitSource.isNotEmpty()) {
+            layoutTrackSyllables(
+                syllables = mainTranslitSource,
+                isBackground = false,
+                isPronunciation = true,
+                track = 2,
+                style = cfg.subStyle,
+                rubyStyle = null,
+                rubyGapPx = 0f,
+                textMeasurer = textMeasurer,
+                flowWidth = flowWidth,
+                padX = cfg.bgSubPadX,
+                growPadX = cfg.bgSubPadX,
+                spaceWidth = cfg.spaceWidthSub,
+                rowHeightPx = round(cfg.subFontSizePx * 1.3f),
+                fontSizePx = cfg.subFontSizePx.toDouble(),
+                fadeWidth = cfg.mainFadeWidth,
+                lineStartMs = line.startTimeMs,
+                targetRight = mainTranslitTargetRight,
+                isRtl = mainTranslitIsRtl,
+                isJoiningScript = mainTranslitJoining,
+                lightweight = cfg.lightweight,
             )
-        )
-        runningY += lineHeightPx
+        } else {
+            EmptyTrackLayout
+        }
     }
 
-    val scrollHeightPx = runningY + if (isPlainTextMode) round(fontSizePx * 2f) else round(safeHeight)
+    return MainTracksResult(
+        mainTrack = mainTrack,
+        rubyTrack = rubyTrack,
+        translitTrack = translitTrack,
+        useRtlSubrows = useRtlSubrows,
+        hasInlinePerSylTranslit = hasInlinePerSylTranslit,
+    )
+}
+
+private fun measureBgLineTracks(
+    line: YouLyTimedLine,
+    cfg: YouLyMeasureConfig,
+    textMeasurer: TextMeasurer,
+    bgStyle: TextStyle,
+    flowWidth: Float,
+    isRightAligned: Boolean,
+    targetRight: Boolean,
+    isJoining: Boolean,
+    lineWordByWord: Boolean,
+): BgTracksResult {
+    val bgTranslitSource = when {
+        !cfg.showTransliteration || !line.hasBackgroundVocals -> emptyList()
+        line.translitSyllables.isNotEmpty() -> line.translitSyllables
+        lineWordByWord && line.syllables.any { it.isBackground && !it.romanizedText.isNullOrBlank() } -> line.syllables
+        else -> emptyList()
+    }
+    val bgTranslitSample = buildString {
+        for (s in bgTranslitSource) {
+            if (s.isBackground) append(s.romanizedText ?: s.text)
+        }
+    }.ifBlank { line.bgRomanizedText.orEmpty() }
+    val bgTranslitIsRtl = isRtlText(bgTranslitSample)
+    val bgTranslitJoining = hasJoiningScript(bgTranslitSample) || bgTranslitIsRtl
+    val bgTranslitTargetRight = resolveSubtextRightAligned(
+        subText = bgTranslitSample,
+        isRom = true,
+        lineIsRtl = line.isRtl,
+        isRightAligned = isRightAligned,
+        isDualSide = cfg.isDualSide,
+        isMixedDirection = cfg.isMixedDirection,
+    )
+    val bgHasInlinePerSylTranslit = cfg.showTransliteration &&
+        lineWordByWord &&
+        line.hasBackgroundVocals &&
+        !line.isRtl &&
+        !bgTranslitIsRtl &&
+        line.translitSyllables.isEmpty() &&
+        line.syllables.any { it.isBackground && !it.romanizedText.isNullOrBlank() }
+
+    val bgTrack: MeasuredTrackLayout
+    val bgRubyTrack: MeasuredTrackLayout
+    if (bgHasInlinePerSylTranslit) {
+        val (bTrack, brTrack) = layoutMainWithInlineRuby(
+            syllables = line.syllables,
+            isBackground = true,
+            mainTrackId = 1,
+            rubyTrackId = 4,
+            mainStyle = bgStyle,
+            rubyStyle = cfg.bgSubStyle,
+            rubyGapPx = round(cfg.bgFontSizePx * 0.06f),
+            textMeasurer = textMeasurer,
+            flowWidth = flowWidth,
+            padX = cfg.bgPadX,
+            growPadX = cfg.bgPadX,
+            rubyPadX = cfg.bgSubPadX,
+            spaceWidthMain = cfg.spaceWidthBg,
+            spaceWidthRuby = cfg.spaceWidthBgSub,
+            mainRowHeightPx = round(cfg.bgFontSizePx * 1.2f),
+            rubyRowHeightPx = round(cfg.bgSubFontSizePx * 1.3f),
+            fontSizePx = cfg.bgFontSizePx.toDouble(),
+            fadeWidth = cfg.mainFadeWidth,
+            lineStartMs = line.startTimeMs,
+            targetRight = targetRight,
+            isRtl = line.isRtl,
+            isJoiningScript = isJoining,
+            rubyIsRtl = bgTranslitIsRtl,
+            rubyIsJoining = bgTranslitJoining,
+            lightweight = cfg.lightweight,
+        )
+        bgTrack = bTrack
+        bgRubyTrack = brTrack
+    } else {
+        bgTrack = if (lineWordByWord && line.hasBackgroundVocals) {
+            layoutTrackSyllables(
+                syllables = line.syllables,
+                isBackground = true,
+                isPronunciation = false,
+                track = 1,
+                style = bgStyle,
+                rubyStyle = null,
+                rubyGapPx = 0f,
+                textMeasurer = textMeasurer,
+                flowWidth = flowWidth,
+                padX = cfg.bgPadX,
+                growPadX = cfg.bgPadX,
+                spaceWidth = cfg.spaceWidthBg,
+                rowHeightPx = round(cfg.bgFontSizePx * 1.2f),
+                fontSizePx = cfg.bgFontSizePx.toDouble(),
+                fadeWidth = cfg.mainFadeWidth,
+                lineStartMs = line.startTimeMs,
+                targetRight = targetRight,
+                isRtl = line.isRtl,
+                isJoiningScript = isJoining,
+                lightweight = true,
+            )
+        } else {
+            EmptyTrackLayout
+        }
+        bgRubyTrack = EmptyTrackLayout
+    }
+
+    val bgTranslitTrack = if (bgTranslitSource.isNotEmpty() && !bgHasInlinePerSylTranslit) {
+        layoutTrackSyllables(
+            syllables = bgTranslitSource,
+            isBackground = true,
+            isPronunciation = true,
+            track = 5,
+            style = cfg.bgSubStyle,
+            rubyStyle = null,
+            rubyGapPx = 0f,
+            textMeasurer = textMeasurer,
+            flowWidth = flowWidth,
+            padX = cfg.bgSubPadX,
+            growPadX = cfg.bgSubPadX,
+            spaceWidth = cfg.spaceWidthBgSub,
+            rowHeightPx = round(cfg.bgSubFontSizePx * 1.3f),
+            fontSizePx = cfg.bgSubFontSizePx.toDouble(),
+            fadeWidth = cfg.mainFadeWidth,
+            lineStartMs = line.startTimeMs,
+            targetRight = bgTranslitTargetRight,
+            isRtl = bgTranslitIsRtl,
+            isJoiningScript = bgTranslitJoining,
+            lightweight = cfg.lightweight,
+        )
+    } else {
+        EmptyTrackLayout
+    }
+
+    return BgTracksResult(
+        bgTrack = bgTrack,
+        bgRubyTrack = bgRubyTrack,
+        bgTranslitTrack = bgTranslitTrack,
+        bgHasInlinePerSylTranslit = bgHasInlinePerSylTranslit,
+    )
+}
+
+private fun measureYouLyLine(
+    line: YouLyTimedLine,
+    runningY: Float,
+    cfg: YouLyMeasureConfig,
+    textMeasurer: TextMeasurer,
+): MeasuredLineLayout {
+    val isMixedDual = cfg.isMixedDirection && cfg.isDualSide
+    val isRightAligned = line.singerSide == "singer-right"
+    val isSingerLeft = line.singerSide == "singer-left"
+    val originIsRight = (isRightAligned && !line.isRtl) ||
+        (line.isRtl && !isRightAligned && !isMixedDual) ||
+        (isMixedDual && line.isRtl && isRightAligned)
+    val targetRight = if (isMixedDual) {
+        isRightAligned
+    } else if (line.isRtl) {
+        !isRightAligned
+    } else {
+        isRightAligned
+    }
+
+    val padRight20 = cfg.isDualSide && (
+        (!line.isRtl && !isRightAligned && isSingerLeft) ||
+            (!isMixedDual && line.isRtl && isRightAligned) ||
+            (isMixedDual && line.isRtl && !isRightAligned && isSingerLeft)
+        )
+    val padLeft20 = cfg.isDualSide && (
+        (!line.isRtl && isRightAligned) ||
+            (!isMixedDual && line.isRtl && !isRightAligned && isSingerLeft) ||
+            (isMixedDual && line.isRtl && isRightAligned)
+        )
+    val innerPadLeft = if (padLeft20) cfg.innerPadHorizPx + cfg.dualExtraInsetPx else cfg.innerPadHorizPx
+    val innerPadRight = if (padRight20) cfg.innerPadHorizPx + cfg.dualExtraInsetPx else cfg.innerPadHorizPx
+    val padLeft = cfg.containerMarginHorizPx + innerPadLeft
+    val padRight = cfg.containerMarginHorizPx + innerPadRight
+    val flowWidth = max(40f, cfg.safeWidth - padLeft - padRight)
+
+    if (line.isMetadata) {
+        return MeasuredLineLayout(
+            line = line,
+            offsetTopPx = runningY,
+            offsetHeightPx = 0f,
+            contentWidthPx = flowWidth,
+            containerMarginHorizPx = cfg.containerMarginHorizPx,
+            innerPadLeftPx = cfg.innerPadHorizPx,
+            innerPadRightPx = cfg.innerPadHorizPx,
+            innerPadTopPx = 0f,
+            innerPadBottomPx = 0f,
+            lineBetweenSpacingPx = 0f,
+            padLeftPx = cfg.baseSidePadPx,
+            padRightPx = cfg.baseSidePadPx,
+            isRightAligned = isRightAligned,
+            originIsRight = originIsRight,
+            targetRight = targetRight,
+            isJoiningScript = false,
+            isInterleavedRtlSubrows = false,
+            romanizedRightAligned = targetRight,
+            translatedRightAligned = targetRight,
+            bgRomanizedRightAligned = targetRight,
+            bgTranslatedRightAligned = targetRight,
+            bgHeightPx = 0f,
+            bgTrack = EmptyTrackLayout,
+            bgTranslitTrack = EmptyTrackLayout,
+            mainTrack = EmptyTrackLayout,
+            translitTrack = EmptyTrackLayout,
+            plainTextHeightPx = 0f,
+            romanizedHeightPx = 0f,
+            translatedHeightPx = 0f,
+            bgRomanizedHeightPx = 0f,
+            bgTranslatedHeightPx = 0f,
+        )
+    }
+
+    if (line.isGap) {
+        val gapH = round(cfg.fontSizePx * 1.8f)
+        return MeasuredLineLayout(
+            line = line,
+            offsetTopPx = runningY,
+            offsetHeightPx = gapH,
+            contentWidthPx = flowWidth,
+            containerMarginHorizPx = cfg.containerMarginHorizPx,
+            innerPadLeftPx = innerPadLeft,
+            innerPadRightPx = innerPadRight,
+            innerPadTopPx = 0f,
+            innerPadBottomPx = 0f,
+            lineBetweenSpacingPx = 0f,
+            padLeftPx = padLeft,
+            padRightPx = padRight,
+            isRightAligned = isRightAligned,
+            originIsRight = originIsRight,
+            targetRight = targetRight,
+            isJoiningScript = false,
+            isInterleavedRtlSubrows = false,
+            romanizedRightAligned = targetRight,
+            translatedRightAligned = targetRight,
+            bgRomanizedRightAligned = targetRight,
+            bgTranslatedRightAligned = targetRight,
+            bgHeightPx = 0f,
+            bgTrack = EmptyTrackLayout,
+            bgTranslitTrack = EmptyTrackLayout,
+            mainTrack = EmptyTrackLayout,
+            translitTrack = EmptyTrackLayout,
+            plainTextHeightPx = 0f,
+            romanizedHeightPx = 0f,
+            translatedHeightPx = 0f,
+            bgRomanizedHeightPx = 0f,
+            bgTranslatedHeightPx = 0f,
+        )
+    }
+
+    val isJoining = hasJoiningScript(line.text) || line.isRtl
+    val mainStyle = if (isJoining) cfg.mainStyleRtl else cfg.mainStyleLtr
+    val bgStyle = if (isJoining) cfg.bgStyleRtl else cfg.bgStyleLtr
+    val lineWordByWord = cfg.isWordByWord && !cfg.isPlainTextMode && line.syllables.isNotEmpty()
+
+    val mainRes = measureMainLineTracks(
+        line = line,
+        cfg = cfg,
+        textMeasurer = textMeasurer,
+        mainStyle = mainStyle,
+        flowWidth = flowWidth,
+        isRightAligned = isRightAligned,
+        targetRight = targetRight,
+        isJoining = isJoining,
+        lineWordByWord = lineWordByWord,
+    )
+    val bgRes = measureBgLineTracks(
+        line = line,
+        cfg = cfg,
+        textMeasurer = textMeasurer,
+        bgStyle = bgStyle,
+        flowWidth = flowWidth,
+        isRightAligned = isRightAligned,
+        targetRight = targetRight,
+        isJoining = isJoining,
+        lineWordByWord = lineWordByWord,
+    )
+
+    val subTopPadPx = round(cfg.fontSizePx * 0.2f)
+    val plainTextHeightPx = if (!lineWordByWord && line.text.isNotBlank()) {
+        measureWrappedHeight(textMeasurer, line.text, mainStyle, flowWidth)
+    } else {
+        0f
+    }
+
+    val romanizedRightAligned = resolveSubtextRightAligned(
+        subText = line.romanizedText.orEmpty(),
+        isRom = true,
+        lineIsRtl = line.isRtl,
+        isRightAligned = isRightAligned,
+        isDualSide = cfg.isDualSide,
+        isMixedDirection = cfg.isMixedDirection,
+    )
+    val translatedRightAligned = resolveSubtextRightAligned(
+        subText = line.translatedText.orEmpty(),
+        isRom = false,
+        lineIsRtl = line.isRtl,
+        isRightAligned = isRightAligned,
+        isDualSide = cfg.isDualSide,
+        isMixedDirection = cfg.isMixedDirection,
+    )
+    val bgRomanizedRightAligned = resolveSubtextRightAligned(
+        subText = line.bgRomanizedText.orEmpty(),
+        isRom = true,
+        lineIsRtl = line.isRtl,
+        isRightAligned = isRightAligned,
+        isDualSide = cfg.isDualSide,
+        isMixedDirection = cfg.isMixedDirection,
+    )
+    val bgTranslatedRightAligned = resolveSubtextRightAligned(
+        subText = line.bgTranslatedText.orEmpty(),
+        isRom = false,
+        lineIsRtl = line.isRtl,
+        isRightAligned = isRightAligned,
+        isDualSide = cfg.isDualSide,
+        isMixedDirection = cfg.isMixedDirection,
+    )
+
+    val romanizedHeightPx = if (cfg.showTransliteration && !mainRes.hasInlinePerSylTranslit && mainRes.translitTrack.boxes.isEmpty() && !line.romanizedText.isNullOrBlank()) {
+        measureWrappedHeight(textMeasurer, line.romanizedText, cfg.subStyle, flowWidth) + subTopPadPx
+    } else {
+        0f
+    }
+    val translatedHeightPx = if (cfg.showTranslation && !line.translatedText.isNullOrBlank()) {
+        measureWrappedHeight(textMeasurer, line.translatedText, cfg.subStyle, flowWidth) + subTopPadPx
+    } else {
+        0f
+    }
+    val bgRomanizedHeightPx = if (cfg.showTransliteration && line.hasBackgroundVocals && !bgRes.bgHasInlinePerSylTranslit && bgRes.bgTranslitTrack.boxes.isEmpty() && !line.bgRomanizedText.isNullOrBlank()) {
+        measureWrappedHeight(textMeasurer, line.bgRomanizedText, cfg.bgSubStyle, flowWidth)
+    } else {
+        0f
+    }
+    val bgTranslatedHeightPx = if (cfg.showTranslation && line.hasBackgroundVocals && !line.bgTranslatedText.isNullOrBlank()) {
+        measureWrappedHeight(textMeasurer, line.bgTranslatedText, cfg.bgTransStyle, flowWidth)
+    } else {
+        0f
+    }
+
+    val bgContentH = bgRes.bgTrack.totalHeightPx + bgRes.bgTranslitTrack.totalHeightPx + bgRomanizedHeightPx + bgTranslatedHeightPx
+    val bgHeightPx = if (bgContentH > 0f) bgContentH + cfg.bgWrapPadPx else 0f
+
+    val separateTranslitH = if (!mainRes.useRtlSubrows && mainRes.translitTrack.boxes.isNotEmpty()) {
+        mainRes.translitTrack.totalHeightPx + subTopPadPx
+    } else {
+        0f
+    }
+    val mainContentH = max(mainRes.mainTrack.totalHeightPx, plainTextHeightPx) +
+        separateTranslitH +
+        romanizedHeightPx +
+        translatedHeightPx
+
+    val lineHeightPx = mainContentH + cfg.innerPadTopPx + cfg.innerPadBottomPx + cfg.lineBetweenSpacingPx
+
+    return MeasuredLineLayout(
+        line = line,
+        offsetTopPx = runningY,
+        offsetHeightPx = lineHeightPx,
+        contentWidthPx = flowWidth,
+        containerMarginHorizPx = cfg.containerMarginHorizPx,
+        innerPadLeftPx = innerPadLeft,
+        innerPadRightPx = innerPadRight,
+        innerPadTopPx = cfg.innerPadTopPx,
+        innerPadBottomPx = cfg.innerPadBottomPx,
+        lineBetweenSpacingPx = cfg.lineBetweenSpacingPx,
+        padLeftPx = padLeft,
+        padRightPx = padRight,
+        isRightAligned = isRightAligned,
+        originIsRight = originIsRight,
+        targetRight = targetRight,
+        isJoiningScript = isJoining,
+        isInterleavedRtlSubrows = mainRes.useRtlSubrows,
+        romanizedRightAligned = romanizedRightAligned,
+        translatedRightAligned = translatedRightAligned,
+        bgRomanizedRightAligned = bgRomanizedRightAligned,
+        bgTranslatedRightAligned = bgTranslatedRightAligned,
+        bgHeightPx = bgHeightPx,
+        bgWrapPadPx = cfg.bgWrapPadPx,
+        bgTrack = bgRes.bgTrack,
+        bgRubyTrack = bgRes.bgRubyTrack,
+        bgTranslitTrack = bgRes.bgTranslitTrack,
+        mainTrack = mainRes.mainTrack,
+        rubyTrack = mainRes.rubyTrack,
+        translitTrack = mainRes.translitTrack,
+        plainTextHeightPx = plainTextHeightPx,
+        romanizedHeightPx = romanizedHeightPx,
+        translatedHeightPx = translatedHeightPx,
+        bgRomanizedHeightPx = bgRomanizedHeightPx,
+        bgTranslatedHeightPx = bgTranslatedHeightPx,
+    )
+}
+
+internal fun measureYouLySongLayout(
+    assembled: YouLyAssembledLyrics,
+    textMeasurer: TextMeasurer,
+    density: Density,
+    fontFamily: FontFamily?,
+    viewportWidthPx: Float,
+    viewportHeightPx: Float,
+    fontSizePx: Float,
+    showTranslation: Boolean,
+    showTransliteration: Boolean,
+    isSynced: Boolean,
+    lightweight: Boolean,
+    anchorTopRatio: Float = YOULY_ANCHOR_TOP_RATIO,
+    lineSpacingDp: Dp = YOULY_BETWEEN_LINE_SPACING_DP,
+    bgSpacingDp: Dp = YOULY_BG_MARGIN_TOP_DP,
+): MeasuredSongLayout {
+    val cfg = buildYouLyMeasureConfig(
+        assembled = assembled,
+        textMeasurer = textMeasurer,
+        density = density,
+        fontFamily = fontFamily,
+        viewportWidthPx = viewportWidthPx,
+        viewportHeightPx = viewportHeightPx,
+        fontSizePx = fontSizePx,
+        showTranslation = showTranslation,
+        showTransliteration = showTransliteration,
+        isSynced = isSynced,
+        lightweight = lightweight,
+        anchorTopRatio = anchorTopRatio,
+        lineSpacingDp = lineSpacingDp,
+        bgSpacingDp = bgSpacingDp,
+    )
+    val measuredLines = ArrayList<MeasuredLineLayout>(assembled.lines.size)
+    var runningY = cfg.linesColumnTopPx
+
+    for (line in assembled.lines) {
+        val measured = measureYouLyLine(line, runningY, cfg, textMeasurer)
+        measuredLines.add(measured)
+        if (!line.isMetadata && !line.isGap) {
+            runningY += measured.offsetHeightPx
+        }
+    }
+
+    val scrollHeightPx = runningY + if (cfg.isPlainTextMode) round(cfg.fontSizePx * 2f) else round(cfg.safeHeight)
     return MeasuredSongLayout(
         lines = measuredLines,
-        linesColumnTopPx = linesColumnTopPx,
+        linesColumnTopPx = cfg.linesColumnTopPx,
         scrollHeightPx = scrollHeightPx,
-        scrollPaddingTopPx = scrollPaddingTopPx,
-        fontSizePx = fontSizePx,
-        containerMarginHorizPx = containerMarginHorizPx,
-        innerPadHorizPx = innerPadHorizPx,
-        baseSidePadPx = baseSidePadPx,
-        isPlainTextMode = isPlainTextMode,
+        scrollPaddingTopPx = cfg.scrollPaddingTopPx,
+        fontSizePx = cfg.fontSizePx,
+        containerMarginHorizPx = cfg.containerMarginHorizPx,
+        innerPadHorizPx = cfg.innerPadHorizPx,
+        baseSidePadPx = cfg.baseSidePadPx,
+        isPlainTextMode = cfg.isPlainTextMode,
     )
 }
 

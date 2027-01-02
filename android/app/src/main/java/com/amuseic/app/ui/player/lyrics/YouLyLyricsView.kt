@@ -1855,196 +1855,260 @@ private fun YouLyWordFlowTrack(
         withTransform({
             if (bleedPx > 0) translate(left = bleedF, top = bleedF)
         }) {
+            // Keep per-frame draw helpers small to avoid Android 12 ARM32 ART JIT VFP register spills.
+            if (trackLayout.hasGrowable && activeOrCatching && isWordByWord && !lightweight && !isBackground) {
+                drawYouLyGrowGlowPass(
+                    lineIndex = lineIndex,
+                    trackLayout = trackLayout,
+                    engine = engine,
+                    maskCache = maskCache,
+                    fontSizePx = fontSizePx,
+                )
+            }
 
-        // BlendMode.Lighten glow pre-pass so halos don't paint over adjacent glyphs or double-stack.
-        if (trackLayout.hasGrowable && activeOrCatching && isWordByWord && !lightweight && !isBackground) {
             for (box in trackLayout.boxes) {
-                if (box.displayText.isEmpty() || !box.syllable.isGrowable || box.graphemes.isEmpty()) continue
-                val eval = engine.wordState(lineIndex, box.arrayIndex, box.track) ?: continue
-                val emphList = eval.charEmphasis
-                if (emphList.isEmpty()) continue
-                for (g in box.graphemes) {
-                    if (g.nonSpaceIdx < 0) continue
-                    val ch = emphList.getOrNull(g.nonSpaceIdx) ?: continue
-                    val glowAlpha = (ch.glowOpacity / 0.5).toFloat().coerceIn(0f, 1f)
-                    if (glowAlpha <= 0.01f) continue
-                    val tx = (ch.txEm * fontSizePx).toFloat()
-                    val ty = (ch.tyEm * fontSizePx).toFloat()
-                    val sc = ch.scale.toFloat()
-                    // Peek only during Canvas draw; prewarming populates masks off the draw pass.
-                    val glowEntry = maskCache.peekGlow(g.textLayout) ?: continue
-                    withTransform({
-                        translate(left = box.rowX + box.mainOffsetX + g.localX + tx, top = box.rowY + ty)
-                        if (sc != 1f) {
-                            scale(scaleX = sc, scaleY = sc, pivot = Offset(g.pivotX, g.pivotY))
-                        }
-                    }) {
-                        drawMaskTinted(
-                            entry = glowEntry,
-                            padPx = maskCache.padPx,
-                            filter = maskCache.glowFilter,
-                            alpha = glowAlpha * 0.5f,
-                            blendMode = BlendMode.Lighten,
-                        )
-                    }
+                if (box.displayText.isEmpty()) continue
+                val isGrow = !lightweight && !isBackground && box.syllable.isGrowable && box.graphemes.isNotEmpty()
+                val eval = if (activeOrCatching && isWordByWord) {
+                    engine.wordState(lineIndex, box.arrayIndex, box.track)
+                } else {
+                    null
+                }
+                if (isGrow) {
+                    drawYouLyGrowWord(
+                        box = box,
+                        eval = eval,
+                        maskCache = maskCache,
+                        solidCache = solidCache,
+                        alphaCache = alphaCache,
+                        fontSizePx = fontSizePx,
+                        isRtl = isRtl,
+                        activeOrCatching = activeOrCatching,
+                        isWordByWord = isWordByWord,
+                        baseColor = baseColor,
+                    )
+                } else {
+                    drawYouLyStaticWord(
+                        box = box,
+                        eval = eval,
+                        maskCache = maskCache,
+                        solidCache = solidCache,
+                        alphaCache = alphaCache,
+                        fontSizePx = fontSizePx,
+                        isRtl = isRtl,
+                        activeOrCatching = activeOrCatching,
+                        isWordByWord = isWordByWord,
+                        lightweight = lightweight,
+                        baseColor = baseColor,
+                    )
                 }
             }
         }
+    }
+}
 
-        for (box in trackLayout.boxes) {
-            if (box.displayText.isEmpty()) continue
-            val isGrow = !lightweight && !isBackground && box.syllable.isGrowable && box.graphemes.isNotEmpty()
-            val eval = if (activeOrCatching && isWordByWord) {
-                engine.wordState(lineIndex, box.arrayIndex, box.track)
-            } else {
-                null
-            }
-            val liftPx = if (!lightweight && !isGrow && eval != null) {
-                (eval.liftEm * fontSizePx).toFloat()
-            } else {
-                0f
-            }
-
-            val wordState = eval?.state ?: 0
-            val wordDimAlpha = (eval?.dimAlpha ?: 0.35).toFloat().coerceIn(0f, 1f)
-            val useSweep = activeOrCatching && isWordByWord && wordState == 1
-            val maskX = eval?.maskPosX?.toFloat() ?: 0f
-            val fadeW = (eval?.fadeWidth?.takeIf { it > 0.0 } ?: (0.88 * fontSizePx)).toFloat().coerceAtLeast(1f)
-            val rtlSweep = eval?.rtl ?: isRtl
-            val mainDrawX = box.rowX + box.mainOffsetX
-
-            val wordAlpha = if (!activeOrCatching) {
-                if (isWordByWord) 0.35f else 1f
-            } else if (!isWordByWord || wordState == 2) {
-                1f
-            } else {
-                wordDimAlpha
-            }
-
-            if (isGrow) {
-                val emphList = eval?.charEmphasis
-                val hasActiveCharTransform = activeOrCatching && emphList != null && emphList.any {
-                    it.scale != 1.0 || it.tyEm != 0.0 || it.txEm != 0.0
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawYouLyGrowGlowPass(
+    lineIndex: Int,
+    trackLayout: MeasuredTrackLayout,
+    engine: YouLyEngine,
+    maskCache: YouLyMaskCache,
+    fontSizePx: Float,
+) {
+    // BlendMode.Lighten glow pre-pass so halos don't paint over adjacent glyphs or double-stack.
+    for (box in trackLayout.boxes) {
+        if (box.displayText.isEmpty() || !box.syllable.isGrowable || box.graphemes.isEmpty()) continue
+        val eval = engine.wordState(lineIndex, box.arrayIndex, box.track) ?: continue
+        val emphList = eval.charEmphasis
+        if (emphList.isEmpty()) continue
+        for (g in box.graphemes) {
+            if (g.nonSpaceIdx < 0) continue
+            val ch = emphList.getOrNull(g.nonSpaceIdx) ?: continue
+            val glowAlpha = (ch.glowOpacity / 0.5).toFloat().coerceIn(0f, 1f)
+            if (glowAlpha <= 0.01f) continue
+            val tx = (ch.txEm * fontSizePx).toFloat()
+            val ty = (ch.tyEm * fontSizePx).toFloat()
+            val sc = ch.scale.toFloat()
+            // Peek only during Canvas draw; prewarming populates masks off the draw pass.
+            val glowEntry = maskCache.peekGlow(g.textLayout) ?: continue
+            withTransform({
+                translate(left = box.rowX + box.mainOffsetX + g.localX + tx, top = box.rowY + ty)
+                if (sc != 1f) {
+                    scale(scaleX = sc, scaleY = sc, pivot = Offset(g.pivotX, g.pivotY))
                 }
-                val wholeLayout = box.textLayout
-                if (!hasActiveCharTransform && !useSweep && wholeLayout != null) {
-                    withTransform({
-                        translate(left = mainDrawX, top = box.rowY)
-                    }) {
-                        drawText(
-                            textLayoutResult = wholeLayout,
-                            brush = solidCache.get(alphaCache.get(baseColor, wordAlpha)),
-                            topLeft = Offset.Zero,
-                            shadow = LyricsClearShadow,
-                        )
+            }) {
+                drawMaskTinted(
+                    entry = glowEntry,
+                    padPx = maskCache.padPx,
+                    filter = maskCache.glowFilter,
+                    alpha = glowAlpha * 0.5f,
+                    blendMode = BlendMode.Lighten,
+                )
+            }
+        }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawYouLyGrowWord(
+    box: MeasuredSyllableBox,
+    eval: YouLyWordEval?,
+    maskCache: YouLyMaskCache,
+    solidCache: SolidColorCache,
+    alphaCache: ColorAlphaCache,
+    fontSizePx: Float,
+    isRtl: Boolean,
+    activeOrCatching: Boolean,
+    isWordByWord: Boolean,
+    baseColor: Color,
+) {
+    val wordState = eval?.state ?: 0
+    val wordDimAlpha = (eval?.dimAlpha ?: 0.35).toFloat().coerceIn(0f, 1f)
+    val useSweep = activeOrCatching && isWordByWord && wordState == 1
+    val maskX = eval?.maskPosX?.toFloat() ?: 0f
+    val fadeW = (eval?.fadeWidth?.takeIf { it > 0.0 } ?: (0.88 * fontSizePx)).toFloat().coerceAtLeast(1f)
+    val rtlSweep = eval?.rtl ?: isRtl
+    val mainDrawX = box.rowX + box.mainOffsetX
+    val wordAlpha = when {
+        !activeOrCatching -> if (isWordByWord) 0.35f else 1f
+        !isWordByWord || wordState == 2 -> 1f
+        else -> wordDimAlpha
+    }
+
+    val emphList = eval?.charEmphasis
+    val hasActiveCharTransform = activeOrCatching && emphList != null && emphList.any {
+        it.scale != 1.0 || it.tyEm != 0.0 || it.txEm != 0.0
+    }
+    val wholeLayout = box.textLayout
+    if (!hasActiveCharTransform && !useSweep && wholeLayout != null) {
+        withTransform({
+            translate(left = mainDrawX, top = box.rowY)
+        }) {
+            drawText(
+                textLayoutResult = wholeLayout,
+                brush = solidCache.get(alphaCache.get(baseColor, wordAlpha)),
+                topLeft = Offset.Zero,
+                shadow = LyricsClearShadow,
+            )
+        }
+        return
+    }
+
+    for (g in box.graphemes) {
+        val ch = if (activeOrCatching && g.nonSpaceIdx >= 0) emphList?.getOrNull(g.nonSpaceIdx) else null
+        val tx = ((ch?.txEm ?: 0.0) * fontSizePx).toFloat()
+        val ty = ((ch?.tyEm ?: 0.0) * fontSizePx).toFloat()
+        val sc = (ch?.scale ?: 1.0).toFloat()
+        val isAnimatingGlyph = activeOrCatching && (sc != 1f || ty != 0f || tx != 0f || useSweep)
+        val cachedMask = if (isAnimatingGlyph) maskCache.peekGlyph(g.textLayout) else null
+        val gx = mainDrawX + g.localX
+
+        withTransform({
+            translate(left = gx + tx, top = box.rowY + ty)
+            if (sc != 1f) {
+                scale(scaleX = sc, scaleY = sc, pivot = Offset(g.pivotX, g.pivotY))
+            }
+        }) {
+            if (cachedMask != null) {
+                if (useSweep) {
+                    val dimColor = alphaCache.get(baseColor, wordDimAlpha)
+                    val relOffset = g.localX
+                    if (!rtlSweep) {
+                        val rightX = maskX - relOffset
+                        drawMaskGradient(cachedMask, maskCache.padPx, rightX - fadeW, rightX, baseColor, dimColor)
+                    } else {
+                        val leftX = box.widthPx - maskX - relOffset
+                        drawMaskGradient(cachedMask, maskCache.padPx, leftX, leftX + fadeW, dimColor, baseColor)
                     }
                 } else {
-                    for (g in box.graphemes) {
-                        val ch = if (activeOrCatching && g.nonSpaceIdx >= 0) emphList?.getOrNull(g.nonSpaceIdx) else null
-                        val tx = ((ch?.txEm ?: 0.0) * fontSizePx).toFloat()
-                        val ty = ((ch?.tyEm ?: 0.0) * fontSizePx).toFloat()
-                        val sc = (ch?.scale ?: 1.0).toFloat()
-                        val isAnimatingGlyph = activeOrCatching && (sc != 1f || ty != 0f || tx != 0f || useSweep)
-                        val cachedMask = if (isAnimatingGlyph) {
-                            maskCache.peekGlyph(g.textLayout)
-                        } else {
-                            null
-                        }
-                        val gx = mainDrawX + g.localX
-
-                        withTransform({
-                            translate(left = gx + tx, top = box.rowY + ty)
-                            if (sc != 1f) {
-                                scale(scaleX = sc, scaleY = sc, pivot = Offset(g.pivotX, g.pivotY))
-                            }
-                        }) {
-                            if (cachedMask != null) {
-                                if (useSweep) {
-                                    val dimColor = alphaCache.get(baseColor, wordDimAlpha)
-                                    val relOffset = g.localX
-                                    if (!rtlSweep) {
-                                        val rightX = maskX - relOffset
-                                        drawMaskGradient(cachedMask, maskCache.padPx, rightX - fadeW, rightX, baseColor, dimColor)
-                                    } else {
-                                        val leftX = box.widthPx - maskX - relOffset
-                                        drawMaskGradient(cachedMask, maskCache.padPx, leftX, leftX + fadeW, dimColor, baseColor)
-                                    }
-                                } else {
-                                    drawMaskTinted(cachedMask, maskCache.padPx, maskCache.tintCache.get(baseColor), alpha = wordAlpha)
-                                }
-                            } else {
-                                val brush = if (useSweep) {
-                                    val dimColor = alphaCache.get(baseColor, wordDimAlpha)
-                                    val relOffset = g.localX
-                                    if (!rtlSweep) {
-                                        val rightX = maskX - relOffset
-                                        SweepGradientBrush(rightX - fadeW, rightX, baseColor, dimColor)
-                                    } else {
-                                        val leftX = box.widthPx - maskX - relOffset
-                                        SweepGradientBrush(leftX, leftX + fadeW, dimColor, baseColor)
-                                    }
-                                } else {
-                                    solidCache.get(alphaCache.get(baseColor, wordAlpha))
-                                }
-                                drawText(
-                                    textLayoutResult = g.textLayout,
-                                    brush = brush,
-                                    topLeft = Offset.Zero,
-                                    shadow = LyricsClearShadow,
-                                )
-                            }
-                        }
-                    }
+                    drawMaskTinted(cachedMask, maskCache.padPx, maskCache.tintCache.get(baseColor), alpha = wordAlpha)
                 }
             } else {
-                val layout = box.textLayout
-                if (layout != null) {
-                    val isElevating = activeOrCatching && liftPx != 0f
-                    val cachedMask = if (activeOrCatching && (isElevating || useSweep)) {
-                        maskCache.peekGlyph(layout)
+                val brush = if (useSweep) {
+                    val dimColor = alphaCache.get(baseColor, wordDimAlpha)
+                    val relOffset = g.localX
+                    if (!rtlSweep) {
+                        val rightX = maskX - relOffset
+                        SweepGradientBrush(rightX - fadeW, rightX, baseColor, dimColor)
                     } else {
-                        null
+                        val leftX = box.widthPx - maskX - relOffset
+                        SweepGradientBrush(leftX, leftX + fadeW, dimColor, baseColor)
                     }
-
-                    withTransform({
-                        translate(left = mainDrawX, top = box.rowY + liftPx)
-                    }) {
-                        if (cachedMask != null) {
-                            if (useSweep) {
-                                val dimColor = alphaCache.get(baseColor, wordDimAlpha)
-                                if (!rtlSweep) {
-                                    drawMaskGradient(cachedMask, maskCache.padPx, maskX - fadeW, maskX, baseColor, dimColor)
-                                } else {
-                                    val leftX = box.widthPx - maskX
-                                    drawMaskGradient(cachedMask, maskCache.padPx, leftX, leftX + fadeW, dimColor, baseColor)
-                                }
-                            } else {
-                                drawMaskTinted(cachedMask, maskCache.padPx, maskCache.tintCache.get(baseColor), alpha = wordAlpha)
-                            }
-                        } else {
-                            val wordBrush: Brush = if (useSweep) {
-                                val dimColor = alphaCache.get(baseColor, wordDimAlpha)
-                                if (!rtlSweep) {
-                                    SweepGradientBrush(maskX - fadeW, maskX, baseColor, dimColor)
-                                } else {
-                                    val leftX = box.widthPx - maskX
-                                    SweepGradientBrush(leftX, leftX + fadeW, dimColor, baseColor)
-                                }
-                            } else {
-                                solidCache.get(alphaCache.get(baseColor, wordAlpha))
-                            }
-                            drawText(
-                                textLayoutResult = layout,
-                                brush = wordBrush,
-                                topLeft = Offset.Zero,
-                                shadow = LyricsClearShadow,
-                            )
-                        }
-                    }
+                } else {
+                    solidCache.get(alphaCache.get(baseColor, wordAlpha))
                 }
+                drawText(
+                    textLayoutResult = g.textLayout,
+                    brush = brush,
+                    topLeft = Offset.Zero,
+                    shadow = LyricsClearShadow,
+                )
             }
-
         }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawYouLyStaticWord(
+    box: MeasuredSyllableBox,
+    eval: YouLyWordEval?,
+    maskCache: YouLyMaskCache,
+    solidCache: SolidColorCache,
+    alphaCache: ColorAlphaCache,
+    fontSizePx: Float,
+    isRtl: Boolean,
+    activeOrCatching: Boolean,
+    isWordByWord: Boolean,
+    lightweight: Boolean,
+    baseColor: Color,
+) {
+    val layout = box.textLayout ?: return
+    val liftPx = if (!lightweight && eval != null) (eval.liftEm * fontSizePx).toFloat() else 0f
+    val wordState = eval?.state ?: 0
+    val wordDimAlpha = (eval?.dimAlpha ?: 0.35).toFloat().coerceIn(0f, 1f)
+    val useSweep = activeOrCatching && isWordByWord && wordState == 1
+    val maskX = eval?.maskPosX?.toFloat() ?: 0f
+    val fadeW = (eval?.fadeWidth?.takeIf { it > 0.0 } ?: (0.88 * fontSizePx)).toFloat().coerceAtLeast(1f)
+    val rtlSweep = eval?.rtl ?: isRtl
+    val mainDrawX = box.rowX + box.mainOffsetX
+    val wordAlpha = when {
+        !activeOrCatching -> if (isWordByWord) 0.35f else 1f
+        !isWordByWord || wordState == 2 -> 1f
+        else -> wordDimAlpha
+    }
+    val isElevating = activeOrCatching && liftPx != 0f
+    val cachedMask = if (activeOrCatching && (isElevating || useSweep)) maskCache.peekGlyph(layout) else null
+
+    withTransform({
+        translate(left = mainDrawX, top = box.rowY + liftPx)
+    }) {
+        if (cachedMask != null) {
+            if (useSweep) {
+                val dimColor = alphaCache.get(baseColor, wordDimAlpha)
+                if (!rtlSweep) {
+                    drawMaskGradient(cachedMask, maskCache.padPx, maskX - fadeW, maskX, baseColor, dimColor)
+                } else {
+                    val leftX = box.widthPx - maskX
+                    drawMaskGradient(cachedMask, maskCache.padPx, leftX, leftX + fadeW, dimColor, baseColor)
+                }
+            } else {
+                drawMaskTinted(cachedMask, maskCache.padPx, maskCache.tintCache.get(baseColor), alpha = wordAlpha)
+            }
+        } else {
+            val wordBrush: Brush = if (useSweep) {
+                val dimColor = alphaCache.get(baseColor, wordDimAlpha)
+                if (!rtlSweep) {
+                    SweepGradientBrush(maskX - fadeW, maskX, baseColor, dimColor)
+                } else {
+                    val leftX = box.widthPx - maskX
+                    SweepGradientBrush(leftX, leftX + fadeW, dimColor, baseColor)
+                }
+            } else {
+                solidCache.get(alphaCache.get(baseColor, wordAlpha))
+            }
+            drawText(
+                textLayoutResult = layout,
+                brush = wordBrush,
+                topLeft = Offset.Zero,
+                shadow = LyricsClearShadow,
+            )
         }
     }
 }

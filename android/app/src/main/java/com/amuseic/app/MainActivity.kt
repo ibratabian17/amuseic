@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (CrashReporter.checkAndLaunchPendingNativeCrash(this, isTv = false)) {
+        if (CrashReporter.checkAndLaunchPendingNativeCrash(this, isTv = CrashReporter.isTelevision(this))) {
             finish()
             return
         }
