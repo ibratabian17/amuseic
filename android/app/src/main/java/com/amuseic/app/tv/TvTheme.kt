@@ -8,8 +8,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.darkColorScheme as m3DarkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme as m3LightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -27,6 +29,7 @@ import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 import androidx.tv.material3.lightColorScheme
 import com.amuseic.app.ui.theme.AmuseicAccentPreset
+import com.amuseic.app.ui.theme.AmuseicColorMath
 import com.amuseic.app.ui.theme.AmuseicTheme
 import com.amuseic.app.ui.theme.InterFontFamily
 import com.amuseic.app.ui.theme.LocalIsTv
@@ -250,6 +253,7 @@ fun TvAmuseicTheme(
     dynamicColor: Boolean = false,
     increasedContrast: Boolean = false,
     reducedMotion: Boolean = false,
+    artworkSeedColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -266,41 +270,53 @@ fun TvAmuseicTheme(
         null
     }
 
+    val artworkScheme = remember(artworkSeedColor, isDark, increasedContrast) {
+        artworkSeedColor?.let { seed ->
+            AmuseicColorMath.seedColorScheme(
+                seedColor = seed,
+                isDark = isDark,
+                increasedContrast = increasedContrast,
+                baseScheme = if (isDark) m3DarkColorScheme() else m3LightColorScheme(),
+            )
+        }
+    }
+    val effectiveDynamicScheme = artworkScheme ?: dynamicScheme
+
     val preset = remember(accentPreset) { AmuseicAccentPreset.fromKey(accentPreset) }
-    val tokens = remember(preset, isDark, increasedContrast, dynamicScheme) {
+    val tokens = remember(preset, isDark, increasedContrast, effectiveDynamicScheme) {
         buildAmuseicColors(
             isDark = isDark,
             accentPreset = preset,
             increasedContrast = increasedContrast,
-            accentOverride = dynamicScheme?.primary,
+            accentOverride = effectiveDynamicScheme?.primary,
         )
     }
 
-    val palette = remember(tokens, dynamicScheme, isDark, increasedContrast) {
-        if (dynamicScheme != null) {
+    val palette = remember(tokens, effectiveDynamicScheme, isDark, increasedContrast) {
+        if (effectiveDynamicScheme != null) {
             TvPalette(
                 isDark = isDark,
-                background = dynamicScheme.background,
-                surfaceLowest = dynamicScheme.surfaceContainerLowest,
-                surfaceLow = dynamicScheme.surfaceContainerLow,
-                surface = dynamicScheme.surfaceContainer,
-                surfaceHigh = dynamicScheme.surfaceContainerHigh,
-                surfaceHighest = dynamicScheme.surfaceContainerHighest,
-                onSurface = dynamicScheme.onSurface,
-                onSurfaceVariant = dynamicScheme.onSurfaceVariant,
-                primary = dynamicScheme.primary,
-                onPrimary = dynamicScheme.onPrimary,
-                primaryContainer = dynamicScheme.primaryContainer,
-                onPrimaryContainer = dynamicScheme.onPrimaryContainer,
-                secondaryContainer = dynamicScheme.secondaryContainer,
-                onSecondaryContainer = dynamicScheme.onSecondaryContainer,
-                focusContainer = dynamicScheme.inverseSurface,
-                onFocusContainer = dynamicScheme.inverseOnSurface,
-                focusBorder = if (isDark) dynamicScheme.inverseSurface else dynamicScheme.primary,
-                focusGlow = dynamicScheme.primary.copy(alpha = if (isDark) 0.34f else 0.24f),
-                outline = if (increasedContrast) dynamicScheme.outline else dynamicScheme.outlineVariant,
-                error = dynamicScheme.error,
-                onError = dynamicScheme.onError,
+                background = effectiveDynamicScheme.background,
+                surfaceLowest = effectiveDynamicScheme.surfaceContainerLowest,
+                surfaceLow = effectiveDynamicScheme.surfaceContainerLow,
+                surface = effectiveDynamicScheme.surfaceContainer,
+                surfaceHigh = effectiveDynamicScheme.surfaceContainerHigh,
+                surfaceHighest = effectiveDynamicScheme.surfaceContainerHighest,
+                onSurface = effectiveDynamicScheme.onSurface,
+                onSurfaceVariant = effectiveDynamicScheme.onSurfaceVariant,
+                primary = effectiveDynamicScheme.primary,
+                onPrimary = effectiveDynamicScheme.onPrimary,
+                primaryContainer = effectiveDynamicScheme.primaryContainer,
+                onPrimaryContainer = effectiveDynamicScheme.onPrimaryContainer,
+                secondaryContainer = effectiveDynamicScheme.secondaryContainer,
+                onSecondaryContainer = effectiveDynamicScheme.onSecondaryContainer,
+                focusContainer = effectiveDynamicScheme.inverseSurface,
+                onFocusContainer = effectiveDynamicScheme.inverseOnSurface,
+                focusBorder = if (isDark) effectiveDynamicScheme.inverseSurface else effectiveDynamicScheme.primary,
+                focusGlow = effectiveDynamicScheme.primary.copy(alpha = if (isDark) 0.34f else 0.24f),
+                outline = if (increasedContrast) effectiveDynamicScheme.outline else effectiveDynamicScheme.outlineVariant,
+                error = effectiveDynamicScheme.error,
+                onError = effectiveDynamicScheme.onError,
                 scrimStrong = if (isDark) Color(0xEB07070B) else Color(0xD90E0E14),
                 scrimSoft = if (isDark) Color(0x8A07070B) else Color(0x660E0E14),
             )
@@ -418,6 +434,7 @@ fun TvAmuseicTheme(
         increasedContrast = increasedContrast,
         dynamicColor = dynamicColor,
         reducedMotion = reducedMotion,
+        artworkSeedColor = artworkSeedColor,
     ) {
         CompositionLocalProvider(
             LocalTvPalette provides palette,

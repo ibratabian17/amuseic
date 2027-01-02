@@ -1252,6 +1252,14 @@ private fun LazyListScope.tvSettingsAppearanceItems(
             }
         }
     }
+    item(key = "app_art_dyn") {
+        TvSettingsToggleRow(
+            title = "Dynamic Color from Now Playing",
+            subtitle = "Generate Material 3 accent and palette from the playing song's artwork",
+            checked = settings.artworkDynamicColor,
+            onToggle = { viewModel.setArtworkDynamicColor(!settings.artworkDynamicColor) },
+        )
+    }
     item(key = "app_dyn") {
         TvSettingsToggleRow(
             title = "Material You Dynamic Color",

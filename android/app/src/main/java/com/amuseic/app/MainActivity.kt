@@ -30,6 +30,7 @@ import com.amuseic.app.bridge.AmuseicEngineNative
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.ui.AmuseicApp
 import com.amuseic.app.ui.theme.AmuseicTheme
+import com.amuseic.app.ui.theme.rememberArtworkSeedColor
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.util.Locale
@@ -79,9 +80,22 @@ class MainActivity : ComponentActivity() {
                             a.accentPreset == b.accentPreset &&
                             a.increasedContrast == b.increasedContrast &&
                             a.dynamicColor == b.dynamicColor &&
+                            a.artworkDynamicColor == b.artworkDynamicColor &&
                             a.reducedMotion == b.reducedMotion
                     }
             }.collectAsStateWithLifecycle(initialValue = viewModel.uiState.value.settings)
+            val nowPlayingArt by remember(viewModel) {
+                viewModel.uiState
+                    .map { it.nowPlaying?.track?.let { t -> t.artworkUrl to t.bgColor } }
+                    .distinctUntilChanged()
+            }.collectAsStateWithLifecycle(
+                initialValue = viewModel.uiState.value.nowPlaying?.track?.let { it.artworkUrl to it.bgColor },
+            )
+            val artworkSeedColor = rememberArtworkSeedColor(
+                artworkUrl = nowPlayingArt?.first,
+                fallbackBgHex = nowPlayingArt?.second,
+                enabled = themeSettings.artworkDynamicColor,
+            )
             val appLanguage = themeSettings.appLanguage.trim()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 LaunchedEffect(appLanguage) {
@@ -142,6 +156,7 @@ class MainActivity : ComponentActivity() {
                     increasedContrast = themeSettings.increasedContrast,
                     dynamicColor = themeSettings.dynamicColor,
                     reducedMotion = themeSettings.reducedMotion,
+                    artworkSeedColor = artworkSeedColor,
                 ) {
                     AmuseicApp(viewModel = viewModel)
                 }

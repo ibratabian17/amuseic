@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amuseic.app.bridge.AmuseicEngineNative
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.ui.AmuseicApp
+import com.amuseic.app.ui.theme.rememberArtworkSeedColor
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.util.Locale
@@ -51,16 +52,30 @@ class TvMainActivity : ComponentActivity() {
                         a.accentPreset == b.accentPreset &&
                             a.colorMode == b.colorMode &&
                             a.dynamicColor == b.dynamicColor &&
+                            a.artworkDynamicColor == b.artworkDynamicColor &&
                             a.increasedContrast == b.increasedContrast &&
                             a.reducedMotion == b.reducedMotion
                     }
             }.collectAsStateWithLifecycle(initialValue = viewModel.uiState.value.settings)
+            val nowPlayingArt by remember(viewModel) {
+                viewModel.uiState
+                    .map { it.nowPlaying?.track?.let { t -> t.artworkUrl to t.bgColor } }
+                    .distinctUntilChanged()
+            }.collectAsStateWithLifecycle(
+                initialValue = viewModel.uiState.value.nowPlaying?.track?.let { it.artworkUrl to it.bgColor },
+            )
+            val artworkSeedColor = rememberArtworkSeedColor(
+                artworkUrl = nowPlayingArt?.first,
+                fallbackBgHex = nowPlayingArt?.second,
+                enabled = themeSettings.artworkDynamicColor,
+            )
             TvAmuseicTheme(
                 accentPreset = themeSettings.accentPreset,
                 colorMode = themeSettings.colorMode,
                 dynamicColor = themeSettings.dynamicColor,
                 increasedContrast = themeSettings.increasedContrast,
                 reducedMotion = themeSettings.reducedMotion,
+                artworkSeedColor = artworkSeedColor,
             ) {
                 AmuseicApp(viewModel = viewModel)
             }

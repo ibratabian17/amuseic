@@ -339,6 +339,7 @@ data class SettingsUi(
     val ambientPageTint: Boolean = true,
     val reducedMotion: Boolean = false,
     val dynamicColor: Boolean = false,
+    val artworkDynamicColor: Boolean = true,
     val downloadAudioQuality: String = "aac",
     val downloadDolbyAtmos: Boolean = false,
     val appLanguage: String = "auto",
@@ -721,6 +722,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
             recentSearchItems = parseRecentSearchHistoryJson(uiPrefs.getString("search_history_json", null).orEmpty()),
             settings = SettingsUi(
                 dynamicColor = uiPrefs.getBoolean("dynamic_color", false),
+                artworkDynamicColor = uiPrefs.getBoolean("artwork_dynamic_color", true),
                 ambientPageTint = uiPrefs.getBoolean("ambient_page_tint", true),
             ),
         ),
@@ -2109,6 +2111,11 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     fun setDynamicColor(enabled: Boolean) {
         uiPrefs.edit().putBoolean("dynamic_color", enabled).apply()
         _uiState.update { it.copy(settings = it.settings.copy(dynamicColor = enabled)) }
+    }
+
+    fun setArtworkDynamicColor(enabled: Boolean) {
+        uiPrefs.edit().putBoolean("artwork_dynamic_color", enabled).apply()
+        _uiState.update { it.copy(settings = it.settings.copy(artworkDynamicColor = enabled)) }
     }
 
     fun setAmbientPageTint(enabled: Boolean) {
@@ -4284,6 +4291,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                                     ambientPageTint = cur.ambientPageTint,
                                     reducedMotion = obj.bool("reduced_motion"),
                                     dynamicColor = cur.dynamicColor,
+                                    artworkDynamicColor = cur.artworkDynamicColor,
                                     downloadAudioQuality = obj.str("download_audio_quality").ifEmpty { "aac" },
                                     downloadDolbyAtmos = obj.bool("download_dolby_atmos"),
                                     appLanguage = obj.str("app_language").ifEmpty { "auto" },

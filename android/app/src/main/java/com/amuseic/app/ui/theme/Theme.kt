@@ -515,7 +515,7 @@ object AmuseicColorMath {
             0.7152 * srgbToLinear(color.green.toDouble()) +
             0.0722 * srgbToLinear(color.blue.toDouble())
 
-    private fun srgbToOklch(color: Color): DoubleArray {
+    internal fun srgbToOklch(color: Color): DoubleArray {
         val r = srgbToLinear(color.red.toDouble())
         val g = srgbToLinear(color.green.toDouble())
         val b = srgbToLinear(color.blue.toDouble())
@@ -533,7 +533,7 @@ object AmuseicColorMath {
         return doubleArrayOf(okL, okC, okH)
     }
 
-    private fun oklchToSrgb(okL: Double, okC: Double, okH: Double): Color {
+    internal fun oklchToSrgb(okL: Double, okC: Double, okH: Double): Color {
         val a = okC * cos(okH)
         val b = okC * sin(okH)
 
@@ -674,6 +674,95 @@ object AmuseicColorMath {
             )
         }
     }
+
+    fun seedColorScheme(
+        seedColor: Color,
+        isDark: Boolean,
+        increasedContrast: Boolean = false,
+        baseScheme: ColorScheme,
+    ): ColorScheme {
+        val lch = srgbToOklch(seedColor)
+        val isMonochrome = lch[1] < 0.03
+        val seedHue = lch[2]
+        val accentChroma = if (isMonochrome) {
+            0.015
+        } else {
+            lch[1].coerceIn(0.08, if (increasedContrast) 0.18 else 0.16)
+        }
+        val secondaryChroma = if (isMonochrome) 0.012 else (accentChroma * 0.42).coerceIn(0.035, 0.065)
+        val tertiaryHue = seedHue + 0.7853981633974483 // +45 deg analogous M3 tertiary
+        val tertiaryChroma = if (isMonochrome) 0.015 else (accentChroma * 0.85).coerceIn(0.06, 0.14)
+        val neutralChromaScale = if (isMonochrome) 0.25 else 1.0
+
+        fun tone(l: Double, c: Double, h: Double): Color = oklchToSrgb(l, c, h)
+        fun neutral(l: Double, c: Double): Color = oklchToSrgb(l, c * neutralChromaScale, seedHue)
+
+        return if (isDark) {
+            val bg = neutral(if (increasedContrast) 0.11 else 0.14, 0.014)
+            baseScheme.copy(
+                primary = tone(if (increasedContrast) 0.85 else 0.80, accentChroma, seedHue),
+                onPrimary = tone(if (increasedContrast) 0.16 else 0.21, (accentChroma * 0.7).coerceAtLeast(0.02), seedHue),
+                primaryContainer = tone(if (increasedContrast) 0.36 else 0.32, (accentChroma * 0.85).coerceAtLeast(0.02), seedHue),
+                onPrimaryContainer = tone(if (increasedContrast) 0.96 else 0.92, (accentChroma * 0.40).coerceAtLeast(0.015), seedHue),
+                secondary = tone(if (increasedContrast) 0.84 else 0.78, secondaryChroma, seedHue),
+                onSecondary = tone(0.22, secondaryChroma * 0.7, seedHue),
+                secondaryContainer = tone(0.29, secondaryChroma * 0.85, seedHue),
+                onSecondaryContainer = tone(0.92, secondaryChroma * 0.5, seedHue),
+                tertiary = tone(if (increasedContrast) 0.85 else 0.80, tertiaryChroma, tertiaryHue),
+                onTertiary = tone(0.22, tertiaryChroma * 0.6, tertiaryHue),
+                tertiaryContainer = tone(0.33, tertiaryChroma * 0.75, tertiaryHue),
+                onTertiaryContainer = tone(0.92, tertiaryChroma * 0.4, tertiaryHue),
+                background = bg,
+                onBackground = neutral(if (increasedContrast) 0.97 else 0.93, 0.010),
+                surface = bg,
+                onSurface = neutral(if (increasedContrast) 0.97 else 0.93, 0.010),
+                surfaceVariant = neutral(0.25, 0.020),
+                onSurfaceVariant = neutral(if (increasedContrast) 0.85 else 0.78, 0.022),
+                surfaceContainerLowest = neutral(0.10, 0.012),
+                surfaceContainerLow = neutral(0.17, 0.015),
+                surfaceContainer = neutral(0.20, 0.017),
+                surfaceContainerHigh = neutral(0.24, 0.019),
+                surfaceContainerHighest = neutral(0.28, 0.021),
+                outline = neutral(if (increasedContrast) 0.68 else 0.56, 0.022),
+                outlineVariant = neutral(if (increasedContrast) 0.44 else 0.32, 0.018),
+                inverseSurface = neutral(0.93, 0.010),
+                inverseOnSurface = neutral(0.17, 0.012),
+                inversePrimary = tone(0.45, accentChroma, seedHue),
+            )
+        } else {
+            val bg = neutral(if (increasedContrast) 0.99 else 0.98, 0.008)
+            baseScheme.copy(
+                primary = tone(if (increasedContrast) 0.36 else 0.44, accentChroma.coerceAtLeast(if (isMonochrome) 0.015 else 0.10), seedHue),
+                onPrimary = Color.White,
+                primaryContainer = tone(0.90, (accentChroma * 0.55).coerceAtLeast(0.015), seedHue),
+                onPrimaryContainer = tone(if (increasedContrast) 0.16 else 0.22, (accentChroma * 0.85).coerceAtLeast(0.02), seedHue),
+                secondary = tone(if (increasedContrast) 0.38 else 0.45, secondaryChroma, seedHue),
+                onSecondary = Color.White,
+                secondaryContainer = tone(0.90, secondaryChroma * 0.7, seedHue),
+                onSecondaryContainer = tone(0.22, secondaryChroma * 0.8, seedHue),
+                tertiary = tone(if (increasedContrast) 0.38 else 0.46, tertiaryChroma, tertiaryHue),
+                onTertiary = Color.White,
+                tertiaryContainer = tone(0.90, tertiaryChroma * 0.5, tertiaryHue),
+                onTertiaryContainer = tone(0.22, tertiaryChroma * 0.7, tertiaryHue),
+                background = bg,
+                onBackground = neutral(if (increasedContrast) 0.12 else 0.16, 0.014),
+                surface = bg,
+                onSurface = neutral(if (increasedContrast) 0.12 else 0.16, 0.014),
+                surfaceVariant = neutral(0.90, 0.018),
+                onSurfaceVariant = neutral(if (increasedContrast) 0.30 else 0.38, 0.022),
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = neutral(0.96, 0.010),
+                surfaceContainer = neutral(0.94, 0.012),
+                surfaceContainerHigh = neutral(0.91, 0.015),
+                surfaceContainerHighest = neutral(0.88, 0.017),
+                outline = neutral(if (increasedContrast) 0.40 else 0.52, 0.020),
+                outlineVariant = neutral(if (increasedContrast) 0.68 else 0.80, 0.015),
+                inverseSurface = neutral(0.20, 0.014),
+                inverseOnSurface = neutral(0.94, 0.010),
+                inversePrimary = tone(0.80, accentChroma, seedHue),
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -684,6 +773,7 @@ fun AmuseicTheme(
     increasedContrast: Boolean = false,
     dynamicColor: Boolean = false,
     reducedMotion: Boolean = false,
+    artworkSeedColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -695,18 +785,30 @@ fun AmuseicTheme(
         null
     }
 
-    val amuseicColors = remember(darkTheme, preset, increasedContrast, dynamicScheme) {
+    val artworkScheme = remember(artworkSeedColor, darkTheme, increasedContrast) {
+        artworkSeedColor?.let { seed ->
+            AmuseicColorMath.seedColorScheme(
+                seedColor = seed,
+                isDark = darkTheme,
+                increasedContrast = increasedContrast,
+                baseScheme = if (darkTheme) darkColorScheme() else lightColorScheme(),
+            )
+        }
+    }
+    val effectiveDynamicScheme = artworkScheme ?: dynamicScheme
+
+    val amuseicColors = remember(darkTheme, preset, increasedContrast, effectiveDynamicScheme) {
         buildAmuseicColors(
             isDark = darkTheme,
             accentPreset = preset,
             increasedContrast = increasedContrast,
-            accentOverride = dynamicScheme?.primary,
+            accentOverride = effectiveDynamicScheme?.primary,
         )
     }
 
-    val colorScheme = remember(amuseicColors, dynamicScheme) {
-        if (dynamicScheme != null) {
-            dynamicScheme
+    val colorScheme = remember(amuseicColors, effectiveDynamicScheme) {
+        if (effectiveDynamicScheme != null) {
+            effectiveDynamicScheme
         } else if (amuseicColors.isDark) {
             darkColorScheme(
                 primary = amuseicColors.accent,

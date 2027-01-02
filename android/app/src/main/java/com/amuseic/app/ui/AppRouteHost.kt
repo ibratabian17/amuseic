@@ -234,6 +234,7 @@ internal fun RouteScreenContent(
                 onColorModeChange = { mode -> viewModel.updateSettings(colorMode = mode) },
                 onAccentPresetChange = { preset -> viewModel.updateSettings(accentPreset = preset) },
                 onDynamicColorChange = viewModel::setDynamicColor,
+                onArtworkDynamicColorChange = viewModel::setArtworkDynamicColor,
                 onAmbientPageTintChange = viewModel::setAmbientPageTint,
                 onAnimatedArtChange = { v -> viewModel.updateSettings(animatedArt = v) },
                 onIncreasedContrastChange = { hc -> viewModel.updateSettings(increasedContrast = hc) },
