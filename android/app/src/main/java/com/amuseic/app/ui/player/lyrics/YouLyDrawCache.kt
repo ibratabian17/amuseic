@@ -110,22 +110,23 @@ internal class SweepGradientBrush(
 }
 
 /**
- * Alpha8 glyph & glow mask cache matching Metrolist's ClusterMaskCache:
- * eliminates Android Skia font-snapping under animated scale/translation,
- * caches BitmapShader per mask entry to avoid per-frame shader allocations,
- * and prewarms in 3ms frame-sliced batches.
+ * Alpha8 glyph and glow mask cache: eliminates Android Skia font-snapping under animated
+ * scale/translation, caches BitmapShader per mask, and prewarms in 3ms frame-sliced batches.
  */
 internal class YouLyMaskCache(
     val padPx: Float,
+    private val maxCacheBytes: Long = DEFAULT_MAX_CACHE_BYTES,
 ) {
     class MaskEntry(
         val bitmap: ImageBitmap,
         val scale: Float,
         val cachedShader: Shader?,
+        val byteSize: Long,
     )
 
-    private val glyphMap = HashMap<TextLayoutResult, MaskEntry>()
-    private val glowMap = HashMap<TextLayoutResult, MaskEntry>()
+    private val glyphMap = LinkedHashMap<TextLayoutResult, MaskEntry>(64, 0.75f, true)
+    private val glowMap = LinkedHashMap<TextLayoutResult, MaskEntry>(64, 0.75f, true)
+    private var cachedBytes: Long = 0L
     private val rasterScope = CanvasDrawScope()
     private val white = SolidColor(Color.White)
     private val glowFill = SolidColor(Color.White.copy(alpha = 0.01f))
@@ -136,7 +137,13 @@ internal class YouLyMaskCache(
 
     fun peekGlow(layout: TextLayoutResult): MaskEntry? = glowMap[layout]
 
-    fun obtainGlyph(layout: TextLayoutResult, density: Density): MaskEntry {
+    fun clear() {
+        glyphMap.clear()
+        glowMap.clear()
+        cachedBytes = 0L
+    }
+
+    fun obtainGlyph(layout: TextLayoutResult, density: Density): MaskEntry? {
         glyphMap[layout]?.let { return it }
 
         val lw = max(1f, layout.size.width + padPx * 2f)
@@ -145,7 +152,12 @@ internal class YouLyMaskCache(
         val w = ceil(lw * s).toInt().coerceIn(1, MAX_MASK_SIDE.toInt())
         val h = ceil(lh * s).toInt().coerceIn(1, MAX_MASK_SIDE.toInt())
 
-        val bmp = ImageBitmap(w, h, ImageBitmapConfig.Alpha8)
+        val bmp = try {
+            ImageBitmap(w, h, ImageBitmapConfig.Alpha8)
+        } catch (_: OutOfMemoryError) {
+            clear()
+            return null
+        }
         rasterScope.draw(density, LayoutDirection.Ltr, Canvas(bmp), Size(w.toFloat(), h.toFloat())) {
             drawRect(color = Color.Transparent, blendMode = BlendMode.Clear)
             withTransform({ scale(s, s, Offset.Zero) }) {
@@ -158,12 +170,17 @@ internal class YouLyMaskCache(
             }
         }
         val finalBmp = finalizeMask(bmp)
-        val entry = MaskEntry(finalBmp, s, finalBmp.filteredImageShader())
-        glyphMap[layout] = entry
+        val entry = MaskEntry(
+            bitmap = finalBmp,
+            scale = s,
+            cachedShader = finalBmp.filteredImageShader(),
+            byteSize = finalBmp.asAndroidBitmap().allocationByteCount.toLong().coerceAtLeast(1L),
+        )
+        putEntry(glyphMap, layout, entry)
         return entry
     }
 
-    fun obtainGlow(layout: TextLayoutResult, blurRadius: Float, density: Density): MaskEntry {
+    fun obtainGlow(layout: TextLayoutResult, blurRadius: Float, density: Density): MaskEntry? {
         glowMap[layout]?.let { return it }
 
         val lw = max(1f, layout.size.width + padPx * 2f)
@@ -174,34 +191,52 @@ internal class YouLyMaskCache(
 
         val fullW = ceil(lw).toInt().coerceIn(1, MAX_GLOW_FULL_SIDE)
         val fullH = ceil(lh).toInt().coerceIn(1, MAX_GLOW_FULL_SIDE)
-        val full = ImageBitmap(fullW, fullH, ImageBitmapConfig.Alpha8)
-        rasterScope.draw(density, LayoutDirection.Ltr, Canvas(full), Size(fullW.toFloat(), fullH.toFloat())) {
-            drawRect(color = Color.Transparent, blendMode = BlendMode.Clear)
-            drawText(
-                textLayoutResult = layout,
-                topLeft = Offset(padPx, padPx),
-                brush = glowFill,
-                shadow = Shadow(color = Color.White, offset = Offset.Zero, blurRadius = blurRadius),
-            )
+        val full = try {
+            ImageBitmap(fullW, fullH, ImageBitmapConfig.Alpha8)
+        } catch (_: OutOfMemoryError) {
+            clear()
+            return null
         }
-
-        val bmp = ImageBitmap(w, h, ImageBitmapConfig.Alpha8)
-        rasterScope.draw(density, LayoutDirection.Ltr, Canvas(bmp), Size(w.toFloat(), h.toFloat())) {
-            drawRect(color = Color.Transparent, blendMode = BlendMode.Clear)
-            withTransform({ scale(s, s, Offset.Zero) }) {
-                drawImage(
-                    image = full,
-                    srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(fullW, fullH),
-                    dstOffset = IntOffset.Zero,
-                    dstSize = IntSize(fullW, fullH),
-                    filterQuality = FilterQuality.Medium,
+        val bmp = try {
+            rasterScope.draw(density, LayoutDirection.Ltr, Canvas(full), Size(fullW.toFloat(), fullH.toFloat())) {
+                drawRect(color = Color.Transparent, blendMode = BlendMode.Clear)
+                drawText(
+                    textLayoutResult = layout,
+                    topLeft = Offset(padPx, padPx),
+                    brush = glowFill,
+                    shadow = Shadow(color = Color.White, offset = Offset.Zero, blurRadius = blurRadius),
                 )
             }
+
+            val downsampled = ImageBitmap(w, h, ImageBitmapConfig.Alpha8)
+            rasterScope.draw(density, LayoutDirection.Ltr, Canvas(downsampled), Size(w.toFloat(), h.toFloat())) {
+                drawRect(color = Color.Transparent, blendMode = BlendMode.Clear)
+                withTransform({ scale(s, s, Offset.Zero) }) {
+                    drawImage(
+                        image = full,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(fullW, fullH),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(fullW, fullH),
+                        filterQuality = FilterQuality.Medium,
+                    )
+                }
+            }
+            downsampled
+        } catch (_: OutOfMemoryError) {
+            clear()
+            return null
+        } finally {
+            full.asAndroidBitmap().takeIf { !it.isRecycled }?.recycle()
         }
         val finalBmp = finalizeMask(bmp)
-        val entry = MaskEntry(finalBmp, s, null)
-        glowMap[layout] = entry
+        val entry = MaskEntry(
+            bitmap = finalBmp,
+            scale = s,
+            cachedShader = null,
+            byteSize = finalBmp.asAndroidBitmap().allocationByteCount.toLong().coerceAtLeast(1L),
+        )
+        putEntry(glowMap, layout, entry)
         return entry
     }
 
@@ -217,29 +252,57 @@ internal class YouLyMaskCache(
                 mark = TimeSource.Monotonic.markNow()
             }
         }
-        suspend fun prewarmTrack(track: MeasuredTrackLayout, withGlow: Boolean) {
+        suspend fun prewarmTrack(track: MeasuredTrackLayout, withGlow: Boolean): Boolean {
             for (box in track.boxes) {
                 if (box.syllable.isGrowable && box.graphemes.isNotEmpty()) {
                     for (g in box.graphemes) {
                         if (!glyphMap.containsKey(g.textLayout)) {
-                            obtainGlyph(g.textLayout, density)
+                            if (obtainGlyph(g.textLayout, density) == null) return false
                             yieldIfOverBudget()
                         }
                         if (withGlow && !g.isSpace && !glowMap.containsKey(g.textLayout)) {
-                            obtainGlow(g.textLayout, glowBlurPx, density)
+                            if (obtainGlow(g.textLayout, glowBlurPx, density) == null) return false
                             yieldIfOverBudget()
                         }
                     }
                 } else if (box.textLayout != null && !glyphMap.containsKey(box.textLayout)) {
-                    obtainGlyph(box.textLayout, density)
+                    if (obtainGlyph(box.textLayout, density) == null) return false
                     yieldIfOverBudget()
                 }
             }
+            return true
         }
-        prewarmTrack(lineLayout.mainTrack, withGlow = true)
-        prewarmTrack(lineLayout.bgTrack, withGlow = false)
-        prewarmTrack(lineLayout.rubyTrack, withGlow = false)
+        if (!prewarmTrack(lineLayout.mainTrack, withGlow = true)) return
+        if (!prewarmTrack(lineLayout.bgTrack, withGlow = false)) return
+        if (!prewarmTrack(lineLayout.rubyTrack, withGlow = false)) return
         prewarmTrack(lineLayout.translitTrack, withGlow = false)
+    }
+
+    private fun putEntry(
+        map: LinkedHashMap<TextLayoutResult, MaskEntry>,
+        key: TextLayoutResult,
+        entry: MaskEntry,
+    ) {
+        map.put(key, entry)?.let { previous ->
+            cachedBytes = (cachedBytes - previous.byteSize).coerceAtLeast(0L)
+        }
+        cachedBytes += entry.byteSize
+        evictIfNeeded()
+    }
+
+    private fun evictIfNeeded() {
+        while (cachedBytes > maxCacheBytes) {
+            val removed = removeOldest(glowMap) ?: removeOldest(glyphMap) ?: break
+            cachedBytes = (cachedBytes - removed.byteSize).coerceAtLeast(0L)
+        }
+    }
+
+    private fun removeOldest(map: LinkedHashMap<TextLayoutResult, MaskEntry>): MaskEntry? {
+        val iterator = map.entries.iterator()
+        if (!iterator.hasNext()) return null
+        val entry = iterator.next().value
+        iterator.remove()
+        return entry
     }
 
     private fun finalizeMask(bmp: ImageBitmap): ImageBitmap {
@@ -251,6 +314,7 @@ internal class YouLyMaskCache(
         } catch (_: OutOfMemoryError) {
             return bmp
         } ?: return bmp
+        src.recycle()
         copy.prepareToDraw()
         return copy.asImageBitmap()
     }
@@ -260,6 +324,7 @@ internal class YouLyMaskCache(
         const val GLOW_RASTER_SCALE = 0.5f
         const val MAX_MASK_SIDE = 2048f
         const val MAX_GLOW_FULL_SIDE = 4096
+        const val DEFAULT_MAX_CACHE_BYTES = 16L * 1024L * 1024L
     }
 }
 

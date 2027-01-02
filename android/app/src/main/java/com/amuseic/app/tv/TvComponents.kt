@@ -45,14 +45,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -120,6 +121,7 @@ import com.amuseic.app.bridge.ShelfUi
 import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.isMusicVideoKind
 import com.amuseic.app.bridge.parseHexColor
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.AnimatedArtworkVideo
 import com.amuseic.app.ui.components.ExpressiveLoadingIndicator
@@ -446,7 +448,7 @@ internal fun TvMediaShelf(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(TvMetrics.CardHorizontalSpacing),
                 ) {
-                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_hero_${it.id}_$idx" }) { _, item ->
+                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_hero_${it.id}_$idx" }, contentType = { _, _ -> "hero" }) { _, item ->
                         TvHeroShelfCard(
                             item = item,
                             animatedArtEnabled = animatedArtEnabled,
@@ -467,7 +469,7 @@ internal fun TvMediaShelf(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(TvMetrics.CardHorizontalSpacing),
                 ) {
-                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_swoosh_${it.id}_$idx" }) { _, item ->
+                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_swoosh_${it.id}_$idx" }, contentType = { _, _ -> "swoosh" }) { _, item ->
                         TvPowerSwooshCard(
                             item = item,
                             animatedArtEnabled = animatedArtEnabled,
@@ -488,7 +490,7 @@ internal fun TvMediaShelf(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(TvMetrics.CardHorizontalSpacing),
                 ) {
-                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_poster_${it.id}_$idx" }) { _, item ->
+                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_poster_${it.id}_$idx" }, contentType = { _, _ -> "poster" }) { _, item ->
                         TvConcertPosterCard(
                             item = item,
                             onFocused = { onItemFocused?.invoke(item) },
@@ -508,7 +510,7 @@ internal fun TvMediaShelf(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_top_${it.id}_$idx" }) { _, item ->
+                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_top_${it.id}_$idx" }, contentType = { _, _ -> "top" }) { _, item ->
                         TvTopSearchCard(
                             item = item,
                             onClick = { onOpenLockup(item) },
@@ -521,7 +523,8 @@ internal fun TvMediaShelf(
                     modifier = Modifier.padding(start = startPadding, end = endPadding),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    shelf.items.chunked(4).forEach { rowItems ->
+                    val rows = remember(shelf.items) { shelf.items.chunked(4) }
+                    rows.forEach { rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -549,7 +552,7 @@ internal fun TvMediaShelf(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(TvMetrics.CardHorizontalSpacing),
                 ) {
-                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_brick_${it.id}_$idx" }) { _, item ->
+                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_brick_${it.id}_$idx" }, contentType = { _, _ -> "brick" }) { _, item ->
                         TvExpressiveCard(
                             item = item,
                             forceWide = true,
@@ -560,7 +563,7 @@ internal fun TvMediaShelf(
                 }
             }
             k == "two_row_lockup" && shelf.items.isNotEmpty() -> {
-                val columns = shelf.items.chunked(2)
+                val columns = remember(shelf.items) { shelf.items.chunked(2) }
                 LazyRow(
                     modifier = Modifier.focusRestorer(),
                     contentPadding = PaddingValues(
@@ -571,7 +574,11 @@ internal fun TvMediaShelf(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(TvMetrics.CardHorizontalSpacing),
                 ) {
-                    items(columns) { pair ->
+                    itemsIndexed(
+                        items = columns,
+                        key = { idx, pair -> "${shelf.id}_col_${pair.firstOrNull()?.id.orEmpty()}_$idx" },
+                        contentType = { _, _ -> "two_row_col" },
+                    ) { _, pair ->
                         val colWidth = if (pair.any { it.aspectRatio == "wide" }) TvMetrics.WideCardWidth else TvMetrics.SquareCardWidth
                         Column(
                             modifier = Modifier.width(colWidth),
@@ -636,7 +643,7 @@ internal fun TvMediaShelf(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(TvMetrics.CardHorizontalSpacing),
                 ) {
-                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_${it.id}_${it.title}_$idx" }) { _, item ->
+                    itemsIndexed(shelf.items, key = { idx, it -> "${shelf.id}_${it.id}_${it.title}_$idx" }, contentType = { _, _ -> "card" }) { _, item ->
                         TvExpressiveCard(
                             item = item,
                             forceCircle = k == "circle_lockup",
@@ -920,7 +927,7 @@ private fun TvHeroShelfCard(
                         }
                         if (showThumb) {
                             AsyncImage(
-                                model = item.artworkUrl,
+                                model = resizedArtworkUrl(item.artworkUrl, 192),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -1175,7 +1182,7 @@ private fun TvLatestReleaseCard(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             AsyncImage(
-                model = item.artworkUrl,
+                model = resizedArtworkUrl(item.artworkUrl, 300),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1367,7 +1374,7 @@ private fun TvTopSearchCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             AsyncImage(
-                model = item.artworkUrl,
+                model = resizedArtworkUrl(item.artworkUrl, 192),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1531,7 +1538,7 @@ internal fun TvTrackRow(
             ) {
                 if (track.artworkUrl.isNotBlank()) {
                     AsyncImage(
-                        model = track.artworkUrl,
+                        model = resizedArtworkUrl(track.artworkUrl, 192),
                         contentDescription = track.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -1641,9 +1648,9 @@ internal fun TvExpressiveWavySeekBar(
     badgeLabel: String = "",
     onBadgeClick: (() -> Unit)? = null,
 ) {
-    val livePosMs by positionMsFlow.collectAsStateWithLifecycle()
-    TvExpressiveWavySeekBar(
-        positionMs = livePosMs,
+    TvExpressiveWavySeekBarImpl(
+        positionMs = positionMsFlow.value,
+        positionMsFlow = positionMsFlow,
         durationMs = durationMs,
         isPlaying = isPlaying,
         onSeekMs = onSeekMs,
@@ -1669,47 +1676,88 @@ internal fun TvExpressiveWavySeekBar(
     badgeLabel: String = "",
     onBadgeClick: (() -> Unit)? = null,
 ) {
+    TvExpressiveWavySeekBarImpl(
+        positionMs = positionMs,
+        positionMsFlow = null,
+        durationMs = durationMs,
+        isPlaying = isPlaying,
+        onSeekMs = onSeekMs,
+        modifier = modifier,
+        isLoading = isLoading,
+        activeColor = activeColor,
+        inactiveColor = inactiveColor,
+        badgeLabel = badgeLabel,
+        onBadgeClick = onBadgeClick,
+    )
+}
+
+@Composable
+private fun TvExpressiveWavySeekBarImpl(
+    positionMs: Long,
+    positionMsFlow: StateFlow<Long>?,
+    durationMs: Long,
+    isPlaying: Boolean,
+    onSeekMs: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    activeColor: Color = Color.White,
+    inactiveColor: Color = Color.White.copy(alpha = 0.28f),
+    badgeLabel: String = "",
+    onBadgeClick: (() -> Unit)? = null,
+) {
     val reducedMotion = LocalReducedMotion.current
     val activelyPlaying = isPlaying && !isLoading
     var focused by remember { mutableStateOf(false) }
     var pendingSeekMs by remember(durationMs) { mutableLongStateOf(-1L) }
     var lastSeekStepAtMs by remember(durationMs) { mutableLongStateOf(0L) }
-    var interpolatedPosMs by remember(durationMs) { mutableLongStateOf(positionMs) }
+    val interpolatedPosMsState = remember(durationMs) { mutableLongStateOf(positionMs) }
     LaunchedEffect(lastSeekStepAtMs) {
         if (lastSeekStepAtMs > 0L) {
             delay(500L)
             pendingSeekMs = -1L
         }
     }
-    LaunchedEffect(positionMs, durationMs, activelyPlaying, pendingSeekMs) {
-        val basePos = positionMs.coerceAtLeast(0L)
-        interpolatedPosMs = basePos
-        if (activelyPlaying && pendingSeekMs < 0L) {
-            val anchorWall = android.os.SystemClock.elapsedRealtime()
-            val maxPos = if (durationMs > 0L) durationMs else Long.MAX_VALUE
-            while (true) {
-                delay(120L)
-                val elapsed = (android.os.SystemClock.elapsedRealtime() - anchorWall).coerceAtLeast(0L)
-                interpolatedPosMs = (basePos + elapsed).coerceIn(0L, maxPos)
+    if (positionMsFlow != null) {
+        LaunchedEffect(positionMsFlow, durationMs, activelyPlaying, pendingSeekMs) {
+            positionMsFlow.collectLatest { rawPos ->
+                val basePos = rawPos.coerceAtLeast(0L)
+                interpolatedPosMsState.longValue = basePos
+                if (activelyPlaying && pendingSeekMs < 0L) {
+                    val anchorWall = android.os.SystemClock.elapsedRealtime()
+                    val maxPos = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+                    while (true) {
+                        delay(120L)
+                        val elapsed = (android.os.SystemClock.elapsedRealtime() - anchorWall).coerceAtLeast(0L)
+                        interpolatedPosMsState.longValue = (basePos + elapsed).coerceIn(0L, maxPos)
+                    }
+                }
+            }
+        }
+    } else {
+        LaunchedEffect(positionMs, durationMs, activelyPlaying, pendingSeekMs) {
+            val basePos = positionMs.coerceAtLeast(0L)
+            interpolatedPosMsState.longValue = basePos
+            if (activelyPlaying && pendingSeekMs < 0L) {
+                val anchorWall = android.os.SystemClock.elapsedRealtime()
+                val maxPos = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+                while (true) {
+                    delay(120L)
+                    val elapsed = (android.os.SystemClock.elapsedRealtime() - anchorWall).coerceAtLeast(0L)
+                    interpolatedPosMsState.longValue = (basePos + elapsed).coerceIn(0L, maxPos)
+                }
             }
         }
     }
-    val effectivePosMs = if (pendingSeekMs >= 0L) pendingSeekMs else interpolatedPosMs
+    fun currentEffectivePosMs(): Long = if (pendingSeekMs >= 0L) pendingSeekMs else interpolatedPosMsState.longValue
     fun stepSeek(deltaMs: Long) {
-        val next = (effectivePosMs + deltaMs).coerceIn(0L, durationMs)
+        val next = (currentEffectivePosMs() + deltaMs).coerceIn(0L, durationMs)
         pendingSeekMs = next
-        interpolatedPosMs = next
+        interpolatedPosMsState.longValue = next
         lastSeekStepAtMs = android.os.SystemClock.elapsedRealtime()
         onSeekMs(next)
     }
-    val progress = if (durationMs > 0L) {
-        (effectivePosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val remainingMs = (durationMs - effectivePosMs).coerceAtLeast(0L)
 
-    val waveAmplitude by animateFloatAsState(
+    val waveAmplitudeState = animateFloatAsState(
         targetValue = if (activelyPlaying && !reducedMotion) 1f else 0f,
         animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -1717,7 +1765,7 @@ internal fun TvExpressiveWavySeekBar(
         ),
         label = "tvWavyAmp",
     )
-    val thumbScale by animateFloatAsState(
+    val thumbScaleState = animateFloatAsState(
         targetValue = if (focused && !reducedMotion) 1.32f else 1f,
         animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -1725,12 +1773,11 @@ internal fun TvExpressiveWavySeekBar(
         ),
         label = "tvThumbScale",
     )
-
-    val phase = if (reducedMotion || !activelyPlaying) {
-        0f
+    val phaseState = if (reducedMotion || !activelyPlaying) {
+        null
     } else {
         val infinite = rememberInfiniteTransition(label = "tvWavyPhase")
-        val p by infinite.animateFloat(
+        infinite.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
@@ -1739,8 +1786,18 @@ internal fun TvExpressiveWavySeekBar(
             ),
             label = "tvWavyPhaseVal",
         )
-        p
     }
+    val wavePath = remember { Path() }
+    val displayedSec by remember(durationMs) {
+        derivedStateOf { currentEffectivePosMs() / 1000L }
+    }
+    val displayedMs = displayedSec * 1000L
+    val displayedProgress = if (durationMs > 0L) {
+        (displayedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val remainingMs = (durationMs - displayedMs).coerceAtLeast(0L)
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
@@ -1750,7 +1807,7 @@ internal fun TvExpressiveWavySeekBar(
                 .onFocusChanged { focused = it.isFocused }
                 .semantics(mergeDescendants = true) {
                     contentDescription = "Playback position"
-                    progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+                    progressBarRangeInfo = ProgressBarRangeInfo(displayedProgress, 0f..1f)
                 }
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type != KeyEventType.KeyDown || durationMs <= 0L) return@onPreviewKeyEvent false
@@ -1795,12 +1852,18 @@ internal fun TvExpressiveWavySeekBar(
                 val w = size.width
                 val cy = size.height / 2f
                 val thumbW = (4.5.dp.toPx()) * (if (focused) 1.15f else 1f)
-                val thumbH = 14.dp.toPx() * thumbScale
+                val thumbH = 14.dp.toPx() * thumbScaleState.value
                 val trackStroke = (if (focused) 4.dp else 3.2.dp).toPx()
                 val pad = thumbW
                 val usableW = (w - pad * 2f).coerceAtLeast(1f)
+                val progress = if (durationMs > 0L) {
+                    (currentEffectivePosMs().toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
                 val thumbX = pad + usableW * progress
                 val gap = 6.dp.toPx()
+                val phase = phaseState?.value ?: 0f
 
                 val inactiveStart = (thumbX + gap).coerceAtMost(w - pad)
                 if (inactiveStart < w - pad) {
@@ -1815,9 +1878,9 @@ internal fun TvExpressiveWavySeekBar(
 
                 val activeEnd = (thumbX - gap).coerceAtLeast(pad)
                 if (activeEnd > pad) {
-                    val maxAmpPx = 3.0.dp.toPx() * waveAmplitude
+                    val maxAmpPx = 3.0.dp.toPx() * waveAmplitudeState.value
                     val wavelengthPx = 22.dp.toPx()
-                    val path = Path()
+                    wavePath.reset()
                     val stepPx = 2.dp.toPx()
                     var x = pad
                     var first = true
@@ -1827,16 +1890,16 @@ internal fun TvExpressiveWavySeekBar(
                         val angle = ((x - pad) / wavelengthPx) * (2.0 * PI).toFloat() - phase
                         val y = cy + sin(angle) * maxAmpPx * edgeFade
                         if (first) {
-                            path.moveTo(x, y)
+                            wavePath.moveTo(x, y)
                             first = false
                         } else {
-                            path.lineTo(x, y)
+                            wavePath.lineTo(x, y)
                         }
                         x += stepPx
                     }
-                    path.lineTo(activeEnd, cy)
+                    wavePath.lineTo(activeEnd, cy)
                     drawPath(
-                        path = path,
+                        path = wavePath,
                         color = activeColor,
                         style = Stroke(width = trackStroke, cap = StrokeCap.Round),
                     )
@@ -1859,7 +1922,7 @@ internal fun TvExpressiveWavySeekBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = formatDurationMs(effectivePosMs),
+                text = formatDurationMs(displayedMs),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = activeColor.copy(alpha = 0.85f),
             )
@@ -2171,7 +2234,7 @@ internal fun TvDrawerNowPlayingCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AsyncImage(
-                model = nowPlaying.track.artworkUrl,
+                model = resizedArtworkUrl(nowPlaying.track.artworkUrl, 192),
                 contentDescription = nowPlaying.track.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -2235,43 +2298,34 @@ internal fun TvPlayingEqualizerBars(
     val reducedMotion = LocalReducedMotion.current
     val shouldAnimate = animated && !reducedMotion
 
-    val bar1: Float
-    val bar2: Float
-    val bar3: Float
-    if (shouldAnimate) {
-        val transition = rememberInfiniteTransition(label = "tvPlayingEq")
-        bar1 = transition.animateFloat(
-            initialValue = 0.24f,
-            targetValue = 0.92f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "eqBar1",
-        ).value
-        bar2 = transition.animateFloat(
-            initialValue = 0.96f,
-            targetValue = 0.26f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 410, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "eqBar2",
-        ).value
-        bar3 = transition.animateFloat(
-            initialValue = 0.34f,
-            targetValue = 0.86f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 610, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "eqBar3",
-        ).value
-    } else {
-        bar1 = 0.55f
-        bar2 = 0.95f
-        bar3 = 0.68f
-    }
+    val transition = if (shouldAnimate) rememberInfiniteTransition(label = "tvPlayingEq") else null
+    val bar1State = transition?.animateFloat(
+        initialValue = 0.24f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "eqBar1",
+    )
+    val bar2State = transition?.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 0.26f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 410, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "eqBar2",
+    )
+    val bar3State = transition?.animateFloat(
+        initialValue = 0.34f,
+        targetValue = 0.86f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 610, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "eqBar3",
+    )
 
     Canvas(
         modifier = modifier.semantics { contentDescription = "Playing" },
@@ -2281,8 +2335,15 @@ internal fun TvPlayingEqualizerBars(
         val gap = w * 0.16f
         val barW = ((w - gap * 2f) / 3f).coerceAtLeast(1.5f)
         val radius = CornerRadius(barW / 2f, barW / 2f)
-        val bars = floatArrayOf(bar1, bar2, bar3)
-        bars.forEachIndexed { idx, frac ->
+        val b1 = bar1State?.value ?: 0.55f
+        val b2 = bar2State?.value ?: 0.95f
+        val b3 = bar3State?.value ?: 0.68f
+        for (idx in 0 until 3) {
+            val frac = when (idx) {
+                0 -> b1
+                1 -> b2
+                else -> b3
+            }
             val barH = (h * frac.coerceIn(0.18f, 1f)).coerceAtLeast(barW)
             val left = idx * (barW + gap)
             val top = h - barH

@@ -58,6 +58,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -88,6 +89,7 @@ import com.amuseic.app.bridge.RecentSearchItemUi
 import com.amuseic.app.bridge.RoutePageUi
 import com.amuseic.app.bridge.SearchSuggestionUi
 import com.amuseic.app.bridge.TrackUi
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveLoadingIndicator
 import com.amuseic.app.ui.theme.LocalReducedMotion
@@ -487,7 +489,7 @@ private fun TvSearchDiscoverySplitView(
                         val mediaSuggestions = suggestions.filter { it.kind != "term" && it.artworkUrl.isNotBlank() }
 
                         if (termSuggestions.isNotEmpty()) {
-                            item(key = "sug_terms_header") {
+                            item(key = "sug_terms_header", contentType = "section_header") {
                                 Text(
                                     text = "Suggestions",
                                     style = MaterialTheme.typography.labelLarge,
@@ -496,15 +498,17 @@ private fun TvSearchDiscoverySplitView(
                                     modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                                 )
                             }
-                            item(key = "sug_terms_row") {
+                            item(key = "sug_terms_row", contentType = "terms_row") {
+                                val displayTerms = remember(termSuggestions) { termSuggestions.take(10) }
                                 LazyRow(
                                     modifier = Modifier.focusRestorer(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     contentPadding = PaddingValues(end = 12.dp),
                                 ) {
                                     items(
-                                        items = termSuggestions.take(10),
+                                        items = displayTerms,
                                         key = { "term_${it.id}_${it.title}" },
+                                        contentType = { "term_chip" },
                                     ) { item ->
                                         TvExpressiveTermChip(
                                             label = item.title,
@@ -517,8 +521,7 @@ private fun TvSearchDiscoverySplitView(
 
                         if (mediaSuggestions.isNotEmpty()) {
                             val rowsPerCol = if (termSuggestions.isNotEmpty()) 2 else 3
-                            val mediaColumns = mediaSuggestions.take(12).chunked(rowsPerCol)
-                            item(key = "sug_media_header") {
+                            item(key = "sug_media_header", contentType = "section_header") {
                                 Text(
                                     text = "Top Matches",
                                     style = MaterialTheme.typography.labelLarge,
@@ -530,7 +533,10 @@ private fun TvSearchDiscoverySplitView(
                                     ),
                                 )
                             }
-                            item(key = "sug_media_grid") {
+                            item(key = "sug_media_grid", contentType = "media_grid") {
+                                val mediaColumns = remember(mediaSuggestions, rowsPerCol) {
+                                    mediaSuggestions.take(12).chunked(rowsPerCol)
+                                }
                                 LazyRow(
                                     modifier = Modifier.focusRestorer(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -539,6 +545,7 @@ private fun TvSearchDiscoverySplitView(
                                     itemsIndexed(
                                         items = mediaColumns,
                                         key = { colIdx, _ -> "media_col_$colIdx" },
+                                        contentType = { _, _ -> "media_col" },
                                     ) { _, colItems ->
                                         Column(
                                             modifier = Modifier.width(256.dp),
@@ -648,8 +655,8 @@ private fun TvSearchDiscoverySplitView(
                             }
                         }
 
-                        val recentColumns = recentItems.take(10).chunked(2)
-                        item(key = "recent_horizontal_grid") {
+                        item(key = "recent_horizontal_grid", contentType = "recent_grid") {
+                            val recentColumns = remember(recentItems) { recentItems.take(10).chunked(2) }
                             LazyRow(
                                 modifier = Modifier.focusRestorer(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -658,6 +665,7 @@ private fun TvSearchDiscoverySplitView(
                                 itemsIndexed(
                                     items = recentColumns,
                                     key = { colIdx, _ -> "recent_col_$colIdx" },
+                                    contentType = { _, _ -> "recent_col" },
                                 ) { _, colItems ->
                                     Column(
                                         modifier = Modifier.width(268.dp),
@@ -903,9 +911,7 @@ private fun TvSearchResultsView(
             }
 
             if (resultsPage.tracks.isNotEmpty()) {
-                val previewTracks = resultsPage.tracks.take(18)
-                val songColumns = previewTracks.chunked(3)
-                item(key = "sr_songs_header") {
+                item(key = "sr_songs_header", contentType = "section_header") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -927,13 +933,20 @@ private fun TvSearchResultsView(
                         }
                     }
                 }
-                item(key = "sr_songs_horizontal_grid") {
+                item(key = "sr_songs_horizontal_grid", contentType = "songs_grid") {
+                    val songColumns = remember(resultsPage.tracks) {
+                        resultsPage.tracks.take(18).chunked(3)
+                    }
                     LazyRow(
                         modifier = Modifier.focusRestorer(),
                         contentPadding = PaddingValues(horizontal = TvMetrics.ScreenHorizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        itemsIndexed(songColumns, key = { colIdx, _ -> "sr_all_col_$colIdx" }) { _, colTracks ->
+                        itemsIndexed(
+                            items = songColumns,
+                            key = { colIdx, _ -> "sr_all_col_$colIdx" },
+                            contentType = { _, _ -> "song_col" },
+                        ) { _, colTracks ->
                             Column(
                                 modifier = Modifier.width(320.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -970,14 +983,20 @@ private fun TvSearchResultsView(
                 )
             }
         } else if (selectedFilter == FILTER_SONGS) {
-            val songColumns = resultsPage.tracks.take(30).chunked(3)
-            item(key = "sr_songs_full_horizontal_grid") {
+            item(key = "sr_songs_full_horizontal_grid", contentType = "songs_grid") {
+                val songColumns = remember(resultsPage.tracks) {
+                    resultsPage.tracks.take(30).chunked(3)
+                }
                 LazyRow(
                     modifier = Modifier.focusRestorer(),
                     contentPadding = PaddingValues(horizontal = TvMetrics.ScreenHorizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    itemsIndexed(songColumns, key = { colIdx, _ -> "sr_song_col_$colIdx" }) { _, colTracks ->
+                    itemsIndexed(
+                        items = songColumns,
+                        key = { colIdx, _ -> "sr_song_col_$colIdx" },
+                        contentType = { _, _ -> "song_col" },
+                    ) { _, colTracks ->
                         Column(
                             modifier = Modifier.width(330.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1002,14 +1021,20 @@ private fun TvSearchResultsView(
             }
             if (targetShelf != null) {
                 if (targetShelf.tracks.isNotEmpty() && targetShelf.items.isEmpty()) {
-                    val songColumns = targetShelf.tracks.take(30).chunked(3)
-                    item(key = "sr_ft_horizontal_grid") {
+                    item(key = "sr_ft_horizontal_grid", contentType = "songs_grid") {
+                        val songColumns = remember(targetShelf.tracks) {
+                            targetShelf.tracks.take(30).chunked(3)
+                        }
                         LazyRow(
                             modifier = Modifier.focusRestorer(),
                             contentPadding = PaddingValues(horizontal = TvMetrics.ScreenHorizontalPadding),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            itemsIndexed(songColumns, key = { colIdx, _ -> "sr_ft_col_$colIdx" }) { _, colTracks ->
+                            itemsIndexed(
+                                items = songColumns,
+                                key = { colIdx, _ -> "sr_ft_col_$colIdx" },
+                                contentType = { _, _ -> "song_col" },
+                            ) { _, colTracks ->
                                 Column(
                                     modifier = Modifier.width(330.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1030,14 +1055,18 @@ private fun TvSearchResultsView(
                 } else {
                     val isWideShelf = targetShelf.kind.contains("video", ignoreCase = true) ||
                         targetShelf.kind.contains("wide", ignoreCase = true)
-                    val cardColumns = targetShelf.items.chunked(2)
-                    item(key = "sr_shelf_horizontal_grid_${targetShelf.id}") {
+                    item(key = "sr_shelf_horizontal_grid_${targetShelf.id}", contentType = "card_grid") {
+                        val cardColumns = remember(targetShelf.items) { targetShelf.items.chunked(2) }
                         LazyRow(
                             modifier = Modifier.focusRestorer(),
                             contentPadding = PaddingValues(horizontal = TvMetrics.ScreenHorizontalPadding),
                             horizontalArrangement = Arrangement.spacedBy(TvMetrics.CardHorizontalSpacing),
                         ) {
-                            itemsIndexed(cardColumns, key = { colIdx, _ -> "sr_grid_${targetShelf.id}_$colIdx" }) { _, colItems ->
+                            itemsIndexed(
+                                items = cardColumns,
+                                key = { colIdx, _ -> "sr_grid_${targetShelf.id}_$colIdx" },
+                                contentType = { _, _ -> if (isWideShelf) "wide_card_col" else "card_col" },
+                            ) { _, colItems ->
                                 Column(
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
@@ -1068,7 +1097,7 @@ private fun TvExpressiveSearchBar(
 ) {
     val palette = LocalTvPalette.current
     val reducedMotion = LocalReducedMotion.current
-    val cursorAlpha = if (query.isNotEmpty() && !reducedMotion) {
+    val cursorAlphaState = if (query.isNotEmpty() && !reducedMotion) {
         val infinite = rememberInfiniteTransition(label = "tvSearchCursor")
         infinite.animateFloat(
             initialValue = 1f,
@@ -1078,11 +1107,9 @@ private fun TvExpressiveSearchBar(
                 repeatMode = AnimRepeatMode.Reverse,
             ),
             label = "tvCursorAlpha",
-        ).value
-    } else if (query.isNotEmpty()) {
-        1f
+        )
     } else {
-        0f
+        null
     }
 
     Surface(
@@ -1148,7 +1175,9 @@ private fun TvExpressiveSearchBar(
                         modifier = Modifier
                             .width(2.5.dp)
                             .height(20.dp)
-                            .alpha(cursorAlpha)
+                            .graphicsLayer {
+                                alpha = cursorAlphaState?.value ?: if (query.isNotEmpty()) 1f else 0f
+                            }
                             .clip(CircleShape)
                             .background(palette.primary),
                     )
@@ -1534,7 +1563,7 @@ private fun TvExpressiveSuggestionRow(
         ) {
             if (!isTerm) {
                 AsyncImage(
-                    model = item.artworkUrl,
+                    model = resizedArtworkUrl(item.artworkUrl, 192),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -1647,7 +1676,7 @@ private fun TvExpressiveRecentRow(
             ) {
                 if (item.artworkUrl.isNotBlank()) {
                     AsyncImage(
-                        model = item.artworkUrl,
+                        model = resizedArtworkUrl(item.artworkUrl, 192),
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -1839,7 +1868,7 @@ private fun TvExpressiveSongTile(
             ) {
                 if (track.artworkUrl.isNotBlank()) {
                     AsyncImage(
-                        model = track.artworkUrl,
+                        model = resizedArtworkUrl(track.artworkUrl, 192),
                         contentDescription = track.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

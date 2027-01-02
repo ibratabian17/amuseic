@@ -66,6 +66,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,7 +79,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerCompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -111,6 +112,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -134,6 +136,7 @@ import com.amuseic.app.bridge.SettingsUi
 import com.amuseic.app.bridge.SingUi
 import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.parseHexColor
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.AnimatedArtworkVideo
 import com.amuseic.app.ui.components.ExpressiveLoadingIndicator
@@ -144,48 +147,57 @@ import com.amuseic.app.ui.player.lyrics.LyricsView
 import com.amuseic.app.ui.screens.formatDurationMs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val TV_CONTROLS_AUTO_HIDE_MS = 4500L
-// Matches Qt YouLyLyricsView.qml fullscreenMode vertical anchor (0.36)
 private const val TV_LYRICS_ANCHOR_TOP_RATIO = 0.36f
 private val TV_ARTWORK_CORNER_RADIUS = 12.dp
 private val TV_BOTTOM_CONTROLS_MASK_HEIGHT = 164.dp
 
-// Matches Qt plus_lighter.frag:43-45 (0.0->0.26 top fade, 0.70->1.0 bottom fade),
-// extending the bottom fade smoothly above the floating controls bar when visible.
-private fun Modifier.tvQtLyricsEdgeFadeMask(
-    controlsAlpha: Float,
+// Reads controlsAlpha in draw phase and caches the gradient brush so drawWithCache reuses one GraphicsLayer.
+private fun Modifier.tvLyricsEdgeFadeMask(
+    controlsAlphaProvider: () -> Float,
     controlsHeightPx: Float,
 ): Modifier = drawWithCache {
     val layer = obtainGraphicsLayer()
+    layer.compositingStrategy = LayerCompositingStrategy.Offscreen
+    layer.blendMode = BlendMode.Plus
+    var cachedH = -1f
+    var cachedBottomClearPx = -1f
+    var cachedBrush: Brush? = null
     onDrawWithContent {
         val h = size.height
-        if (h <= 0f) {
+        if (h <= 0f || size.width <= 0f) {
             drawContent()
             return@onDrawWithContent
         }
-        val topEnd = 0.26f
-        val bottomClearPx = controlsHeightPx * controlsAlpha.coerceIn(0f, 1f)
-        val bottomEnd = ((h - bottomClearPx) / h).coerceIn(topEnd + 0.05f, 1f)
-        val bottomStart = (bottomEnd - 0.30f).coerceIn(topEnd + 0.02f, bottomEnd - 0.02f)
+        val bottomClearPx = controlsHeightPx * controlsAlphaProvider().coerceIn(0f, 1f)
+        val maskBrush = if (cachedBrush != null && cachedH == h && cachedBottomClearPx == bottomClearPx) {
+            cachedBrush!!
+        } else {
+            val topEnd = 0.26f
+            val bottomEnd = ((h - bottomClearPx) / h).coerceIn(topEnd + 0.05f, 1f)
+            val bottomStart = (bottomEnd - 0.30f).coerceIn(topEnd + 0.02f, bottomEnd - 0.02f)
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0f to Color.Transparent,
+                    topEnd to Color.Black,
+                    bottomStart to Color.Black,
+                    bottomEnd to Color.Transparent,
+                    1f to Color.Transparent,
+                ),
+                startY = 0f,
+                endY = h,
+            ).also {
+                cachedH = h
+                cachedBottomClearPx = bottomClearPx
+                cachedBrush = it
+            }
+        }
 
-        val maskBrush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0f to Color.Transparent,
-                topEnd to Color.Black,
-                bottomStart to Color.Black,
-                bottomEnd to Color.Transparent,
-                1f to Color.Transparent,
-            ),
-            startY = 0f,
-            endY = h,
-        )
-
-        layer.compositingStrategy = LayerCompositingStrategy.Offscreen
-        layer.blendMode = BlendMode.Plus
         layer.record {
             this@onDrawWithContent.drawContent()
             drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
@@ -303,7 +315,7 @@ fun TvNowPlayingScreen(
     val anyOverlayOpen = showLyricsSidebar || showQueueOverlay || showPlaybackControlsOverlay || showAudioQualityDialog
     val effectiveControlsVisible = controlsVisible && !anyOverlayOpen
 
-    val controlsAlpha by animateFloatAsState(
+    val controlsAlphaState = animateFloatAsState(
         targetValue = if (effectiveControlsVisible) 1f else 0f,
         animationSpec = if (settings.reducedMotion) snap() else tween(220),
         label = "tvControlsAlpha",
@@ -424,13 +436,13 @@ fun TvNowPlayingScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        TvQtNowPlayingStage(
+        TvNowPlayingStage(
             nowPlaying = nowPlaying,
             positionMsFlow = positionMsFlow,
             settings = settings,
             showLyrics = stageMode == PlayerSheetMode.Lyrics,
             controlsVisible = effectiveControlsVisible,
-            controlsAlpha = controlsAlpha,
+            controlsAlphaProvider = { controlsAlphaState.value },
             animatedArtEnabled = animatedArtEnabled,
             badgeLabel = badgeLabel,
             onSeekMs = onSeekMs,
@@ -540,6 +552,7 @@ fun TvNowPlayingScreen(
                         durationMs = nowPlaying.track.durationMs,
                         isPlaying = nowPlaying.isPlaying,
                         isLoading = nowPlaying.isLoading,
+                        reducedMotion = settings.reducedMotion,
                         onSeekMs = { ms ->
                             interactionTick++
                             onSeekMs(ms)
@@ -824,13 +837,13 @@ fun TvNowPlayingScreen(
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun TvQtNowPlayingStage(
+private fun TvNowPlayingStage(
     nowPlaying: NowPlayingUi,
     positionMsFlow: StateFlow<Long>,
     settings: SettingsUi,
     showLyrics: Boolean,
     controlsVisible: Boolean,
-    controlsAlpha: Float,
+    controlsAlphaProvider: () -> Float,
     animatedArtEnabled: Boolean,
     badgeLabel: String,
     onSeekMs: (Long) -> Unit,
@@ -844,20 +857,20 @@ private fun TvQtNowPlayingStage(
             .joinToString(" — ")
     }
 
-    val playingScale by animateFloatAsState(
+    val playingScaleState = animateFloatAsState(
         targetValue = if (nowPlaying.isPlaying) 1.0f else 0.93f,
         animationSpec = if (reducedMotion) snap() else AmuseicMotion.ArtworkScaleSpringSpec,
-        label = "tvQtArtPlayScale",
+        label = "tvArtPlayScale",
     )
-    val controlsArtScale by animateFloatAsState(
+    val controlsArtScaleState = animateFloatAsState(
         targetValue = if (controlsVisible) 0.86f else 1.0f,
         animationSpec = if (reducedMotion) snap() else tween(240),
-        label = "tvQtArtControlsScale",
+        label = "tvArtControlsScale",
     )
-    val verticalShift by animateDpAsState(
+    val verticalShiftState = animateDpAsState(
         targetValue = if (controlsVisible) (-24).dp else 0.dp,
         animationSpec = if (reducedMotion) snap() else tween(240),
-        label = "tvQtArtVerticalShift",
+        label = "tvArtVerticalShift",
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -879,7 +892,7 @@ private fun TvQtNowPlayingStage(
         val colW by animateDpAsState(
             targetValue = targetColW,
             animationSpec = if (reducedMotion) snap() else tween(280),
-            label = "tvQtColW",
+            label = "tvColW",
         )
         val targetArtSide = minOf(
             targetColW,
@@ -888,17 +901,17 @@ private fun TvQtNowPlayingStage(
         val artSide by animateDpAsState(
             targetValue = targetArtSide,
             animationSpec = if (reducedMotion) snap() else tween(280),
-            label = "tvQtArtSide",
+            label = "tvArtSide",
         )
         val targetLeftX = if (showLyrics) {
             ((mainW * 0.43f - targetColW) * 0.5f).coerceAtLeast(0.dp)
         } else {
             ((mainW - targetColW) * 0.5f).coerceAtLeast(0.dp)
         }
-        val leftX by animateDpAsState(
+        val leftXState = animateDpAsState(
             targetValue = targetLeftX,
             animationSpec = if (reducedMotion) snap() else tween(320),
-            label = "tvQtLeftX",
+            label = "tvLeftX",
         )
 
         val lyricsLeft = hMargin + mainW * 0.43f
@@ -927,16 +940,15 @@ private fun TvQtNowPlayingStage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .tvQtLyricsEdgeFadeMask(
-                        controlsAlpha = controlsAlpha,
+                    .tvLyricsEdgeFadeMask(
+                        controlsAlphaProvider = controlsAlphaProvider,
                         controlsHeightPx = controlsHeightPx,
                     ),
             ) {
-                val positionMs by positionMsFlow.collectAsStateWithLifecycle()
                 LyricsView(
                     songKey = nowPlaying.track.id.ifBlank { nowPlaying.lyricsSongId },
                     lines = nowPlaying.lyricsLines,
-                    positionMs = positionMs,
+                    positionMsFlow = positionMsFlow,
                     isPlaying = nowPlaying.isPlaying,
                     isLoading = nowPlaying.lyricsLoading,
                     lyricsSynced = nowPlaying.lyricsSynced,
@@ -955,7 +967,7 @@ private fun TvQtNowPlayingStage(
                     lyricsCurator = nowPlaying.lyricsCurator,
                     lyricsCuratorUrl = nowPlaying.lyricsCuratorUrl,
                     lyricsProvider = nowPlaying.lyricsProvider,
-                    bottomOverlayHeightDp = if (controlsVisible) 156.dp else 0.dp,
+                    bottomOverlayHeightDp = TV_BOTTOM_CONTROLS_MASK_HEIGHT,
                     lyricsRelaxScroll = settings.lyricsRelaxScroll,
                     lyricsLargerTextMode = settings.lyricsLargerTextMode,
                     lyricsCompactPronunciation = settings.lyricsCompactPronunciation,
@@ -976,7 +988,12 @@ private fun TvQtNowPlayingStage(
         ) {
             Column(
                 modifier = Modifier
-                    .offset(x = leftX, y = verticalShift)
+                    .offset {
+                        IntOffset(
+                            x = leftXState.value.roundToPx(),
+                            y = verticalShiftState.value.roundToPx(),
+                        )
+                    }
                     .width(colW),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -989,7 +1006,11 @@ private fun TvQtNowPlayingStage(
                     title = nowPlaying.track.title,
                     size = artSide,
                     cornerRadius = TV_ARTWORK_CORNER_RADIUS,
-                    modifier = Modifier.scale(playingScale * controlsArtScale),
+                    modifier = Modifier.graphicsLayer {
+                        val s = playingScaleState.value * controlsArtScaleState.value
+                        scaleX = s
+                        scaleY = s
+                    },
                 )
 
                 AnimatedVisibility(
@@ -1057,7 +1078,7 @@ private fun TvQtNowPlayingStage(
                             }
                         }
 
-                        TvQtProgressSection(
+                        TvProgressSection(
                             positionMsFlow = positionMsFlow,
                             durationMs = nowPlaying.track.durationMs,
                             isPlaying = nowPlaying.isPlaying,
@@ -1291,7 +1312,7 @@ private fun TvFloatingQueuePanel(
                     modifier = Modifier
                         .weight(1f)
                         .appleMusicQueueMask(
-                            controlsAlpha = 0f,
+                            controlsAlphaProvider = { 0f },
                             controlsHeightPx = 0f,
                             queueGradientHeightPx = queueGradientHeightPx,
                         ),
@@ -1391,7 +1412,7 @@ private fun TvFloatingQueuePanel(
                     modifier = Modifier
                         .weight(1f)
                         .appleMusicQueueMask(
-                            controlsAlpha = 0f,
+                            controlsAlphaProvider = { 0f },
                             controlsHeightPx = 0f,
                             queueGradientHeightPx = queueGradientHeightPx,
                         ),
@@ -1424,7 +1445,7 @@ private fun TvFloatingQueuePanel(
 }
 
 @Composable
-private fun TvQtProgressSection(
+private fun TvProgressSection(
     positionMsFlow: StateFlow<Long>,
     durationMs: Long,
     isPlaying: Boolean,
@@ -1433,39 +1454,35 @@ private fun TvQtProgressSection(
     reducedMotion: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val livePosMs by positionMsFlow.collectAsStateWithLifecycle()
     val activelyPlaying = isPlaying && !isLoading
-    var interpolatedPosMs by remember(durationMs) { mutableLongStateOf(livePosMs) }
+    val interpolatedPosMsState = remember(durationMs) { mutableLongStateOf(positionMsFlow.value.coerceAtLeast(0L)) }
 
-    LaunchedEffect(livePosMs, durationMs, activelyPlaying) {
-        val basePos = livePosMs.coerceAtLeast(0L)
-        interpolatedPosMs = basePos
-        if (activelyPlaying) {
-            val anchorWall = android.os.SystemClock.elapsedRealtime()
-            val maxPos = if (durationMs > 0L) durationMs else Long.MAX_VALUE
-            while (true) {
-                delay(120L)
-                val elapsed = (android.os.SystemClock.elapsedRealtime() - anchorWall).coerceAtLeast(0L)
-                interpolatedPosMs = (basePos + elapsed).coerceIn(0L, maxPos)
+    LaunchedEffect(positionMsFlow, durationMs, activelyPlaying) {
+        positionMsFlow.collectLatest { livePosMs ->
+            val basePos = livePosMs.coerceAtLeast(0L)
+            interpolatedPosMsState.longValue = basePos
+            if (activelyPlaying) {
+                val anchorWall = android.os.SystemClock.elapsedRealtime()
+                val maxPos = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+                while (true) {
+                    delay(120L)
+                    val elapsed = (android.os.SystemClock.elapsedRealtime() - anchorWall).coerceAtLeast(0L)
+                    interpolatedPosMsState.longValue = (basePos + elapsed).coerceIn(0L, maxPos)
+                }
             }
         }
     }
 
-    val progress = if (durationMs > 0L) {
-        (interpolatedPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val waveAmplitude by animateFloatAsState(
+    val waveAmplitudeState = animateFloatAsState(
         targetValue = if (activelyPlaying && !reducedMotion) 1f else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessLow,
         ),
-        label = "tvQtWaveAmp",
+        label = "tvWaveAmp",
     )
-    val phase = if (activelyPlaying && !reducedMotion) {
-        val infiniteTransition = rememberInfiniteTransition(label = "tvQtWavePhase")
+    val phaseState = if (activelyPlaying && !reducedMotion) {
+        val infiniteTransition = rememberInfiniteTransition(label = "tvWavePhase")
         infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
@@ -1473,12 +1490,20 @@ private fun TvQtProgressSection(
                 animation = tween(durationMillis = 1500, easing = LinearEasing),
                 repeatMode = AnimRepeatMode.Restart,
             ),
-            label = "tvQtWaveAngle",
-        ).value
+            label = "tvWaveAngle",
+        )
     } else {
-        0f
+        null
     }
-    val remainingMs = (durationMs - interpolatedPosMs).coerceAtLeast(0L)
+    val wavePath = remember { Path() }
+    val density = LocalDensity.current
+    val waveStroke = remember(density) {
+        Stroke(
+            width = with(density) { 3.dp.toPx() },
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+    }
     val isAtmos = badgeLabel.contains("Atmos", ignoreCase = true) ||
         badgeLabel.contains("Dolby", ignoreCase = true) ||
         badgeLabel.contains("Spatial", ignoreCase = true)
@@ -1501,11 +1526,17 @@ private fun TvQtProgressSection(
             val gap = 5.dp.toPx()
             val pad = thumbW / 2f + 1.dp.toPx()
             val usableW = (w - pad * 2f).coerceAtLeast(1f)
+            val progress = if (durationMs > 0L) {
+                (interpolatedPosMsState.longValue.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
             val thumbX = pad + usableW * progress
             val activeEnd = (thumbX - gap).coerceAtLeast(pad)
             val inactiveStart = (thumbX + gap).coerceAtMost(w - pad)
-            val maxAmpPx = 2.6.dp.toPx() * waveAmplitude
+            val maxAmpPx = 2.6.dp.toPx() * waveAmplitudeState.value
             val wavelengthPx = 20.dp.toPx()
+            val phase = phaseState?.value ?: 0f
 
             if (inactiveStart < w - pad - 1f) {
                 drawLine(
@@ -1519,7 +1550,7 @@ private fun TvQtProgressSection(
 
             if (activeEnd > pad + 1f) {
                 if (maxAmpPx > 0.1f) {
-                    val path = Path()
+                    wavePath.reset()
                     val step = 2.5f
                     var x = pad
                     var first = true
@@ -1528,22 +1559,18 @@ private fun TvQtProgressSection(
                         val angle = ((x - pad) / wavelengthPx) * (2f * PI.toFloat()) - phase
                         val y = cy + sin(angle) * maxAmpPx * edgeFade
                         if (first) {
-                            path.moveTo(x, y)
+                            wavePath.moveTo(x, y)
                             first = false
                         } else {
-                            path.lineTo(x, y)
+                            wavePath.lineTo(x, y)
                         }
                         x += step
                     }
-                    path.lineTo(activeEnd, cy)
+                    wavePath.lineTo(activeEnd, cy)
                     drawPath(
-                        path = path,
+                        path = wavePath,
                         color = Color.White.copy(alpha = 0.94f),
-                        style = Stroke(
-                            width = trackStroke,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                        ),
+                        style = waveStroke,
                     )
                 } else {
                     drawLine(
@@ -1567,8 +1594,13 @@ private fun TvQtProgressSection(
         Box(
             modifier = Modifier.fillMaxWidth(),
         ) {
+            val displayedSec by remember(durationMs) {
+                derivedStateOf { interpolatedPosMsState.longValue / 1000L }
+            }
+            val displayedMs = displayedSec * 1000L
+            val remainingMs = (durationMs - displayedMs).coerceAtLeast(0L)
             Text(
-                text = formatDurationMs(interpolatedPosMs),
+                text = formatDurationMs(displayedMs),
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Medium,
                 color = Color.White.copy(alpha = 0.60f),
@@ -1733,7 +1765,7 @@ private fun TvYtmQueueTrackRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     AsyncImage(
-                        model = track.artworkUrl,
+                        model = resizedArtworkUrl(track.artworkUrl, 192),
                         contentDescription = track.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -1828,27 +1860,27 @@ private fun TvCleanLinearSeekBar(
     durationMs: Long,
     isPlaying: Boolean,
     isLoading: Boolean,
+    reducedMotion: Boolean = false,
     onSeekMs: (Long) -> Unit,
     onHideControls: () -> Unit,
     badgeLabel: String,
     onBadgeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val livePosMs by positionMsFlow.collectAsStateWithLifecycle()
     val activelyPlaying = isPlaying && !isLoading
     var focused by remember { mutableStateOf(false) }
     var pendingSeekMs by remember(durationMs) { mutableLongStateOf(-1L) }
     var lastSeekStepAtMs by remember(durationMs) { mutableLongStateOf(0L) }
-    var interpolatedPosMs by remember(durationMs) { mutableLongStateOf(livePosMs) }
-    val waveAmplitude by animateFloatAsState(
-        targetValue = if (activelyPlaying) 1f else 0f,
+    val interpolatedPosMsState = remember(durationMs) { mutableLongStateOf(positionMsFlow.value.coerceAtLeast(0L)) }
+    val waveAmplitudeState = animateFloatAsState(
+        targetValue = if (activelyPlaying && !reducedMotion) 1f else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessLow,
         ),
         label = "tvSeekWaveAmp",
     )
-    val thumbScale by animateFloatAsState(
+    val thumbScaleState = animateFloatAsState(
         targetValue = if (focused) 1.32f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -1856,7 +1888,7 @@ private fun TvCleanLinearSeekBar(
         ),
         label = "tvSeekThumbScale",
     )
-    val phase = if (activelyPlaying) {
+    val phaseState = if (activelyPlaying && !reducedMotion) {
         val infiniteTransition = rememberInfiniteTransition(label = "tvSeekWavePhase")
         infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -1866,10 +1898,11 @@ private fun TvCleanLinearSeekBar(
                 repeatMode = AnimRepeatMode.Restart,
             ),
             label = "tvSeekWaveAngle",
-        ).value
+        )
     } else {
-        0f
+        null
     }
+    val wavePath = remember { Path() }
 
     LaunchedEffect(lastSeekStepAtMs) {
         if (lastSeekStepAtMs > 0L) {
@@ -1878,35 +1911,41 @@ private fun TvCleanLinearSeekBar(
         }
     }
 
-    LaunchedEffect(livePosMs, durationMs, activelyPlaying, pendingSeekMs) {
-        val basePos = livePosMs.coerceAtLeast(0L)
-        interpolatedPosMs = basePos
-        if (activelyPlaying && pendingSeekMs < 0L) {
-            val anchorWall = android.os.SystemClock.elapsedRealtime()
-            val maxPos = if (durationMs > 0L) durationMs else Long.MAX_VALUE
-            while (true) {
-                delay(120L)
-                val elapsed = (android.os.SystemClock.elapsedRealtime() - anchorWall).coerceAtLeast(0L)
-                interpolatedPosMs = (basePos + elapsed).coerceIn(0L, maxPos)
+    LaunchedEffect(positionMsFlow, durationMs, activelyPlaying, pendingSeekMs) {
+        positionMsFlow.collectLatest { livePosMs ->
+            val basePos = livePosMs.coerceAtLeast(0L)
+            interpolatedPosMsState.longValue = basePos
+            if (activelyPlaying && pendingSeekMs < 0L) {
+                val anchorWall = android.os.SystemClock.elapsedRealtime()
+                val maxPos = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+                while (true) {
+                    delay(120L)
+                    val elapsed = (android.os.SystemClock.elapsedRealtime() - anchorWall).coerceAtLeast(0L)
+                    interpolatedPosMsState.longValue = (basePos + elapsed).coerceIn(0L, maxPos)
+                }
             }
         }
     }
 
-    val effectivePosMs = if (pendingSeekMs >= 0L) pendingSeekMs else interpolatedPosMs
+    fun currentEffectivePosMs(): Long = if (pendingSeekMs >= 0L) pendingSeekMs else interpolatedPosMsState.longValue
     fun stepSeek(deltaMs: Long) {
-        val next = (effectivePosMs + deltaMs).coerceIn(0L, durationMs)
+        val next = (currentEffectivePosMs() + deltaMs).coerceIn(0L, durationMs)
         pendingSeekMs = next
-        interpolatedPosMs = next
+        interpolatedPosMsState.longValue = next
         lastSeekStepAtMs = android.os.SystemClock.elapsedRealtime()
         onSeekMs(next)
     }
 
-    val progress = if (durationMs > 0L) {
-        (effectivePosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    val displayedSec by remember(durationMs) {
+        derivedStateOf { currentEffectivePosMs() / 1000L }
+    }
+    val displayedMs = displayedSec * 1000L
+    val displayedProgress = if (durationMs > 0L) {
+        (displayedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
-    val remainingMs = (durationMs - effectivePosMs).coerceAtLeast(0L)
+    val remainingMs = (durationMs - displayedMs).coerceAtLeast(0L)
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
@@ -1916,7 +1955,7 @@ private fun TvCleanLinearSeekBar(
                 .onFocusChanged { focused = it.isFocused }
                 .semantics(mergeDescendants = true) {
                     contentDescription = "Playback position"
-                    progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+                    progressBarRangeInfo = ProgressBarRangeInfo(displayedProgress, 0f..1f)
                 }
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -1967,15 +2006,21 @@ private fun TvCleanLinearSeekBar(
                 val cy = size.height / 2f
                 val trackStroke = (if (focused) 4.dp else 3.2.dp).toPx()
                 val thumbW = 4.5.dp.toPx() * (if (focused) 1.15f else 1f)
-                val thumbH = 14.dp.toPx() * thumbScale
+                val thumbH = 14.dp.toPx() * thumbScaleState.value
                 val gap = 6.dp.toPx()
                 val pad = thumbW / 2f + 2.dp.toPx()
                 val usableW = (w - pad * 2f).coerceAtLeast(1f)
+                val progress = if (durationMs > 0L) {
+                    (currentEffectivePosMs().toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
                 val thumbX = pad + usableW * progress
                 val activeEnd = (thumbX - gap).coerceAtLeast(pad)
                 val inactiveStart = (thumbX + gap).coerceAtMost(w - pad)
-                val maxAmpPx = 3.0.dp.toPx() * waveAmplitude
+                val maxAmpPx = 3.0.dp.toPx() * waveAmplitudeState.value
                 val wavelengthPx = 22.dp.toPx()
+                val phase = phaseState?.value ?: 0f
 
                 if (inactiveStart < w - pad - 1f) {
                     drawLine(
@@ -1989,7 +2034,7 @@ private fun TvCleanLinearSeekBar(
 
                 if (activeEnd > pad + 1f) {
                     if (maxAmpPx > 0.1f) {
-                        val path = Path()
+                        wavePath.reset()
                         val step = 2.5f
                         var x = pad
                         var first = true
@@ -1998,16 +2043,16 @@ private fun TvCleanLinearSeekBar(
                             val angle = ((x - pad) / wavelengthPx) * (2f * PI.toFloat()) - phase
                             val y = cy + sin(angle) * maxAmpPx * edgeFade
                             if (first) {
-                                path.moveTo(x, y)
+                                wavePath.moveTo(x, y)
                                 first = false
                             } else {
-                                path.lineTo(x, y)
+                                wavePath.lineTo(x, y)
                             }
                             x += step
                         }
-                        path.lineTo(activeEnd, cy)
+                        wavePath.lineTo(activeEnd, cy)
                         drawPath(
-                            path = path,
+                            path = wavePath,
                             color = Color.White,
                             style = Stroke(
                                 width = trackStroke,
@@ -2043,7 +2088,7 @@ private fun TvCleanLinearSeekBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = formatDurationMs(effectivePosMs),
+                text = formatDurationMs(displayedMs),
                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = Color.White.copy(alpha = 0.76f),
             )

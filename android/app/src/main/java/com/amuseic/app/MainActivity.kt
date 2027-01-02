@@ -20,7 +20,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
@@ -31,6 +30,8 @@ import com.amuseic.app.bridge.AmuseicEngineNative
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.ui.AmuseicApp
 import com.amuseic.app.ui.theme.AmuseicTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -69,8 +70,19 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
 
         setContent {
-            val state by viewModel.uiState.collectAsStateWithLifecycle()
-            val appLanguage = state.settings.appLanguage.trim()
+            val themeSettings by remember(viewModel) {
+                viewModel.uiState
+                    .map { it.settings }
+                    .distinctUntilChanged { a, b ->
+                        a.appLanguage == b.appLanguage &&
+                            a.colorMode == b.colorMode &&
+                            a.accentPreset == b.accentPreset &&
+                            a.increasedContrast == b.increasedContrast &&
+                            a.dynamicColor == b.dynamicColor &&
+                            a.reducedMotion == b.reducedMotion
+                    }
+            }.collectAsStateWithLifecycle(initialValue = viewModel.uiState.value.settings)
+            val appLanguage = themeSettings.appLanguage.trim()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 LaunchedEffect(appLanguage) {
                     val localeManager = getSystemService(LocaleManager::class.java)
@@ -104,12 +116,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val darkTheme = when (state.settings.colorMode) {
+            val darkTheme = when (themeSettings.colorMode) {
                 "dark" -> true
                 "light" -> false
                 else -> isSystemInDarkTheme()
             }
-            SideEffect {
+            LaunchedEffect(darkTheme) {
                 val barStyle = if (darkTheme) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                 } else {
@@ -126,10 +138,10 @@ class MainActivity : ComponentActivity() {
             ) {
                 AmuseicTheme(
                     darkTheme = darkTheme,
-                    accentPreset = state.settings.accentPreset,
-                    increasedContrast = state.settings.increasedContrast,
-                    dynamicColor = state.settings.dynamicColor,
-                    reducedMotion = state.settings.reducedMotion,
+                    accentPreset = themeSettings.accentPreset,
+                    increasedContrast = themeSettings.increasedContrast,
+                    dynamicColor = themeSettings.dynamicColor,
+                    reducedMotion = themeSettings.reducedMotion,
                 ) {
                     AmuseicApp(viewModel = viewModel)
                 }

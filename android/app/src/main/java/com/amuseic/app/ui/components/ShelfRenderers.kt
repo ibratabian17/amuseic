@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +50,7 @@ import com.amuseic.app.bridge.LockupUi
 import com.amuseic.app.bridge.ShelfUi
 import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.parseHexColor
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.screens.ExplicitBadge
 import com.amuseic.app.ui.screens.HorizontalGutter
 import com.amuseic.app.ui.screens.TrackRow
@@ -306,7 +308,7 @@ private fun LatestReleaseShelf(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             AsyncImage(
-                model = item.artworkUrl,
+                model = resizedArtworkUrl(item.artworkUrl, 320),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -443,7 +445,7 @@ private fun ConcertPosterShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, _ -> "concert_card" }) { _, item ->
             val bg = parseHexColor(item.bgColor, Color(0xFF1C1C1E))
             val imageUrl = item.heroArtworkUrl.ifBlank { item.artworkUrl }
             val (month, day) = parseConcertMonthDay(item)
@@ -591,7 +593,7 @@ private fun ConcertListShelf(
                 ) {
                     Box(modifier = Modifier.size(54.dp)) {
                         AsyncImage(
-                            model = item.artworkUrl,
+                            model = resizedArtworkUrl(item.artworkUrl, 192),
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -842,7 +844,7 @@ private fun HeroShelf(
                             }
                             if (showThumb) {
                                 AsyncImage(
-                                    model = item.artworkUrl,
+                                    model = resizedArtworkUrl(item.artworkUrl, 192),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -862,7 +864,7 @@ private fun HeroShelf(
             contentPadding = PaddingValues(horizontal = HorizontalGutter),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(items, key = { "${it.id}-${it.title}" }) { item ->
+            items(items, key = { "${it.id}-${it.title}" }, contentType = { "hero_card" }) { item ->
                 HeroCardBody(
                     item = item,
                     cardModifier = Modifier.width(340.dp),
@@ -1063,7 +1065,7 @@ private fun PowerSwooshShelf(
             contentPadding = PaddingValues(horizontal = HorizontalGutter),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(items, key = { "${it.id}-${it.title}" }) { item ->
+            items(items, key = { "${it.id}-${it.title}" }, contentType = { "swoosh_card" }) { item ->
                 PowerSwooshCard(
                     item = item,
                     boxModifier = Modifier
@@ -1121,7 +1123,7 @@ private fun CircleLockupShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, _ -> "artist_circle" }) { _, item ->
             ArtistCircleTile(item = item, primaryText = primaryText, onClick = { onItemClick(item) })
         }
     }
@@ -1139,7 +1141,7 @@ private fun BrickShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, _ -> "brick_tile" }) { _, item ->
             SquareArtworkTile(
                 item = item,
                 onClick = { invokeLockupClick(item, onItemClick, onPlayStation) },
@@ -1160,12 +1162,16 @@ private fun TwoRowLockupShelf(
     onItemClick: (LockupUi) -> Unit,
     onPlayStation: ((LockupUi) -> Unit)? = null,
 ) {
-    val columns = items.chunked(2)
+    val columns = remember(items) { items.chunked(2) }
     LazyRow(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(columns) { pair ->
+        itemsIndexed(
+            items = columns,
+            key = { idx, pair -> "two_row_${pair.first().id}_$idx" },
+            contentType = { _, _ -> "two_row_col" },
+        ) { _, pair ->
             val colWidth = if (pair.any { it.aspectRatio == "wide" }) 244.dp else 164.dp
             Column(
                 modifier = Modifier.width(colWidth),
@@ -1197,7 +1203,7 @@ private fun TopSearchLockupShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, it -> if (isCircularLockupKind(it.kind)) "top_artist" else "top_lockup" }) { _, item ->
             val isArtist = isCircularLockupKind(item.kind)
             val kindLabel = when (item.kind) {
                 "songs", "library-songs" -> "Song"
@@ -1226,7 +1232,7 @@ private fun TopSearchLockupShelf(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     AsyncImage(
-                        model = item.artworkUrl,
+                        model = resizedArtworkUrl(item.artworkUrl, 192),
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -1273,12 +1279,16 @@ private fun SongGridShelf(
     onTrackMoreClick: (TrackUi) -> Unit,
     ambientIsDark: Boolean?,
 ) {
-    val columns = tracks.chunked(4)
+    val columns = remember(tracks) { tracks.chunked(4) }
     LazyRow(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(columns) { columnTracks ->
+        itemsIndexed(
+            items = columns,
+            key = { idx, col -> "track_col_${col.first().id}_$idx" },
+            contentType = { _, _ -> "track_col" },
+        ) { _, columnTracks ->
             Column(
                 modifier = Modifier.width(312.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1362,11 +1372,12 @@ private fun VerticalGridShelf(
     onPlayStation: ((LockupUi) -> Unit)? = null,
 ) {
     val cols = adaptiveGridColumns(mobileColumns = 2, tvColumns = 5)
+    val rows = remember(items, cols) { items.chunked(cols) }
     Column(
         modifier = Modifier.padding(horizontal = HorizontalGutter),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        items.chunked(cols).forEach { rowItems ->
+        rows.forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1409,7 +1420,7 @@ private fun DefaultLockupShelf(
         contentPadding = PaddingValues(horizontal = HorizontalGutter),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }) { _, item ->
+        itemsIndexed(items, key = { idx, it -> "${it.id}-${it.title}-$idx" }, contentType = { _, it -> if (isCircularLockupKind(it.kind)) "artist_circle" else if (it.aspectRatio == "wide") "wide_tile" else "square_tile" }) { _, item ->
             if (isCircularLockupKind(item.kind)) {
                 ArtistCircleTile(item = item, primaryText = primaryText, onClick = { onItemClick(item) })
             } else {

@@ -474,7 +474,11 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                 )
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    itemsIndexed(pickerOptions) { _, (key, label) ->
+                    itemsIndexed(
+                        items = pickerOptions,
+                        key = { _, (key, _) -> key },
+                        contentType = { _, _ -> "picker_option" },
+                    ) { _, (key, label) ->
                         val selected = key == pickerSelected
                         Row(
                             modifier = Modifier

@@ -423,12 +423,33 @@ fun ExpressiveWavySeekBar(
     inactiveColor: Color = Color.White.copy(alpha = 0.24f),
     modifier: Modifier = Modifier,
 ) {
-    var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
-    val displayFraction = if (isDragging) dragFraction else progress.coerceIn(0f, 1f)
-    val reducedMotion = LocalReducedMotion.current
+    ExpressiveWavySeekBar(
+        progressProvider = { progress },
+        isPlaying = isPlaying,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        activeColor = activeColor,
+        inactiveColor = inactiveColor,
+        modifier = modifier,
+    )
+}
 
-    val waveAmplitude by animateFloatAsState(
+@Composable
+fun ExpressiveWavySeekBar(
+    progressProvider: () -> Float,
+    isPlaying: Boolean,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    activeColor: Color = Color.White,
+    inactiveColor: Color = Color.White.copy(alpha = 0.24f),
+    modifier: Modifier = Modifier,
+) {
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(progressProvider().coerceIn(0f, 1f)) }
+    val reducedMotion = LocalReducedMotion.current
+    val wavePath = remember { Path() }
+
+    val waveAmplitudeState = animateFloatAsState(
         targetValue = if (isPlaying && !isDragging && !reducedMotion) 1f else 0f,
         animationSpec = if (reducedMotion) {
             snap()
@@ -440,7 +461,7 @@ fun ExpressiveWavySeekBar(
         },
         label = "wavyAmp",
     )
-    val thumbHeightScale by animateFloatAsState(
+    val thumbHeightScaleState = animateFloatAsState(
         targetValue = if (isDragging && !reducedMotion) 1.28f else 1f,
         animationSpec = if (reducedMotion) {
             snap()
@@ -453,11 +474,11 @@ fun ExpressiveWavySeekBar(
         label = "wavyThumbScale",
     )
 
-    val phase = if (reducedMotion || !isPlaying || isDragging) {
-        0f
+    val phaseState = if (reducedMotion || !isPlaying || isDragging) {
+        null
     } else {
         val infiniteTransition = rememberInfiniteTransition(label = "wavyPhase")
-        val animatedPhase by infiniteTransition.animateFloat(
+        infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
@@ -466,7 +487,6 @@ fun ExpressiveWavySeekBar(
             ),
             label = "wavyPhaseVal",
         )
-        animatedPhase
     }
 
     Canvas(
@@ -475,7 +495,8 @@ fun ExpressiveWavySeekBar(
             .height(34.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "Playback position"
-                progressBarRangeInfo = ProgressBarRangeInfo(displayFraction, 0f..1f)
+                val currentFraction = if (isDragging) dragFraction else progressProvider().coerceIn(0f, 1f)
+                progressBarRangeInfo = ProgressBarRangeInfo(currentFraction, 0f..1f)
                 setProgress { targetValue ->
                     val clamped = targetValue.coerceIn(0f, 1f)
                     onValueChange(clamped)
@@ -513,6 +534,11 @@ fun ExpressiveWavySeekBar(
                 )
             },
     ) {
+        val displayFraction = if (isDragging) dragFraction else progressProvider().coerceIn(0f, 1f)
+        val waveAmplitude = waveAmplitudeState.value
+        val thumbHeightScale = thumbHeightScaleState.value
+        val phase = phaseState?.value ?: 0f
+
         val w = size.width
         val cy = size.height / 2f
         val thumbW = 4.5.dp.toPx()
@@ -538,7 +564,7 @@ fun ExpressiveWavySeekBar(
         if (activeEnd > pad) {
             val maxAmpPx = 3.2.dp.toPx() * waveAmplitude
             val wavelengthPx = 22.dp.toPx()
-            val path = Path()
+            wavePath.reset()
             val stepPx = 2.dp.toPx()
             var x = pad
             var first = true
@@ -548,16 +574,16 @@ fun ExpressiveWavySeekBar(
                 val angle = ((x - pad) / wavelengthPx) * (2.0 * PI).toFloat() - phase
                 val y = cy + sin(angle) * maxAmpPx * edgeFade
                 if (first) {
-                    path.moveTo(x, y)
+                    wavePath.moveTo(x, y)
                     first = false
                 } else {
-                    path.lineTo(x, y)
+                    wavePath.lineTo(x, y)
                 }
                 x += stepPx
             }
-            path.lineTo(activeEnd, cy)
+            wavePath.lineTo(activeEnd, cy)
             drawPath(
-                path = path,
+                path = wavePath,
                 color = activeColor,
                 style = Stroke(width = trackStroke, cap = StrokeCap.Round),
             )

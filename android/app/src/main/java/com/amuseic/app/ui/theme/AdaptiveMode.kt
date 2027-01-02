@@ -13,12 +13,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -33,16 +32,17 @@ val LocalIsTv = staticCompositionLocalOf { false }
  * Adaptive TV D-pad focus highlight that preserves the exact mobile shape and item layout
  * without adding extra TV-only chrome. On mobile, returns [this] untouched.
  */
+@Composable
 fun Modifier.tvFocusHighlight(
     shape: Shape,
     focusedScale: Float = 1.04f,
-): Modifier = composed {
-    if (!LocalIsTv.current) return@composed this
+): Modifier {
+    if (!LocalIsTv.current) return this
     val colors = LocalAmuseicColors.current
     val reducedMotion = LocalReducedMotion.current
     val ringColor = if (colors.isDark) Color.White else MaterialTheme.colorScheme.primary
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isFocused) focusedScale else 1f,
         animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -50,9 +50,13 @@ fun Modifier.tvFocusHighlight(
         ),
         label = "tvFocusScale",
     )
-    this
+    return this
         .zIndex(if (isFocused) 1f else 0f)
-        .scale(scale)
+        .graphicsLayer {
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
+        }
         .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
         .then(if (isFocused) Modifier.border(2.5.dp, ringColor, shape) else Modifier)
         .clip(shape)

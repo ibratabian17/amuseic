@@ -292,8 +292,7 @@ fun NowPlayingSheet(
         )
     }
 
-    // Controls auto-hide & scroll-hide/show state machine (Apple Music Android parity):
-    // Lyrics auto-hides after 3000ms while playing; Queue never auto-hides and only hides on scroll/overscroll.
+    // Lyrics auto-hides controls after 3000ms while playing; Queue only hides on scroll/overscroll.
     var overlayControlsVisible by remember { mutableStateOf(true) }
     var controlsAnimDurationMs by remember { mutableIntStateOf(APPLE_CONTROLS_FADE_MS) }
     var controlsTimerTick by remember { mutableIntStateOf(0) }
@@ -322,7 +321,7 @@ fun NowPlayingSheet(
         }
     }
 
-    // Exact `C3894a.c()` scroll delta accumulator (dy > 0 = scrolling down, dy < 0 = scrolling up)
+    // dy > 0 = scrolling down, dy < 0 = scrolling up
     fun handleOverlayScrollDelta(dyPx: Float) {
         if ((scrollAccumPx > 0f && dyPx < 0f) || (scrollAccumPx < 0f && dyPx > 0f)) {
             scrollAccumPx = 0f
@@ -366,7 +365,7 @@ fun NowPlayingSheet(
         }
     }
 
-    val controlsAlpha by animateFloatAsState(
+    val controlsAlphaState = animateFloatAsState(
         targetValue = if (overlayControlsVisible) 1f else 0f,
         animationSpec = tween(
             durationMillis = if (reducedMotion) 0 else controlsAnimDurationMs,
@@ -374,9 +373,13 @@ fun NowPlayingSheet(
         ),
         label = "appleControlsAlpha",
     )
+    val controlsAlphaProvider: () -> Float = remember(controlsAlphaState) { { controlsAlphaState.value } }
+    val showOverlayControlsUi by remember {
+        derivedStateOf { overlayControlsVisible || controlsAlphaState.value > 0.01f }
+    }
 
     val motionScheme = MaterialTheme.motionScheme
-    val artworkScale by animateFloatAsState(
+    val artworkScaleState = animateFloatAsState(
         targetValue = if (nowPlaying.isPlaying) 1.0f else 0.93f,
         animationSpec = if (reducedMotion) snap() else AmuseicMotion.ArtworkScaleSpringSpec,
         label = "artworkScale",
@@ -384,7 +387,7 @@ fun NowPlayingSheet(
 
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var isDraggingY by remember { mutableStateOf(false) }
-    val animatedDragY by animateFloatAsState(
+    val animatedDragYState = animateFloatAsState(
         targetValue = if (isDraggingY) dragOffsetY else 0f,
         animationSpec = if (reducedMotion) snap() else motionScheme.defaultSpatialSpec(),
         label = "sheetDragY",
@@ -406,7 +409,7 @@ fun NowPlayingSheet(
 
     var artSwipeX by remember { mutableFloatStateOf(0f) }
     var isSwipingArt by remember { mutableStateOf(false) }
-    val animatedArtSwipeX by animateFloatAsState(
+    val animatedArtSwipeXState = animateFloatAsState(
         targetValue = if (isSwipingArt) artSwipeX else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -472,7 +475,7 @@ fun NowPlayingSheet(
         )
     }
 
-    var sheetTopInRootPx by remember { mutableFloatStateOf(0f) }
+    val sheetTopInRootPxRef = remember { floatArrayOf(0f) }
     var tallTextTopPx by remember { mutableFloatStateOf(0f) }
     var tallSeekTopPx by remember { mutableFloatStateOf(0f) }
 
@@ -480,9 +483,9 @@ fun NowPlayingSheet(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
-                sheetTopInRootPx = coords.boundsInRoot().top
+                sheetTopInRootPxRef[0] = coords.boundsInRoot().top
             }
-            .offset { IntOffset(0, animatedDragY.roundToInt()) }
+            .offset { IntOffset(0, animatedDragYState.value.roundToInt()) }
             .clip(RoundedCornerShape(topStart = sheetCorner, topEnd = sheetCorner))
             .background(Color(0xFF0C0C12)),
     ) {
@@ -493,7 +496,7 @@ fun NowPlayingSheet(
             nowPlaying.tallVideoUrl.isNotBlank() &&
             !tallVideoFailed
         val isTallArtworkShowing = nowPlaying.sheetMode == PlayerSheetMode.Artwork && hasTallAnimated
-        val tallLayerAlpha by animateFloatAsState(
+        val tallLayerAlphaState = animateFloatAsState(
             targetValue = if (isTallArtworkShowing) 1f else 0f,
             animationSpec = if (reducedMotion) {
                 snap()
@@ -505,7 +508,7 @@ fun NowPlayingSheet(
             },
             label = "tallLayerAlpha",
         )
-        val tallLayerScale by animateFloatAsState(
+        val tallLayerScaleState = animateFloatAsState(
             targetValue = if (isTallArtworkShowing) 1.0f else 1.04f,
             animationSpec = if (reducedMotion) {
                 snap()
@@ -517,7 +520,12 @@ fun NowPlayingSheet(
             },
             label = "tallLayerScale",
         )
-        val keepShaderActive = isVisible && (!isTallArtworkShowing || tallLayerAlpha < 0.99f)
+        val keepShaderActive by remember(isVisible, isTallArtworkShowing) {
+            derivedStateOf { isVisible && (!isTallArtworkShowing || tallLayerAlphaState.value < 0.99f) }
+        }
+        val showTallLayer by remember(hasTallAnimated, isTallArtworkShowing) {
+            derivedStateOf { hasTallAnimated && (isTallArtworkShowing || tallLayerAlphaState.value > 0.01f) }
+        }
 
         YouLyShaderBackground(
             artworkUrl = nowPlaying.track.artworkUrl,
@@ -529,15 +537,16 @@ fun NowPlayingSheet(
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (hasTallAnimated && (isTallArtworkShowing || tallLayerAlpha > 0.01f)) {
+        if (showTallLayer) {
             val tallFallbackCover = nowPlaying.heroArtworkUrl.ifBlank { nowPlaying.track.artworkUrl }
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = tallLayerAlpha
-                        scaleX = tallLayerScale
-                        scaleY = tallLayerScale
+                        alpha = tallLayerAlphaState.value
+                        val s = tallLayerScaleState.value
+                        scaleX = s
+                        scaleY = s
                     },
             ) {
                 val heroHeight = (maxWidth * 4f / 3f).coerceAtMost(maxHeight * 0.78f)
@@ -656,9 +665,11 @@ fun NowPlayingSheet(
                                                 }
                                                 .graphicsLayer {
                                                     alpha = if (hideHeroArtworkForMorph) 0f else 1f
+                                                    val s = artworkScaleState.value
+                                                    scaleX = s
+                                                    scaleY = s
                                                 }
-                                            .scale(artworkScale)
-                                            .offset { IntOffset(animatedArtSwipeX.roundToInt(), 0) }
+                                            .offset { IntOffset(animatedArtSwipeXState.value.roundToInt(), 0) }
                                             .shadow(
                                                 elevation = 24.dp,
                                                 shape = artShape,
@@ -707,7 +718,7 @@ fun NowPlayingSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onGloballyPositioned { coords ->
-                                        val relTop = coords.boundsInRoot().top - sheetTopInRootPx
+                                        val relTop = coords.boundsInRoot().top - sheetTopInRootPxRef[0]
                                         if (relTop > 0f && abs(relTop - tallTextTopPx) > 2f) {
                                             tallTextTopPx = relTop
                                         }
@@ -781,7 +792,7 @@ fun NowPlayingSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .onGloballyPositioned { coords ->
-                                            val relTop = coords.boundsInRoot().top - sheetTopInRootPx
+                                            val relTop = coords.boundsInRoot().top - sheetTopInRootPxRef[0]
                                             if (relTop > 0f && abs(relTop - tallSeekTopPx) > 2f) {
                                                 tallSeekTopPx = relTop
                                             }
@@ -907,19 +918,18 @@ fun NowPlayingSheet(
                                             .weight(1f)
                                             .fillMaxWidth(),
                                     ) {
-                                        val lyricsPosMs by positionMsFlow.collectAsStateWithLifecycle()
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .lyricsEdgeFadeMask(
-                                                    controlsAlpha = controlsAlpha,
+                                                    controlsAlphaProvider = controlsAlphaProvider,
                                                     controlsHeightPx = overlayControlsHeightPx,
                                                 ),
                                         ) {
                                             LyricsView(
                                                 songKey = nowPlaying.track.id,
                                                 lines = nowPlaying.lyricsLines,
-                                                positionMs = lyricsPosMs,
+                                                positionMsFlow = positionMsFlow,
                                                 isPlaying = nowPlaying.isPlaying && isVisible,
                                                 isLoading = nowPlaying.lyricsLoading,
                                                 lyricsSynced = nowPlaying.lyricsSynced,
@@ -960,8 +970,7 @@ fun NowPlayingSheet(
                                             )
                                         }
 
-                                        // Apple Music Android `controls_tap_target` (bottom 42.5%):
-                                        // When controls are hidden, a clean tap reveals them (500ms fade)
+                                        // When controls are hidden, a clean tap in the bottom 42.5% reveals them (500ms fade)
                                         // while drags/scrolls pass straight through to the lyrics list.
                                         if (!overlayControlsVisible) {
                                             Box(
@@ -991,7 +1000,7 @@ fun NowPlayingSheet(
                                         autoplayEnabled = nowPlaying.autoplayEnabled,
                                         queue = queue,
                                         history = history,
-                                        controlsAlpha = controlsAlpha,
+                                        controlsAlphaProvider = controlsAlphaProvider,
                                         overlayControlsHeightPx = overlayControlsHeightPx,
                                         overlayControlsHeightDp = overlayControlsHeightDp,
                                         queueGradientHeightPx = queueGradientHeightPx,
@@ -1022,14 +1031,14 @@ fun NowPlayingSheet(
                             val canShowTransliteration = nowPlaying.hasTransliterations || (lyricsOfflineRomanization && hasLyricsLines)
                             if (mode == PlayerSheetMode.Lyrics &&
                                 (canShowTranslation || canShowTransliteration) &&
-                                (overlayControlsVisible || controlsAlpha > 0.01f)
+                                showOverlayControlsUi
                             ) {
                                 var langMenuExpanded by remember { mutableStateOf(false) }
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
                                         .padding(start = 24.dp, bottom = overlayControlsHeightDp + 8.dp)
-                                        .graphicsLayer { alpha = controlsAlpha },
+                                        .graphicsLayer { alpha = controlsAlphaState.value },
                                 ) {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1136,13 +1145,13 @@ fun NowPlayingSheet(
                             }
 
                             if (mode == PlayerSheetMode.Lyrics &&
-                                (overlayControlsVisible || controlsAlpha > 0.01f)
+                                showOverlayControlsUi
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .padding(end = 24.dp, bottom = overlayControlsHeightDp + 8.dp)
-                                        .graphicsLayer { alpha = controlsAlpha },
+                                        .graphicsLayer { alpha = controlsAlphaState.value },
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -1236,7 +1245,7 @@ fun NowPlayingSheet(
                                 }
                             }
 
-                            if (overlayControlsVisible || controlsAlpha > 0.01f) {
+                            if (showOverlayControlsUi) {
                                 Column(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
@@ -1246,7 +1255,7 @@ fun NowPlayingSheet(
                                                 overlayControlsHeightPx = size.height.toFloat()
                                             }
                                         }
-                                        .graphicsLayer { alpha = controlsAlpha }
+                                        .graphicsLayer { alpha = controlsAlphaState.value }
                                         .clickable(
                                             enabled = overlayControlsVisible,
                                             interactionSource = remember { MutableInteractionSource() },

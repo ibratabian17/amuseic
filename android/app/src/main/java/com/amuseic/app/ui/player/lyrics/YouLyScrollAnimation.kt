@@ -112,8 +112,7 @@ internal class YouLySpring(
 }
 
 /**
- * YouLy+ stagger calculator using Metrolist's prefix-sum line index array
- * and YouLy+'s tapered Apple-Music stagger delay curve.
+ * Stagger calculator using a prefix-sum line index array and tapered delay curve.
  */
 internal class YouLyScrollStagger(
     private val scrollingDown: Boolean,

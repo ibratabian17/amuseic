@@ -46,8 +46,11 @@ import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,7 +72,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.amuseic.app.R
 import com.amuseic.app.bridge.NowPlayingUi
@@ -204,22 +206,46 @@ internal fun FsSeekSection(
     onScrubbingChange: (Boolean) -> Unit,
     onSeek: (Float) -> Unit,
 ) {
-    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
-    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-    val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
-    var pendingSeek by remember { mutableFloatStateOf(progress) }
+    val livePosMsState = remember(durationMs) { mutableLongStateOf(positionMsFlow.value) }
+    LaunchedEffect(positionMsFlow) {
+        positionMsFlow.collect { livePosMsState.longValue = it }
+    }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var pendingSeek by remember { mutableFloatStateOf(0f) }
+    val displayedSec by remember(durationMs) {
+        derivedStateOf {
+            val ms = if (isScrubbing && durationMs > 0L) {
+                (pendingSeek * durationMs).toLong().coerceIn(0L, durationMs)
+            } else {
+                livePosMsState.longValue.coerceAtLeast(0L)
+            }
+            ms / 1000L
+        }
+    }
+    val displayedMs = displayedSec * 1000L
+    val remainingMs = (durationMs - displayedMs).coerceAtLeast(0L)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         ExpressiveWavySeekBar(
-            progress = progress,
+            progressProvider = {
+                if (isScrubbing) {
+                    pendingSeek
+                } else if (durationMs > 0L) {
+                    (livePosMsState.longValue.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            },
             isPlaying = isPlaying && !isLoading,
             onValueChange = { frac ->
+                isScrubbing = true
                 onScrubbingChange(true)
                 pendingSeek = frac
             },
             onValueChangeFinished = {
+                isScrubbing = false
                 onSeek(pendingSeek)
                 onScrubbingChange(false)
             },
@@ -233,7 +259,7 @@ internal fun FsSeekSection(
                 .height(18.dp),
         ) {
             Text(
-                text = formatDurationMs(positionMs),
+                text = formatDurationMs(displayedMs),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 color = FsFgMuted,

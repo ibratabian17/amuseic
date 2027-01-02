@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -389,6 +390,27 @@ fun CatalogTabScreen(
         }
     }
 
+    val replaySummary = remember(isReplay, page?.replaySummaryJson) {
+        val raw = page?.replaySummaryJson
+        if (!isReplay || raw.isNullOrBlank()) null
+        else runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+    }
+    val playlistItems = remember(filteredShelves, isLibraryPlaylists, isLibraryPlaylistFolder) {
+        if (isLibraryPlaylists || isLibraryPlaylistFolder) filteredShelves.flatMap { it.items } else emptyList()
+    }
+    val artistItems = remember(filteredShelves, isLibraryArtists) {
+        if (isLibraryArtists) filteredShelves.flatMap { it.items } else emptyList()
+    }
+    val simpleListRows = remember(filteredShelves, isLibrarySimpleList) {
+        if (isLibrarySimpleList) filteredShelves.flatMap { it.items } else emptyList()
+    }
+    val useCompactListArrangement = isLibraryPlaylists ||
+        isLibraryPlaylistFolder ||
+        isLibraryArtists ||
+        isLibrarySimpleList ||
+        displayedTracks.isNotEmpty() ||
+        (isLibraryGridRoute && filteredShelves.any { it.tracks.isNotEmpty() })
+
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val pullState = rememberPullToRefreshState()
@@ -415,12 +437,13 @@ fun CatalogTabScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = statusBarTop + 72.dp, bottom = navBarBottom + 184.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+            verticalArrangement = if (useCompactListArrangement) Arrangement.Top else Arrangement.spacedBy(28.dp),
         ) {
+            val sectionGapMod = if (useCompactListArrangement) Modifier.padding(bottom = 28.dp) else Modifier
             if (!isRootTab) {
                 item {
                     Column(
-                        modifier = Modifier.padding(horizontal = HorizontalGutter),
+                        modifier = sectionGapMod.padding(horizontal = HorizontalGutter),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
@@ -446,7 +469,7 @@ fun CatalogTabScreen(
                         text = page.subtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.systemSecondary,
-                        modifier = Modifier.padding(horizontal = HorizontalGutter),
+                        modifier = sectionGapMod.padding(horizontal = HorizontalGutter),
                     )
                 }
             }
@@ -516,15 +539,11 @@ fun CatalogTabScreen(
                 }
             }
 
-            val replayJson = page?.replaySummaryJson
-            if (isReplay && !replayJson.isNullOrBlank()) {
-                val summaryObj = runCatching {
-                    Json.parseToJsonElement(replayJson).jsonObject
-                }.getOrNull()
-                val totalMin = summaryObj?.get("totalMinutes")?.jsonPrimitive?.intOrNull ?: 0
-                val songsCnt = summaryObj?.get("songsCount")?.jsonPrimitive?.intOrNull ?: 0
-                val artistsCnt = summaryObj?.get("artistsCount")?.jsonPrimitive?.intOrNull ?: 0
-                val albumsCnt = summaryObj?.get("albumsCount")?.jsonPrimitive?.intOrNull ?: 0
+            if (replaySummary != null) {
+                val totalMin = replaySummary["totalMinutes"]?.jsonPrimitive?.intOrNull ?: 0
+                val songsCnt = replaySummary["songsCount"]?.jsonPrimitive?.intOrNull ?: 0
+                val artistsCnt = replaySummary["artistsCount"]?.jsonPrimitive?.intOrNull ?: 0
+                val albumsCnt = replaySummary["albumsCount"]?.jsonPrimitive?.intOrNull ?: 0
                 if (totalMin > 0 || songsCnt > 0 || artistsCnt > 0 || albumsCnt > 0) {
                     item {
                         ReplaySummaryCard(
@@ -532,7 +551,7 @@ fun CatalogTabScreen(
                             songs = songsCnt,
                             artists = artistsCnt,
                             albums = albumsCnt,
-                            modifier = Modifier.padding(horizontal = HorizontalGutter),
+                            modifier = sectionGapMod.padding(horizontal = HorizontalGutter),
                         )
                     }
                 }
@@ -541,7 +560,7 @@ fun CatalogTabScreen(
             if (isLibraryList && page != null && (page.tracks.isNotEmpty() || page.shelves.isNotEmpty())) {
                 item {
                     Column(
-                        modifier = Modifier.padding(horizontal = HorizontalGutter),
+                        modifier = sectionGapMod.padding(horizontal = HorizontalGutter),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Row(
@@ -782,7 +801,11 @@ fun CatalogTabScreen(
                                 modifier = Modifier.padding(horizontal = HorizontalGutter),
                             )
                         }
-                        items(groupItems.chunked(gridCols), key = { "${bucket}_${it.first().id}" }) { rowItems ->
+                        items(
+                            items = groupItems.chunked(gridCols),
+                            key = { "${bucket}_${it.first().id}" },
+                            contentType = { "grid_row" },
+                        ) { rowItems ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -801,17 +824,17 @@ fun CatalogTabScreen(
                         }
                     }
                 } else if (isLibraryPlaylists || isLibraryPlaylistFolder) {
-                    val playlistItems = filteredShelves.flatMap { it.items }
                     val showNewRow = isLibraryPlaylists && onNewPlaylistClick != null && libraryFilter.isBlank()
                     val showNewFolderRow = isLibraryPlaylists && onNewFolderClick != null && libraryFilter.isBlank()
                     val headerRows = (if (showNewRow) 1 else 0) + (if (showNewFolderRow) 1 else 0)
                     val totalCount = playlistItems.size + headerRows
-                    item(key = "library_playlists_list") {
-                        Column(
-                            modifier = Modifier.padding(horizontal = HorizontalGutter),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            if (showNewRow) {
+                    if (showNewRow) {
+                        item(key = "library_new_playlist_row", contentType = "playlist_action_row") {
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = HorizontalGutter)
+                                    .padding(bottom = if (totalCount > 1) 3.dp else 0.dp),
+                            ) {
                                 ExpressiveSegmentedCard(
                                     index = 0,
                                     count = totalCount,
@@ -849,9 +872,18 @@ fun CatalogTabScreen(
                                     }
                                 }
                             }
-                            if (showNewFolderRow) {
+                        }
+                    }
+                    if (showNewFolderRow) {
+                        item(key = "library_new_folder_row", contentType = "playlist_action_row") {
+                            val folderIdx = if (showNewRow) 1 else 0
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = HorizontalGutter)
+                                    .padding(bottom = if (folderIdx < totalCount - 1) 3.dp else 0.dp),
+                            ) {
                                 ExpressiveSegmentedCard(
-                                    index = if (showNewRow) 1 else 0,
+                                    index = folderIdx,
                                     count = totalCount,
                                     onClick = onNewFolderClick,
                                     containerColor = colorScheme.secondaryContainer,
@@ -887,94 +919,151 @@ fun CatalogTabScreen(
                                     }
                                 }
                             }
-                            playlistItems.forEachIndexed { idx, item ->
-                                val segIdx = idx + headerRows
-                                ExpressiveSegmentedCard(
-                                    index = segIdx,
-                                    count = totalCount,
-                                    onClick = { onItemClick(item) },
-                                    containerColor = colorScheme.surfaceContainer,
+                        }
+                    }
+                    itemsIndexed(
+                        items = playlistItems,
+                        key = { idx, item -> "pl_${item.id}_$idx" },
+                        contentType = { _, _ -> "playlist_row" },
+                    ) { idx, item ->
+                        val segIdx = idx + headerRows
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = HorizontalGutter)
+                                .padding(bottom = if (idx < playlistItems.lastIndex) 3.dp else 0.dp),
+                        ) {
+                            ExpressiveSegmentedCard(
+                                index = segIdx,
+                                count = totalCount,
+                                onClick = { onItemClick(item) },
+                                containerColor = colorScheme.surfaceContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    Row(
+                                    AsyncImage(
+                                        model = item.artworkUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(parseHexColor(item.bgColor, colors.playerMissingArtworkBg)),
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        AsyncImage(
-                                            model = item.artworkUrl,
-                                            contentDescription = item.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(56.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(parseHexColor(item.bgColor, colors.playerMissingArtworkBg)),
+                                        Text(
+                                            text = item.title,
+                                            fontSize = 16.sp,
+                                            lineHeight = 20.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.systemPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                                        ) {
+                                        if (item.subtitle.isNotBlank()) {
                                             Text(
-                                                text = item.title,
-                                                fontSize = 16.sp,
-                                                lineHeight = 20.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.systemPrimary,
+                                                text = item.subtitle,
+                                                fontSize = 13.5.sp,
+                                                color = colors.systemSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            if (item.subtitle.isNotBlank()) {
-                                                Text(
-                                                    text = item.subtitle,
-                                                    fontSize = 13.5.sp,
-                                                    color = colors.systemSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
                                         }
-                                        Icon(
-                                            imageVector = AmuseicIcons.ChevronRight,
-                                            contentDescription = null,
-                                            tint = colors.systemTertiary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
                                     }
+                                    Icon(
+                                        imageVector = AmuseicIcons.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.systemTertiary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                 }
                             }
                         }
                     }
                 } else if (isLibraryArtists) {
-                    val artistItems = filteredShelves.flatMap { it.items }
-                    item(key = "library_artists_list") {
-                        Column(
-                            modifier = Modifier.padding(horizontal = HorizontalGutter),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                    itemsIndexed(
+                        items = artistItems,
+                        key = { idx, item -> "art_${item.id}_$idx" },
+                        contentType = { _, _ -> "artist_row" },
+                    ) { idx, item ->
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = HorizontalGutter)
+                                .padding(bottom = if (idx < artistItems.lastIndex) 3.dp else 0.dp),
                         ) {
-                            artistItems.forEachIndexed { idx, item ->
-                                ExpressiveSegmentedCard(
-                                    index = idx,
-                                    count = artistItems.size,
-                                    onClick = { onItemClick(item) },
-                                    containerColor = colorScheme.surfaceContainer,
+                            ExpressiveSegmentedCard(
+                                index = idx,
+                                count = artistItems.size,
+                                onClick = { onItemClick(item) },
+                                containerColor = colorScheme.surfaceContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    Row(
+                                    AsyncImage(
+                                        model = item.artworkUrl,
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    ) {
-                                        AsyncImage(
-                                            model = item.artworkUrl,
-                                            contentDescription = item.title,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(CircleShape)
-                                                .background(parseHexColor(item.bgColor, colors.playerMissingArtworkBg)),
-                                        )
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(parseHexColor(item.bgColor, colors.playerMissingArtworkBg)),
+                                    )
+                                    Text(
+                                        text = item.title,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.systemPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        imageVector = AmuseicIcons.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.systemTertiary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (isLibrarySimpleList) {
+                    itemsIndexed(
+                        items = simpleListRows,
+                        key = { idx, item -> "sim_${item.id}_${item.title}_$idx" },
+                        contentType = { _, _ -> "simple_row" },
+                    ) { idx, item ->
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = HorizontalGutter)
+                                .padding(bottom = if (idx < simpleListRows.lastIndex) 3.dp else 0.dp),
+                        ) {
+                            ExpressiveSegmentedCard(
+                                index = idx,
+                                count = simpleListRows.size,
+                                onClick = { onItemClick(item) },
+                                containerColor = colorScheme.surfaceContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp, vertical = 15.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = item.title,
                                             fontSize = 16.sp,
@@ -982,66 +1071,23 @@ fun CatalogTabScreen(
                                             color = colors.systemPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
                                         )
-                                        Icon(
-                                            imageVector = AmuseicIcons.ChevronRight,
-                                            contentDescription = null,
-                                            tint = colors.systemTertiary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else if (isLibrarySimpleList) {
-                    val rows = filteredShelves.flatMap { it.items }
-                    item(key = "library_simple_list") {
-                        Column(
-                            modifier = Modifier.padding(horizontal = HorizontalGutter),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            rows.forEachIndexed { idx, item ->
-                                ExpressiveSegmentedCard(
-                                    index = idx,
-                                    count = rows.size,
-                                    onClick = { onItemClick(item) },
-                                    containerColor = colorScheme.surfaceContainer,
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 18.dp, vertical = 15.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        if (item.subtitle.isNotBlank()) {
                                             Text(
-                                                text = item.title,
-                                                fontSize = 16.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.systemPrimary,
+                                                text = item.subtitle,
+                                                fontSize = 13.sp,
+                                                color = colors.systemSecondary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            if (item.subtitle.isNotBlank()) {
-                                                Text(
-                                                    text = item.subtitle,
-                                                    fontSize = 13.sp,
-                                                    color = colors.systemSecondary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
                                         }
-                                        Icon(
-                                            imageVector = AmuseicIcons.ChevronRight,
-                                            contentDescription = null,
-                                            tint = colors.systemTertiary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
                                     }
+                                    Icon(
+                                        imageVector = AmuseicIcons.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.systemTertiary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                 }
                             }
                         }
@@ -1055,14 +1101,18 @@ fun CatalogTabScreen(
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = colors.systemPrimary,
-                                    modifier = Modifier.padding(horizontal = HorizontalGutter),
+                                    modifier = sectionGapMod.padding(horizontal = HorizontalGutter),
                                 )
                             }
                         }
                         if (shelf.items.isNotEmpty()) {
-                            items(shelf.items.chunked(gridCols), key = { "${shelf.id}_${it.first().id}_${it.first().title}" }) { rowItems ->
+                            items(
+                                items = shelf.items.chunked(gridCols),
+                                key = { "${shelf.id}_${it.first().id}_${it.first().title}" },
+                                contentType = { "grid_row" },
+                            ) { rowItems ->
                                 Row(
-                                    modifier = Modifier
+                                    modifier = sectionGapMod
                                         .fillMaxWidth()
                                         .padding(horizontal = HorizontalGutter),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1078,38 +1128,43 @@ fun CatalogTabScreen(
                                 }
                             }
                         } else if (shelf.tracks.isNotEmpty()) {
-                            item(key = "tracks_${shelf.id}") {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = HorizontalGutter),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemsIndexed(
+                                items = shelf.tracks,
+                                key = { idx, track -> "sh_${shelf.id}_trk_${track.id}_$idx" },
+                                contentType = { _, _ -> "track_row" },
+                            ) { idx, track ->
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = HorizontalGutter)
+                                        .padding(bottom = if (idx < shelf.tracks.lastIndex) 4.dp else 28.dp),
                                 ) {
-                                    shelf.tracks.forEach { track ->
-                                        TrackRow(
-                                            track = track,
-                                            isCurrent = track.id == currentTrackId,
-                                            onClick = { onTrackClick(track, shelf.tracks) },
-                                            onMoreClick = { onTrackMoreClick(track) },
-                                        )
-                                    }
+                                    TrackRow(
+                                        track = track,
+                                        isCurrent = track.id == currentTrackId,
+                                        onClick = { onTrackClick(track, shelf.tracks) },
+                                        onMoreClick = { onTrackMoreClick(track) },
+                                    )
                                 }
                             }
                         }
                     }
                 } else {
                     val pageHeaderTitle = page.title.ifBlank { fallbackTitle }
-                    items(filteredShelves, key = { it.id }) { shelf ->
-                        ShelfSection(
-                            shelf = shelf,
-                            currentTrackId = currentTrackId,
-                            onItemClick = onItemClick,
-                            onSeeAllClick = onSeeAllClick,
-                            onTrackClick = onTrackClick,
-                            onTrackMoreClick = onTrackMoreClick,
-                            onPlayStation = onPlayStation,
-                            animatedArt = animatedArt,
-                            reducedMotion = reducedMotion,
-                            hideHeader = !isRootTab && filteredShelves.size == 1 && shelf.title.equals(pageHeaderTitle, ignoreCase = true),
-                        )
+                    items(filteredShelves, key = { it.id }, contentType = { it.kind }) { shelf ->
+                        Box(modifier = sectionGapMod) {
+                            ShelfSection(
+                                shelf = shelf,
+                                currentTrackId = currentTrackId,
+                                onItemClick = onItemClick,
+                                onSeeAllClick = onSeeAllClick,
+                                onTrackClick = onTrackClick,
+                                onTrackMoreClick = onTrackMoreClick,
+                                onPlayStation = onPlayStation,
+                                animatedArt = animatedArt,
+                                reducedMotion = reducedMotion,
+                                hideHeader = !isRootTab && filteredShelves.size == 1 && shelf.title.equals(pageHeaderTitle, ignoreCase = true),
+                            )
+                        }
                     }
                 }
 
@@ -1121,24 +1176,27 @@ fun CatalogTabScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = colors.systemPrimary,
-                                modifier = Modifier.padding(horizontal = HorizontalGutter),
+                                modifier = sectionGapMod.padding(horizontal = HorizontalGutter),
                             )
                         }
                     }
-                    item {
-                        Column(
-                            modifier = Modifier.padding(horizontal = HorizontalGutter),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemsIndexed(
+                        items = displayedTracks,
+                        key = { idx, track -> "trk_${track.id}_$idx" },
+                        contentType = { _, _ -> "track_row" },
+                    ) { idx, track ->
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = HorizontalGutter)
+                                .padding(bottom = if (idx < displayedTracks.lastIndex) 4.dp else 28.dp),
                         ) {
-                            displayedTracks.forEach { track ->
-                                TrackRow(
-                                    track = track,
-                                    isCurrent = track.id == currentTrackId,
-                                    showDuration = isLibrarySongs,
-                                    onClick = { onTrackClick(track, displayedTracks) },
-                                    onMoreClick = { onTrackMoreClick(track) },
-                                )
-                            }
+                            TrackRow(
+                                track = track,
+                                isCurrent = track.id == currentTrackId,
+                                showDuration = isLibrarySongs,
+                                onClick = { onTrackClick(track, displayedTracks) },
+                                onMoreClick = { onTrackMoreClick(track) },
+                            )
                         }
                     }
                     if (isLibrarySongs && (librarySongsHasMore || librarySongsLoadingMore) && libraryFilter.isBlank()) {

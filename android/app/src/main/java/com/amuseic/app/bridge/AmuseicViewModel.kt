@@ -46,6 +46,7 @@ enum class NavTab(val route: String, val label: String) {
     Search("/search", "Search"),
 }
 
+@Immutable
 data class SearchSuggestionUi(
     val kind: String,
     val id: String = "",
@@ -57,6 +58,7 @@ data class SearchSuggestionUi(
     val isExplicit: Boolean = false,
 )
 
+@Immutable
 data class RecentSearchItemUi(
     val key: String,
     val kind: String,
@@ -69,6 +71,7 @@ data class RecentSearchItemUi(
     val fromLibrary: Boolean = false,
 )
 
+@Immutable
 data class LockupUi(
     val id: String,
     val kind: String,
@@ -99,6 +102,7 @@ data class LockupUi(
     val lyricsSnippet: String = "",
 )
 
+@Immutable
 data class ShelfUi(
     val id: String,
     val title: String,
@@ -141,6 +145,7 @@ data class TrackUi(
     val rawJson: JsonObject? = null,
 )
 
+@Immutable
 data class RoutePageUi(
     val path: String,
     val title: String = "",
@@ -181,6 +186,7 @@ data class RoutePageUi(
     val replaySummaryJson: String = "",
 )
 
+@Immutable
 data class LyricWordUi(
     val beginMs: Long,
     val endMs: Long,
@@ -188,6 +194,7 @@ data class LyricWordUi(
     val hasTrailingWhitespace: Boolean = true,
 )
 
+@Immutable
 data class LyricLineUi(
     val beginMs: Long,
     val endMs: Long,
@@ -198,6 +205,7 @@ data class LyricLineUi(
     val transliteration: String = "",
 )
 
+@Immutable
 data class PinUi(
     val id: String,
     val kind: String,
@@ -260,6 +268,7 @@ data class NowPlayingUi(
         }
 }
 
+@Immutable
 data class CastDeviceUi(
     val id: String,
     val name: String,
@@ -269,6 +278,7 @@ data class CastDeviceUi(
     val model: String = "",
 )
 
+@Immutable
 data class CastStateUi(
     val devices: List<CastDeviceUi> = emptyList(),
     val scanning: Boolean = false,
@@ -281,6 +291,7 @@ data class CastStateUi(
     val error: String = "",
 )
 
+@Immutable
 data class SingUi(
     val available: Boolean = false,
     val enabled: Boolean = false,
@@ -290,6 +301,7 @@ data class SingUi(
     val status: String = "",
 )
 
+@Immutable
 data class SongTagsUi(
     val title: String = "",
     val artist: String = "",
@@ -306,6 +318,7 @@ data class SongTagsUi(
     val compilation: Boolean = false,
 )
 
+@Immutable
 data class SettingsUi(
     val audioQuality: String = "aac",
     val soundCheck: Boolean = false,
@@ -414,6 +427,7 @@ data class SettingsUi(
     val videoCcLanguage: String = "",
 )
 
+@Immutable
 data class LyricsSnippetUi(
     val songId: String = "",
     val shareUrl: String = "",
@@ -426,6 +440,7 @@ data class LyricsSnippetUi(
     val error: String = "",
 )
 
+@Immutable
 data class ConcertLocationUi(
     val name: String,
     val displayName: String,
@@ -434,6 +449,7 @@ data class ConcertLocationUi(
     val geohash: String = "",
 )
 
+@Immutable
 data class ShareablePlaylistUi(
     val id: String,
     val name: String,
@@ -442,6 +458,7 @@ data class ShareablePlaylistUi(
     val trackCount: Int = 0,
 )
 
+@Immutable
 data class SocialProfileEditorUi(
     val id: String = "",
     val name: String = "",
@@ -453,6 +470,7 @@ data class SocialProfileEditorUi(
     val shareablePlaylists: List<ShareablePlaylistUi> = emptyList(),
 )
 
+@Immutable
 data class SocialProfileResultUi(
     val id: String,
     val name: String,
@@ -462,6 +480,7 @@ data class SocialProfileResultUi(
     val isPrivate: Boolean = false,
 )
 
+@Immutable
 data class AmuseicUiState(
     val currentTab: NavTab = NavTab.Home,
     val currentRoute: String = NavTab.Home.route,
@@ -591,6 +610,32 @@ data class AmuseicUiState(
 }
 
 private val ROOT_TAB_ROUTES = setOf("/home", "/new", "/radio", "/library", "/search", "")
+private const val MAX_CACHED_ROUTE_PAGES = 24
+
+private fun pruneRoutePages(
+    pages: Map<String, RoutePageUi>,
+    activeRoute: String,
+    tabStacks: Map<NavTab, List<String>>,
+    maxEntries: Int = MAX_CACHED_ROUTE_PAGES,
+): Map<String, RoutePageUi> {
+    if (pages.size <= maxEntries) return pages
+    val protected = buildSet {
+        addAll(ROOT_TAB_ROUTES)
+        add(activeRoute)
+        tabStacks.values.forEach { addAll(it) }
+    }
+    var excess = pages.size - maxEntries
+    val kept = LinkedHashMap<String, RoutePageUi>(pages.size)
+    for ((key, value) in pages) {
+        val normalized = key.substringBefore("?").trimEnd('/')
+        if (excess > 0 && key !in protected && normalized !in ROOT_TAB_ROUTES) {
+            excess--
+            continue
+        }
+        kept[key] = value
+    }
+    return kept
+}
 
 fun isMusicVideoKind(kind: String): Boolean =
     kind.equals("music-videos", ignoreCase = true) ||
@@ -636,6 +681,19 @@ fun resolveArtworkUrl(raw: String, size: Int = 512): String {
         .replace("{h}", size.toString())
         .replace("{f}", "webp")
         .replace("{c}", "bb")
+}
+
+private val ARTWORK_SIZE_SEGMENT_REGEX = Regex("""/(\d+)x(\d+)([a-zA-Z]{2})\.(webp|jpe?g|png)(?=$|\?)""")
+
+fun resizedArtworkUrl(url: String, maxSize: Int): String {
+    if (url.isBlank() || maxSize <= 0) return url
+    val match = ARTWORK_SIZE_SEGMENT_REGEX.find(url) ?: return url
+    val w = match.groupValues[1].toIntOrNull() ?: return url
+    val h = match.groupValues[2].toIntOrNull() ?: return url
+    if (w <= maxSize && h <= maxSize) return url
+    val suffix = match.groupValues[3]
+    val ext = match.groupValues[4]
+    return url.replaceRange(match.range, "/${maxSize}x${maxSize}${suffix}.${ext}")
 }
 
 fun parseHexColor(hex: String, fallback: Color): Color {
@@ -752,7 +810,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { state ->
             val existingStack = state.tabStacks[tab].orEmpty().ifEmpty { listOf(tab.route) }
             val nextStack = if (tab == state.currentTab && existingStack.size > 1) {
-                // Re-tapping active tab pops to its root (standard Android / Apple Music behavior)
+                // Re-tapping active tab pops to its root.
                 listOf(tab.route)
             } else {
                 existingStack
@@ -871,32 +929,32 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
         suggestionsJob?.cancel()
         suggestionsJob = viewModelScope.launch {
             delay(160L)
-            val raw = withContext(Dispatchers.IO) {
-                AmuseicEngineNative.searchSuggestionsJson(trimmed, scope)
-            }
-            val list = runCatching {
-                json.parseToJsonElement(raw).jsonArray.mapNotNull { el ->
-                    when (el) {
-                        is JsonObject -> {
-                            val title = el.str("title")
-                            if (title.isBlank()) null
-                            else SearchSuggestionUi(
-                                kind = el.str("kind").ifEmpty { "term" },
-                                id = el.str("id"),
-                                title = title,
-                                subtitle = el.str("subtitle"),
-                                artworkUrl = resolveArtworkUrl(el.str("artwork_url"), 160),
-                                route = el.str("route"),
-                                searchTerm = el.str("search_term").ifEmpty { title },
-                                isExplicit = el.bool("is_explicit"),
-                            )
+            val list = withContext(Dispatchers.IO) {
+                val raw = AmuseicEngineNative.searchSuggestionsJson(trimmed, scope)
+                runCatching {
+                    json.parseToJsonElement(raw).jsonArray.mapNotNull { el ->
+                        when (el) {
+                            is JsonObject -> {
+                                val title = el.str("title")
+                                if (title.isBlank()) null
+                                else SearchSuggestionUi(
+                                    kind = el.str("kind").ifEmpty { "term" },
+                                    id = el.str("id"),
+                                    title = title,
+                                    subtitle = el.str("subtitle"),
+                                    artworkUrl = resolveArtworkUrl(el.str("artwork_url"), 160),
+                                    route = el.str("route"),
+                                    searchTerm = el.str("search_term").ifEmpty { title },
+                                    isExplicit = el.bool("is_explicit"),
+                                )
+                            }
+                            else -> el.jsonPrimitive.contentOrNull
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { SearchSuggestionUi(kind = "term", title = it, searchTerm = it) }
                         }
-                        else -> el.jsonPrimitive.contentOrNull
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { SearchSuggestionUi(kind = "term", title = it, searchTerm = it) }
-                    }
-                }.take(15)
-            }.getOrDefault(emptyList())
+                    }.take(15)
+                }.getOrDefault(emptyList())
+            }
             _uiState.update { state ->
                 if (state.activeSearchRoute == null && state.searchQuery.trim() == trimmed) {
                     state.copy(searchSuggestions = list)
@@ -1032,7 +1090,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun activateRecentSearchItem(item: RecentSearchItemUi) {
-        // Bump activated item to the top of recent history (matches Desktop).
+        // Bump activated item to the top of recent history.
         addRecentSearchItem(item, dropMatchingTerm = false)
         if (item.playPayload != null) {
             val track = parseTrack(item.playPayload)
@@ -3554,8 +3612,13 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                 parsedResult.fold(
                     onSuccess = { page ->
                         val isLibSongs = path.substringBefore("?").trimEnd('/') == "/library/songs"
+                        val updatedPages = pruneRoutePages(
+                            pages = (state.pages - path) + (path to page),
+                            activeRoute = state.effectiveRoute,
+                            tabStacks = state.tabStacks,
+                        )
                         state.copy(
-                            pages = state.pages + (path to page),
+                            pages = updatedPages,
                             loadingRoutes = state.loadingRoutes - path,
                             routeErrors = state.routeErrors - path,
                             librarySongsHasMore = if (isLibSongs) page.tracks.size >= 100 else state.librarySongsHasMore,
@@ -3729,15 +3792,24 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             AmuseicEngineNative.eventsFlow.collect { raw ->
                 if (raw.length > 2) {
-                    applyEventsJson(raw)
+                    val array = withContext(Dispatchers.Default) {
+                        runCatching { json.parseToJsonElement(raw).jsonArray }.getOrNull()
+                    }
+                    if (array != null) {
+                        applyEventsArray(array)
+                    }
                 }
             }
         }
     }
 
     private fun applyEventsJson(raw: String) {
-        var shouldReloadCurrentRoute = false
         val array = runCatching { json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return
+        applyEventsArray(array)
+    }
+
+    private fun applyEventsArray(array: JsonArray) {
+        var shouldReloadCurrentRoute = false
         for (el in array) {
             runCatching {
                 val obj = el as? JsonObject ?: return@runCatching

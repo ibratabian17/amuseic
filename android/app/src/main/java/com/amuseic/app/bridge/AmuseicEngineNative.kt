@@ -42,11 +42,7 @@ object AmuseicEngineNative {
     private val stickyEvents = ConcurrentHashMap<String, String>()
 
     /**
-     * Single process-wide poller for the native Rust event queue.
-     *
-     * Rust's `nativePollEventsJson()` destructively drains one global queue, so
-     * multiple Activity-scoped ViewModels (e.g. `MainActivity` + `TvMainActivity`)
-     * must subscribe to this shared broadcast flow instead of polling native directly.
+     * Shared poller for `nativePollEventsJson()`, which destructively drains one global queue.
      */
     val eventsFlow: SharedFlow<String> = flow {
         while (currentCoroutineContext().isActive) {

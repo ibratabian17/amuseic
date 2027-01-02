@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -17,6 +18,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amuseic.app.bridge.AmuseicEngineNative
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.ui.AmuseicApp
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.Locale
 
 class TvMainActivity : ComponentActivity() {
@@ -41,13 +44,23 @@ class TvMainActivity : ComponentActivity() {
         handleIntent(intent)
 
         setContent {
-            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val themeSettings by remember(viewModel) {
+                viewModel.uiState
+                    .map { it.settings }
+                    .distinctUntilChanged { a, b ->
+                        a.accentPreset == b.accentPreset &&
+                            a.colorMode == b.colorMode &&
+                            a.dynamicColor == b.dynamicColor &&
+                            a.increasedContrast == b.increasedContrast &&
+                            a.reducedMotion == b.reducedMotion
+                    }
+            }.collectAsStateWithLifecycle(initialValue = viewModel.uiState.value.settings)
             TvAmuseicTheme(
-                accentPreset = state.settings.accentPreset,
-                colorMode = state.settings.colorMode,
-                dynamicColor = state.settings.dynamicColor,
-                increasedContrast = state.settings.increasedContrast,
-                reducedMotion = state.settings.reducedMotion,
+                accentPreset = themeSettings.accentPreset,
+                colorMode = themeSettings.colorMode,
+                dynamicColor = themeSettings.dynamicColor,
+                increasedContrast = themeSettings.increasedContrast,
+                reducedMotion = themeSettings.reducedMotion,
             ) {
                 AmuseicApp(viewModel = viewModel)
             }

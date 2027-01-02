@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,9 +55,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.amuseic.app.bridge.AmuseicUiState
 import com.amuseic.app.bridge.AmuseicViewModel
+import com.amuseic.app.bridge.CastStateUi
+import com.amuseic.app.bridge.NowPlayingUi
 import com.amuseic.app.bridge.PlayerSheetMode
+import com.amuseic.app.bridge.SettingsUi
+import com.amuseic.app.bridge.SingUi
+import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.tv.TvNowPlayingScreen
 import com.amuseic.app.tv.TvSleepTimerDialog
 import com.amuseic.app.ui.components.AmuseicIcons
@@ -97,20 +102,28 @@ private class MorphRectShape(
     }
 }
 
+@Immutable
+internal data class PlayerOverlayState(
+    val nowPlaying: NowPlayingUi?,
+    val queue: List<TrackUi>,
+    val playbackHistory: List<TrackUi>,
+    val cast: CastStateUi,
+    val sing: SingUi,
+    val settings: SettingsUi,
+)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayerOverlayHost(
-    state: AmuseicUiState,
+    state: PlayerOverlayState,
     viewModel: AmuseicViewModel,
     isPlayerExpanded: Boolean,
     isDraggingPlayer: Boolean,
-    expandP: Float,
+    expandProgressProvider: () -> Float,
     rootMaxWidth: Dp,
     rootWidthPx: Float,
     rootHeightPx: Float,
-    miniPlayerRect: Rect,
-    miniArtworkRect: Rect,
-    fullArtworkRect: Rect,
+    morphBounds: PlayerMorphBounds?,
     onFullArtworkBoundsChanged: (Rect) -> Unit,
     onCollapseDragStart: () -> Unit,
     onCollapseDrag: (Float) -> Unit,
@@ -211,6 +224,10 @@ internal fun PlayerOverlayHost(
     val colors = LocalAmuseicColors.current
     val scheme = MaterialTheme.colorScheme
     if (nowPlaying != null) {
+        val expandP = expandProgressProvider().coerceIn(0f, 1f)
+        val miniPlayerRect = morphBounds?.miniPlayerRect ?: Rect.Zero
+        val miniArtworkRect = morphBounds?.miniArtworkRect ?: Rect.Zero
+        val fullArtworkRect = morphBounds?.fullArtworkRect ?: Rect.Zero
         val isSheetVisible = isPlayerExpanded || expandP > 0.001f
         val defaultStartRect = Rect(
             left = with(density) { 16.dp.toPx() },

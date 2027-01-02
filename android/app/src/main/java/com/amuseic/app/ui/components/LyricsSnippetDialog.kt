@@ -69,7 +69,7 @@ fun LyricsSnippetDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val lines = nowPlaying.lyricsLines.filter { it.text.isNotBlank() }
+    val lines = remember(nowPlaying.lyricsLines) { nowPlaying.lyricsLines.filter { it.text.isNotBlank() } }
     var selectedIndices by remember(nowPlaying.track.id) { mutableStateOf<Set<Int>>(emptySet()) }
 
     Dialog(
@@ -149,7 +149,11 @@ fun LyricsSnippetDialog(
                             .heightIn(min = 160.dp, max = 340.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        itemsIndexed(lines) { index, line ->
+                        itemsIndexed(
+                            items = lines,
+                            key = { index, line -> "${index}_${line.beginMs}" },
+                            contentType = { _, _ -> "lyrics_line" },
+                        ) { index, line ->
                             val selected = index in selectedIndices
                             Row(
                                 modifier = Modifier

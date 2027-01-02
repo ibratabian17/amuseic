@@ -163,7 +163,7 @@ fun PortraitLiveVideoBleed(
         }
     }
 
-    val viewAlpha by animateFloatAsState(
+    val viewAlphaState = animateFloatAsState(
         targetValue = if (hasAnyFrame) 1f else 0f,
         animationSpec = tween(durationMillis = 220),
         label = "portraitLiveVideoBleedAlpha",
@@ -173,7 +173,7 @@ fun PortraitLiveVideoBleed(
         AndroidView(
             modifier = modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = viewAlpha },
+                .graphicsLayer { alpha = viewAlphaState.value },
             factory = { viewContext ->
                 TextureView(viewContext).apply {
                     isOpaque = false

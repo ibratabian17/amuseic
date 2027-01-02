@@ -14,6 +14,7 @@
         android:required="false" />
 
     <application
+        android:name=".AmuseicApplication"
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"
         android:enableOnBackInvokedCallback="true"

@@ -3,7 +3,6 @@ package com.amuseic.app.ui.player
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -15,7 +14,6 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerCompositin
 import androidx.compose.ui.graphics.layer.drawLayer
 import kotlin.math.roundToInt
 
-// Apple Music Android player visual tokens & interpolators.
 internal val FsFgPrimary = Color(0xF2FFFFFF)
 internal val FsFgControl = Color(0xEBFFFFFF)
 internal val FsFgSecondary = Color(0xA8FFFFFF)
@@ -39,27 +37,34 @@ internal const val APPLE_LYRICS_TAP_TARGET_FRACTION = 0.425f
 internal fun lerpFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 internal fun Modifier.lyricsEdgeFadeMask(
-    controlsAlpha: Float,
+    controlsAlphaProvider: () -> Float,
     controlsHeightPx: Float,
 ): Modifier = this.drawWithCache {
     val lyricsLayer = obtainGraphicsLayer()
+    val h = size.height
+    val w = size.width
+    val topFadeH = if (h > 0f && w > 0f) (0.07f * h).roundToInt().toFloat() else 0f
+    val topBrush = if (topFadeH > 0f) {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            1f to Color.Black,
+            startY = 0f,
+            endY = topFadeH,
+        )
+    } else {
+        null
+    }
+    var lastT = Float.NaN
+    var cachedBottomBrush: Brush? = null
     onDrawWithContent {
         lyricsLayer.compositingStrategy = LayerCompositingStrategy.Offscreen
         lyricsLayer.blendMode = BlendMode.Plus
         lyricsLayer.record {
             this@onDrawWithContent.drawContent()
-            val h = size.height
-            val w = size.width
             if (h > 0f && w > 0f) {
-                val topFadeH = (0.07f * h).roundToInt().toFloat()
-                if (topFadeH > 0f) {
+                if (topBrush != null && topFadeH > 0f) {
                     drawRect(
-                        brush = Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            1f to Color.Black,
-                            startY = 0f,
-                            endY = topFadeH,
-                        ),
+                        brush = topBrush,
                         topLeft = Offset.Zero,
                         size = Size(w, topFadeH),
                         blendMode = BlendMode.DstIn,
@@ -68,27 +73,35 @@ internal fun Modifier.lyricsEdgeFadeMask(
 
                 val bottomFadeH = (controlsHeightPx + (0.2775f * h).roundToInt()).coerceIn(0f, h)
                 if (bottomFadeH > 0f) {
-                    val t = controlsAlpha.coerceIn(0f, 1f)
-                    val f12 = controlsHeightPx / h
-                    val f13 = (f12 + 0.2775f).coerceAtLeast(0.001f)
-                    val visStop1 = (0.24f / f13).coerceIn(0f, 1f)
-                    val visStop2 = (0.2775f / f13).coerceIn(visStop1, 1f)
-
-                    val s1 = lerpFloat(0.3f, visStop1, t)
-                    val s2 = lerpFloat(0.6f, visStop2, t).coerceAtLeast(s1)
-                    val a1 = lerpFloat(0.60f, 0.05f, t)
-                    val a2 = lerpFloat(0.30f, 0.0f, t)
-
+                    val t = controlsAlphaProvider().coerceIn(0f, 1f)
                     val startY = h - bottomFadeH
-                    drawRect(
-                        brush = Brush.verticalGradient(
+                    val bottomBrush = if (cachedBottomBrush != null && t == lastT) {
+                        cachedBottomBrush!!
+                    } else {
+                        val f12 = controlsHeightPx / h
+                        val f13 = (f12 + 0.2775f).coerceAtLeast(0.001f)
+                        val visStop1 = (0.24f / f13).coerceIn(0f, 1f)
+                        val visStop2 = (0.2775f / f13).coerceIn(visStop1, 1f)
+
+                        val s1 = lerpFloat(0.3f, visStop1, t)
+                        val s2 = lerpFloat(0.6f, visStop2, t).coerceAtLeast(s1)
+                        val a1 = lerpFloat(0.60f, 0.05f, t)
+                        val a2 = lerpFloat(0.30f, 0.0f, t)
+
+                        Brush.verticalGradient(
                             0f to Color.Black,
                             s1 to Color.Black.copy(alpha = a1),
                             s2 to Color.Black.copy(alpha = a2),
                             1f to Color.Transparent,
                             startY = startY,
                             endY = h,
-                        ),
+                        ).also {
+                            lastT = t
+                            cachedBottomBrush = it
+                        }
+                    }
+                    drawRect(
+                        brush = bottomBrush,
                         topLeft = Offset(0f, startY),
                         size = Size(w, bottomFadeH),
                         blendMode = BlendMode.DstIn,
@@ -101,37 +114,49 @@ internal fun Modifier.lyricsEdgeFadeMask(
 }
 
 internal fun Modifier.appleMusicQueueMask(
-    controlsAlpha: Float,
+    controlsAlphaProvider: () -> Float,
     controlsHeightPx: Float,
     queueGradientHeightPx: Float,
 ): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
+    .drawWithCache {
         val h = size.height
         val w = size.width
-        val t = controlsAlpha.coerceIn(0f, 1f)
-        if (h <= 0f || w <= 0f || t <= 0.001f) return@drawWithContent
+        var lastT = Float.NaN
+        var cachedBrush: Brush? = null
+        onDrawWithContent {
+            drawContent()
+            val t = controlsAlphaProvider().coerceIn(0f, 1f)
+            if (h <= 0f || w <= 0f || t <= 0.001f) return@onDrawWithContent
 
-        val bottomFadeH = (controlsHeightPx + queueGradientHeightPx).coerceIn(0f, h)
-        if (bottomFadeH > 0f) {
-            val visStop1 = (queueGradientHeightPx / bottomFadeH).coerceIn(0f, 1f)
-            val s1 = lerpFloat(0.5f, visStop1, t)
-            val a1 = lerpFloat(1f, 0f, t)
-            val a2 = lerpFloat(1f, 0f, t)
-            val startY = h - bottomFadeH
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Black,
-                    s1 to Color.Black.copy(alpha = a1),
-                    1f to Color.Black.copy(alpha = a2),
-                    startY = startY,
-                    endY = h,
-                ),
-                topLeft = Offset(0f, startY),
-                size = Size(w, bottomFadeH),
-                blendMode = BlendMode.DstIn,
-            )
+            val bottomFadeH = (controlsHeightPx + queueGradientHeightPx).coerceIn(0f, h)
+            if (bottomFadeH > 0f) {
+                val startY = h - bottomFadeH
+                val brush = if (cachedBrush != null && t == lastT) {
+                    cachedBrush!!
+                } else {
+                    val visStop1 = (queueGradientHeightPx / bottomFadeH).coerceIn(0f, 1f)
+                    val s1 = lerpFloat(0.5f, visStop1, t)
+                    val a1 = lerpFloat(1f, 0f, t)
+                    val a2 = lerpFloat(1f, 0f, t)
+                    Brush.verticalGradient(
+                        0f to Color.Black,
+                        s1 to Color.Black.copy(alpha = a1),
+                        1f to Color.Black.copy(alpha = a2),
+                        startY = startY,
+                        endY = h,
+                    ).also {
+                        lastT = t
+                        cachedBrush = it
+                    }
+                }
+                drawRect(
+                    brush = brush,
+                    topLeft = Offset(0f, startY),
+                    size = Size(w, bottomFadeH),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
         }
     }
 

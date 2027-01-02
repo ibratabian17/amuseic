@@ -119,6 +119,7 @@ fun TvCatalogScreen(
 
     val shelves = page?.shelves.orEmpty()
     val tracks = page?.tracks.orEmpty()
+    val previewTracks = remember(tracks) { tracks.take(60) }
 
     LazyColumn(
         modifier = Modifier
@@ -190,7 +191,11 @@ fun TvCatalogScreen(
                     }
                 }
             }
-            itemsIndexed(tracks.take(60), key = { idx, t -> "cat_${t.id}_$idx" }) { idx, track ->
+            itemsIndexed(
+                items = previewTracks,
+                key = { idx, t -> "cat_${t.id}_$idx" },
+                contentType = { _, _ -> "track_row" },
+            ) { idx, track ->
                 Box(modifier = Modifier.padding(horizontal = TvMetrics.ScreenHorizontalPadding)) {
                     TvTrackRow(
                         track = track,
@@ -204,7 +209,11 @@ fun TvCatalogScreen(
             }
         }
 
-        items(shelves, key = { "${it.id}_${it.title}" }) { shelf ->
+        items(
+            items = shelves,
+            key = { "${it.id}_${it.title}" },
+            contentType = { "media_shelf" },
+        ) { shelf ->
             TvMediaShelf(
                 shelf = shelf,
                 currentTrackId = currentTrackId,
@@ -458,7 +467,11 @@ fun TvDetailScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    itemsIndexed(page.tracks, key = { idx, t -> "det_${t.id}_$idx" }) { idx, track ->
+                    itemsIndexed(
+                        items = page.tracks,
+                        key = { idx, t -> "det_${t.id}_$idx" },
+                        contentType = { _, _ -> "track_row" },
+                    ) { idx, track ->
                         Box(
                             modifier = Modifier.padding(
                                 start = 8.dp,
@@ -477,8 +490,12 @@ fun TvDetailScreen(
                     }
 
                     if (page.shelves.isNotEmpty()) {
-                        item(key = "det_shelves_spacer") { Spacer(Modifier.height(24.dp)) }
-                        items(page.shelves, key = { "det_shelf_${it.id}_${it.title}" }) { shelf ->
+                        item(key = "det_shelves_spacer", contentType = "spacer") { Spacer(Modifier.height(24.dp)) }
+                        items(
+                            items = page.shelves,
+                            key = { "det_shelf_${it.id}_${it.title}" },
+                            contentType = { "media_shelf" },
+                        ) { shelf ->
                             Box(modifier = Modifier.padding(bottom = 12.dp)) {
                                 TvMediaShelf(
                                     shelf = shelf,
@@ -620,7 +637,11 @@ fun TvDetailScreen(
                     }
                 }
 
-                items(page.shelves, key = { "det_shelf_${it.id}_${it.title}" }) { shelf ->
+                items(
+                    items = page.shelves,
+                    key = { "det_shelf_${it.id}_${it.title}" },
+                    contentType = { "media_shelf" },
+                ) { shelf ->
                     TvMediaShelf(
                         shelf = shelf,
                         currentTrackId = currentTrackId,
@@ -920,7 +941,11 @@ fun TvLibraryScreen(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                itemsIndexed(categories, key = { _, cat -> cat.key }) { idx, cat ->
+                itemsIndexed(
+                    items = categories,
+                    key = { _, cat -> cat.key },
+                    contentType = { _, _ -> "category_row" },
+                ) { idx, cat ->
                     val isSelected = selectedIdx == idx
                     Surface(
                         onClick = { selectedIdx = idx },
@@ -1038,7 +1063,11 @@ fun TvLibraryScreen(
                             contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            itemsIndexed(tracks, key = { idx, t -> "lib_t_${selectedCategory.key}_${t.id}_$idx" }) { idx, track ->
+                            itemsIndexed(
+                                items = tracks,
+                                key = { idx, t -> "lib_t_${selectedCategory.key}_${t.id}_$idx" },
+                                contentType = { _, _ -> "track_row" },
+                            ) { idx, track ->
                                 TvTrackRow(
                                     track = track,
                                     index = idx + 1,
@@ -1049,7 +1078,7 @@ fun TvLibraryScreen(
                                 )
                             }
                             if (selectedCategory.key == "songs" && librarySongsHasMore) {
-                                item(key = "load_more_songs") {
+                                item(key = "load_more_songs", contentType = "load_more") {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1075,7 +1104,11 @@ fun TvLibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(TvMetrics.CardHorizontalSpacing),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
-                            items(rawItems, key = { "grid_${selectedCategory.route}_${it.id}_${it.title}" }) { item ->
+                            items(
+                                items = rawItems,
+                                key = { "grid_${selectedCategory.route}_${it.id}_${it.title}" },
+                                contentType = { "library_card" },
+                            ) { item ->
                                 val matchingPin = pins.firstOrNull { it.id == item.id }
                                 TvExpressiveCard(
                                     item = item,

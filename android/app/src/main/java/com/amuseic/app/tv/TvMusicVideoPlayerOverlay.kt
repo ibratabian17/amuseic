@@ -182,8 +182,8 @@ fun TvMusicVideoPlayerOverlay(
     var isBuffering by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var retryCounter by remember { mutableIntStateOf(0) }
-    var positionMs by remember { mutableLongStateOf(0L) }
-    var durationMs by remember { mutableLongStateOf(nowPlaying.track.durationMs.coerceAtLeast(0L)) }
+    val positionMsState = remember { mutableLongStateOf(0L) }
+    val durationMsState = remember { mutableLongStateOf(nowPlaying.track.durationMs.coerceAtLeast(0L)) }
     var showCcDialog by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var availableTextLangs by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -216,10 +216,7 @@ fun TvMusicVideoPlayerOverlay(
             }
         }
     }
-    val activeCueText = remember(selectedSubtitleTrack, positionMs) {
-        val cues = selectedSubtitleTrack?.cues ?: return@remember ""
-        cues.firstOrNull { positionMs in it.startMs..it.endMs }?.text.orEmpty()
-    }
+
 
     val httpFactory = remember {
         DefaultHttpDataSource.Factory()
@@ -247,11 +244,12 @@ fun TvMusicVideoPlayerOverlay(
     }
 
     fun seekRelative(deltaMs: Long) {
-        val maxDur = durationMs.coerceAtLeast(exoPlayer.currentPosition + deltaMs.coerceAtLeast(0L))
+        val dur = durationMsState.longValue
+        val maxDur = dur.coerceAtLeast(exoPlayer.currentPosition + deltaMs.coerceAtLeast(0L))
         val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, maxDur)
-        positionMs = target
+        positionMsState.longValue = target
         exoPlayer.seekTo(target)
-        onSyncProgress(target, durationMs)
+        onSyncProgress(target, dur)
         bumpControls()
     }
 
@@ -274,8 +272,8 @@ fun TvMusicVideoPlayerOverlay(
         }
         isBuffering = true
         selectedAudioIdx = 0
-        positionMs = 0L
-        durationMs = nowPlaying.track.durationMs.coerceAtLeast(0L)
+        positionMsState.longValue = 0L
+        durationMsState.longValue = nowPlaying.track.durationMs.coerceAtLeast(0L)
         val itemBuilder = MediaItem.Builder().setUri(videoUrl)
         val source = if (videoUrl.contains(".m3u8", ignoreCase = true)) {
             itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -306,7 +304,7 @@ fun TvMusicVideoPlayerOverlay(
             lastHandledSeekSeq = nowPlaying.videoSeekSeq
             if (videoUrl.isNotEmpty()) {
                 val target = nowPlaying.videoSeekMs.coerceAtLeast(0L)
-                positionMs = target
+                positionMsState.longValue = target
                 exoPlayer.seekTo(target)
             }
         }
@@ -324,7 +322,7 @@ fun TvMusicVideoPlayerOverlay(
                 if (state == Player.STATE_READY) {
                     playbackError = null
                     val d = exoPlayer.duration
-                    if (d > 0L && d != C.TIME_UNSET) durationMs = d
+                    if (d > 0L && d != C.TIME_UNSET) durationMsState.longValue = d
                 } else if (state == Player.STATE_ENDED) {
                     onVideoEnded()
                 }
@@ -377,9 +375,9 @@ fun TvMusicVideoPlayerOverlay(
             delay(200L)
             if (playbackError == null) {
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                val dur = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: durationMs
-                positionMs = pos
-                durationMs = dur
+                val dur = exoPlayer.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: durationMsState.longValue
+                positionMsState.longValue = pos
+                if (dur != durationMsState.longValue) durationMsState.longValue = dur
                 if (tick % 3 == 0) onSyncProgress(pos, dur)
                 tick++
             }
@@ -502,27 +500,13 @@ fun TvMusicVideoPlayerOverlay(
             },
         )
 
-        if (activeCueText.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(
-                        start = 48.dp,
-                        end = 48.dp,
-                        bottom = if (controlsVisible) 116.dp else 38.dp,
-                    )
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black.copy(alpha = 0.80f))
-                    .padding(horizontal = 18.dp, vertical = 9.dp),
-            ) {
-                Text(
-                    text = activeCueText,
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                )
-            }
+        if (selectedSubtitleTrack != null) {
+            TvMusicVideoSubtitleOverlay(
+                cues = selectedSubtitleTrack.cues,
+                positionMsProvider = { positionMsState.longValue },
+                controlsVisible = controlsVisible,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
 
         if ((isPreparingSource || isBuffering) && playbackError == null) {
@@ -718,14 +702,14 @@ fun TvMusicVideoPlayerOverlay(
                         )
                     }
 
-                    TvExpressiveWavySeekBar(
-                        positionMs = positionMs,
-                        durationMs = durationMs,
+                    TvMusicVideoSeekBar(
+                        positionMsProvider = { positionMsState.longValue },
+                        durationMsProvider = { durationMsState.longValue },
                         isPlaying = isPlaying,
                         onSeekMs = { target ->
-                            positionMs = target
+                            positionMsState.longValue = target
                             exoPlayer.seekTo(target)
-                            onSyncProgress(target, durationMs)
+                            onSyncProgress(target, durationMsState.longValue)
                             bumpControls()
                         },
                         modifier = Modifier.align(Alignment.BottomCenter),
@@ -856,4 +840,76 @@ private fun updateTvFitTransform(
     val matrix = Matrix()
     matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
     view.setTransform(matrix)
+}
+
+@Composable
+private fun TvMusicVideoSubtitleOverlay(
+    cues: List<TvVideoSubtitleCue>,
+    positionMsProvider: () -> Long,
+    controlsVisible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val activeCueText = findActiveTvSubtitleCue(cues, positionMsProvider())
+    if (activeCueText.isEmpty()) return
+    Box(
+        modifier = modifier
+            .padding(
+                start = 48.dp,
+                end = 48.dp,
+                bottom = if (controlsVisible) 116.dp else 38.dp,
+            )
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.80f))
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+    ) {
+        Text(
+            text = activeCueText,
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun TvMusicVideoSeekBar(
+    positionMsProvider: () -> Long,
+    durationMsProvider: () -> Long,
+    isPlaying: Boolean,
+    onSeekMs: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TvExpressiveWavySeekBar(
+        positionMs = positionMsProvider(),
+        durationMs = durationMsProvider(),
+        isPlaying = isPlaying,
+        onSeekMs = onSeekMs,
+        modifier = modifier,
+    )
+}
+
+private fun findActiveTvSubtitleCue(cues: List<TvVideoSubtitleCue>, posMs: Long): String {
+    if (cues.isEmpty()) return ""
+    var lo = 0
+    var hi = cues.lastIndex
+    var candidate = -1
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        if (cues[mid].startMs <= posMs) {
+            candidate = mid
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    if (candidate < 0) return ""
+    var idx = candidate
+    while (idx >= 0 && candidate - idx <= 6) {
+        val cue = cues[idx]
+        if (posMs in cue.startMs..cue.endMs) return cue.text
+        if (cue.endMs < posMs - 10_000L) break
+        idx--
+    }
+    return ""
 }

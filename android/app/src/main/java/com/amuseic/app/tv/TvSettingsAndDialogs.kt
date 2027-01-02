@@ -67,6 +67,7 @@ import com.amuseic.app.bridge.LockupUi
 import com.amuseic.app.bridge.SettingsUi
 import com.amuseic.app.bridge.SocialProfileResultUi
 import com.amuseic.app.bridge.TrackUi
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveLoadingIndicator
 import com.amuseic.app.ui.screens.AppLanguages
@@ -410,7 +411,7 @@ private fun LazyListScope.tvSettingsGeneralItems(
     val visibleSet = s.libraryVisibleSections.ifEmpty {
         listOf("recently_added", "artists", "albums", "songs", "downloaded", "music_videos", "made_for_you")
     }.toSet()
-    items(orderedKeys, key = { "lib_sec_$it" }) { key ->
+    items(orderedKeys, key = { "lib_sec_$it" }, contentType = { "settings_toggle" }) { key ->
         val enabled = key in visibleSet
         TvSettingsToggleRow(
             title = lookupLabel(LibrarySectionItems, key),
@@ -783,7 +784,7 @@ private fun LazyListScope.tvSettingsEqualizerItems(
     }
 
     item(key = "eq_sec_bands") { TvSettingsSectionHeader("10-Band Equalizer (±12 dB)") }
-    itemsIndexed(bands, key = { idx, _ -> "eq_band_$idx" }) { idx, db ->
+    itemsIndexed(bands, key = { idx, _ -> "eq_band_$idx" }, contentType = { _, _ -> "eq_band" }) { idx, db ->
         val rounded = (db * 2f).roundToInt() / 2f
         TvSettingsStepperRow(
             title = TV_EQ_BAND_LABELS[idx],
@@ -1009,7 +1010,7 @@ private fun LazyListScope.tvSettingsLyricsItems(
             )
         }
         val activeProviders = settings.lyricsProviderOrder
-        items(LyricsProviders, key = { "lyr_prov_${it.first}" }) { (key, label) ->
+        items(LyricsProviders, key = { "lyr_prov_${it.first}" }, contentType = { "settings_toggle" }) { (key, label) ->
             val on = key in activeProviders
             TvSettingsToggleRow(
                 title = "Provider: $label",
@@ -1035,7 +1036,7 @@ private fun LazyListScope.tvSettingsLyricsItems(
             }
         }
         val activeSources = settings.lyricsSourceOrder.ifEmpty { listOf("lyricsplus", "qq") }
-        items(KpoeSources, key = { "lyr_ksrc_${it.first}" }) { (key, label) ->
+        items(KpoeSources, key = { "lyr_ksrc_${it.first}" }, contentType = { "settings_toggle" }) { (key, label) ->
             val on = key in activeSources
             TvSettingsToggleRow(
                 title = "KPoe Source: $label",
@@ -1746,7 +1747,7 @@ fun TvAccountMoreDialog(
         ) {
             if (userAvatarUrl.isNotBlank()) {
                 AsyncImage(
-                    model = userAvatarUrl,
+                    model = resizedArtworkUrl(userAvatarUrl, 192),
                     contentDescription = "Account",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(46.dp).clip(CircleShape),
@@ -1787,7 +1788,7 @@ fun TvAccountMoreDialog(
             modifier = Modifier.heightIn(max = 310.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(items, key = { it.first }) { (label, icon, action) ->
+            items(items, key = { it.first }, contentType = { "dialog_action" }) { (label, icon, action) ->
                 ListItem(
                     selected = false,
                     onClick = {
@@ -1830,7 +1831,7 @@ fun TvTrackOptionsDialog(
         ) {
             if (track.artworkUrl.isNotBlank()) {
                 AsyncImage(
-                    model = track.artworkUrl,
+                    model = resizedArtworkUrl(track.artworkUrl, 192),
                     contentDescription = track.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)),
@@ -1891,7 +1892,7 @@ fun TvTrackOptionsDialog(
             modifier = Modifier.heightIn(max = 320.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(options, key = { it.first }) { (label, icon, action) ->
+            items(options, key = { it.first }, contentType = { "dialog_action" }) { (label, icon, action) ->
                 ListItem(
                     selected = false,
                     onClick = {
@@ -1938,7 +1939,7 @@ fun TvLockupOptionsDialog(
         ) {
             if (artUrl.isNotBlank()) {
                 AsyncImage(
-                    model = artUrl,
+                    model = resizedArtworkUrl(artUrl, 192),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -2009,7 +2010,7 @@ fun TvLockupOptionsDialog(
             modifier = Modifier.heightIn(max = 320.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(options, key = { it.first }) { (label, icon, action) ->
+            items(options, key = { it.first }, contentType = { "dialog_action" }) { (label, icon, action) ->
                 ListItem(
                     selected = false,
                     onClick = {
@@ -2048,7 +2049,7 @@ fun TvPlaylistPickerDialog(
                 modifier = Modifier.heightIn(max = 300.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(playlists, key = { "${it.id}_${it.title}" }) { pl ->
+                items(playlists, key = { "${it.id}_${it.title}" }, contentType = { "playlist_item" }) { pl ->
                     ListItem(
                         selected = false,
                         onClick = { onSelectPlaylist(pl.id) },
@@ -2056,7 +2057,7 @@ fun TvPlaylistPickerDialog(
                         leadingContent = if (pl.artworkUrl.isNotBlank()) {
                             {
                                 AsyncImage(
-                                    model = pl.artworkUrl,
+                                    model = resizedArtworkUrl(pl.artworkUrl, 192),
                                     contentDescription = pl.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.size(36.dp).clip(RoundedCornerShape(7.dp)),
@@ -2108,7 +2109,7 @@ fun TvFindFriendsDialog(
                 modifier = Modifier.heightIn(max = 260.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(results, key = { it.id }) { profile ->
+                items(results, key = { it.id }, contentType = { "profile_row" }) { profile ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2125,7 +2126,7 @@ fun TvFindFriendsDialog(
                             leadingContent = if (profile.artworkUrl.isNotBlank()) {
                                 {
                                     AsyncImage(
-                                        model = profile.artworkUrl,
+                                        model = resizedArtworkUrl(profile.artworkUrl, 192),
                                         contentDescription = profile.name,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.size(36.dp).clip(CircleShape),
@@ -2263,7 +2264,7 @@ fun TvCastDialog(
                 modifier = Modifier.heightIn(max = 220.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(cast.devices, key = { it.id }) { dev ->
+                items(cast.devices, key = { it.id }, contentType = { "cast_device" }) { dev ->
                     ListItem(
                         selected = cast.active && cast.deviceId == dev.id,
                         onClick = { onConnect(dev.id) },
@@ -2297,7 +2298,7 @@ private fun TvPickerDialog(
             modifier = Modifier.heightIn(max = 320.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(options, key = { "${it.first}_${it.second}" }) { (key, label) ->
+            items(options, key = { "${it.first}_${it.second}" }, contentType = { "picker_option" }) { (key, label) ->
                 val isSel = key.equals(selectedKey, ignoreCase = true)
                 ListItem(
                     selected = isSel,

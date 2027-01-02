@@ -32,6 +32,7 @@ import androidx.compose.material3.toShape
 import com.amuseic.app.ui.motion.AmuseicMotion
 import com.amuseic.app.ui.theme.LocalReducedMotion
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -60,6 +61,7 @@ fun TopMobileHeader(
     userAvatarUrl: String = "",
     collapsedTitle: String = "",
     collapseFraction: Float = 0f,
+    collapseFractionProvider: (() -> Float)? = null,
     hasAmbientBg: Boolean = false,
     isDarkAmbient: Boolean = false,
     ambientBgColor: Color? = null,
@@ -69,10 +71,12 @@ fun TopMobileHeader(
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = LocalReducedMotion.current
     val effectiveDark = if (hasAmbientBg) isDarkAmbient else colors.isDark
-    val clamped = collapseFraction.coerceIn(0f, 1f)
     val isRootBar = !canGoBack
-    val scrolled = clamped > 0.08f
-    val subpageTitleAlpha = clamped
+    val scrolled by remember(collapseFractionProvider, collapseFraction) {
+        derivedStateOf {
+            (collapseFractionProvider?.invoke() ?: collapseFraction).coerceIn(0f, 1f) > 0.08f
+        }
+    }
 
     val colorSpec = if (reducedMotion) snap<Color>() else MaterialTheme.motionScheme.defaultEffectsSpec()
     val effectsSpec = if (reducedMotion) snap<Float>() else AmuseicMotion.HeaderFadeSpec
@@ -167,7 +171,9 @@ fun TopMobileHeader(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
-                        .graphicsLayer { alpha = subpageTitleAlpha },
+                        .graphicsLayer {
+                            alpha = (collapseFractionProvider?.invoke() ?: collapseFraction).coerceIn(0f, 1f)
+                        },
                 )
             }
         },

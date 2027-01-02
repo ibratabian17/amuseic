@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,6 +110,7 @@ import com.amuseic.app.bridge.RoutePageUi
 import com.amuseic.app.bridge.SearchSuggestionUi
 import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.parseHexColor
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.amuseicString
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveActionPill
@@ -201,6 +203,7 @@ fun SearchScreen(
 
     val inSearchMode = isSearchActive || hasActiveResults || query.isNotBlank()
     val categoryShelf = landingPage?.shelves?.firstOrNull { it.kind == "category_grid" }
+    val categoryPairs = remember(categoryShelf) { categoryShelf?.items?.chunked(2).orEmpty() }
     val resultShelves = remember(resultsPage?.shelves) {
         resultsPage?.shelves?.filter { it.kind != "category_grid" }.orEmpty()
     }
@@ -258,12 +261,17 @@ fun SearchScreen(
         },
         modifier = Modifier.fillMaxSize(),
     ) {
+        val useCompactSearchArrangement = hasActiveResults && resultsPage != null && (
+            (activeCategoryShelf != null && (activeCategoryShelf.tracks.isNotEmpty() || activeCategoryShelf.items.isNotEmpty())) ||
+                (activeCategoryShelf == null && resultsPage.tracks.isNotEmpty())
+            )
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = statusBarTop + 80.dp, bottom = navBarBottom + 184.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = if (useCompactSearchArrangement) Arrangement.Top else Arrangement.spacedBy(16.dp),
         ) {
+            val sectionGapMod = if (useCompactSearchArrangement) Modifier.padding(bottom = 16.dp) else Modifier
 
             if (isAuthenticated && inSearchMode) {
                 item(key = "search_scope_bar") {
@@ -275,7 +283,7 @@ fun SearchScreen(
                         selected = scope,
                         onSelect = onScopeChange,
                         height = 38.dp,
-                        modifier = Modifier.padding(horizontal = HorizontalGutter),
+                        modifier = sectionGapMod.padding(horizontal = HorizontalGutter),
                     )
                 }
             }
@@ -318,7 +326,7 @@ fun SearchScreen(
                                     text = resultsPage.subtitle,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.systemSecondary,
-                                    modifier = Modifier.padding(horizontal = HorizontalGutter),
+                                    modifier = sectionGapMod.padding(horizontal = HorizontalGutter),
                                 )
                             }
                         }
@@ -326,10 +334,11 @@ fun SearchScreen(
                         if (categoryTabs.size > 2) {
                             item(key = "search_category_tabs") {
                                 LazyRow(
+                                    modifier = sectionGapMod,
                                     contentPadding = PaddingValues(horizontal = HorizontalGutter),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    items(categoryTabs, key = { it.first }) { (tabId, label) ->
+                                    items(categoryTabs, key = { it.first }, contentType = { "category_tab" }) { (tabId, label) ->
                                         val selected = selectedCategoryId == tabId
                                         FilterChip(
                                             selected = selected,
@@ -373,81 +382,92 @@ fun SearchScreen(
 
                         if (activeCategoryShelf != null) {
                             if (activeCategoryShelf.tracks.isNotEmpty()) {
-                                item(key = "cat_tracks_${activeCategoryShelf.id}") {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = HorizontalGutter),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemsIndexed(
+                                    items = activeCategoryShelf.tracks,
+                                    key = { idx, track -> "cat_trk_${activeCategoryShelf.id}_${track.id}_$idx" },
+                                    contentType = { _, _ -> "track_row" },
+                                ) { idx, track ->
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = HorizontalGutter)
+                                            .padding(bottom = if (idx < activeCategoryShelf.tracks.lastIndex) 4.dp else 0.dp),
                                     ) {
-                                        activeCategoryShelf.tracks.forEach { track ->
-                                            TrackRow(
-                                                track = track,
-                                                isCurrent = track.id == currentTrackId,
-                                                onClick = { onTrackClick(track, activeCategoryShelf.tracks) },
-                                                onMoreClick = { onTrackMoreClick(track) },
-                                            )
-                                        }
+                                        TrackRow(
+                                            track = track,
+                                            isCurrent = track.id == currentTrackId,
+                                            onClick = { onTrackClick(track, activeCategoryShelf.tracks) },
+                                            onMoreClick = { onTrackMoreClick(track) },
+                                        )
                                     }
                                 }
                             } else {
-                                item(key = "cat_items_${activeCategoryShelf.id}") {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = HorizontalGutter),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                itemsIndexed(
+                                    items = activeCategoryShelf.items,
+                                    key = { idx, item -> "cat_itm_${activeCategoryShelf.id}_${item.id}_$idx" },
+                                    contentType = { _, _ -> "entity_row" },
+                                ) { idx, item ->
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = HorizontalGutter)
+                                            .padding(bottom = if (idx < activeCategoryShelf.items.lastIndex) 3.dp else 0.dp),
                                     ) {
-                                        activeCategoryShelf.items.forEachIndexed { idx, item ->
-                                            ExpressiveSegmentedCard(
-                                                index = idx,
-                                                count = activeCategoryShelf.items.size,
-                                                onClick = {
-                                                    if ((item.kind == "stations" || item.kind == "radio-stations") && onPlayStation != null) {
-                                                        onPlayStation(item)
-                                                    } else {
-                                                        onItemClick(item)
-                                                    }
-                                                },
-                                                containerColor = colorScheme.surfaceContainer,
-                                            ) {
-                                                SearchResultEntityRowContent(item = item)
-                                            }
+                                        ExpressiveSegmentedCard(
+                                            index = idx,
+                                            count = activeCategoryShelf.items.size,
+                                            onClick = {
+                                                if ((item.kind == "stations" || item.kind == "radio-stations") && onPlayStation != null) {
+                                                    onPlayStation(item)
+                                                } else {
+                                                    onItemClick(item)
+                                                }
+                                            },
+                                            containerColor = colorScheme.surfaceContainer,
+                                        ) {
+                                            SearchResultEntityRowContent(item = item)
                                         }
                                     }
                                 }
                             }
                         } else {
-                            items(resultShelves, key = { it.id }) { shelf ->
-                                ShelfSection(
-                                    shelf = shelf,
-                                    currentTrackId = currentTrackId,
-                                    onItemClick = onItemClick,
-                                    onSeeAllClick = { routePath ->
-                                        if (categoryTabs.any { it.first == shelf.id }) {
-                                            selectedCategoryId = shelf.id
-                                        } else {
-                                            onSeeAllClick(routePath)
-                                        }
-                                    },
-                                    onTrackClick = onTrackClick,
-                                    onTrackMoreClick = onTrackMoreClick,
-                                    onPlayStation = onPlayStation,
-                                    animatedArt = animatedArt,
-                                    reducedMotion = reducedMotion,
-                                )
+                            items(resultShelves, key = { it.id }, contentType = { it.kind }) { shelf ->
+                                Box(modifier = sectionGapMod) {
+                                    ShelfSection(
+                                        shelf = shelf,
+                                        currentTrackId = currentTrackId,
+                                        onItemClick = onItemClick,
+                                        onSeeAllClick = { routePath ->
+                                            if (categoryTabs.any { it.first == shelf.id }) {
+                                                selectedCategoryId = shelf.id
+                                            } else {
+                                                onSeeAllClick(routePath)
+                                            }
+                                        },
+                                        onTrackClick = onTrackClick,
+                                        onTrackMoreClick = onTrackMoreClick,
+                                        onPlayStation = onPlayStation,
+                                        animatedArt = animatedArt,
+                                        reducedMotion = reducedMotion,
+                                    )
+                                }
                             }
 
                             if (resultsPage.tracks.isNotEmpty()) {
-                                item(key = "search_direct_tracks") {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = HorizontalGutter),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemsIndexed(
+                                    items = resultsPage.tracks,
+                                    key = { idx, track -> "res_trk_${track.id}_$idx" },
+                                    contentType = { _, _ -> "track_row" },
+                                ) { idx, track ->
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = HorizontalGutter)
+                                            .padding(bottom = if (idx < resultsPage.tracks.lastIndex) 4.dp else 0.dp),
                                     ) {
-                                        resultsPage.tracks.forEach { track ->
-                                            TrackRow(
-                                                track = track,
-                                                isCurrent = track.id == currentTrackId,
-                                                onClick = { onTrackClick(track, resultsPage.tracks) },
-                                                onMoreClick = { onTrackMoreClick(track) },
-                                            )
-                                        }
+                                        TrackRow(
+                                            track = track,
+                                            isCurrent = track.id == currentTrackId,
+                                            onClick = { onTrackClick(track, resultsPage.tracks) },
+                                            onMoreClick = { onTrackMoreClick(track) },
+                                        )
                                     }
                                 }
                             }
@@ -558,7 +578,7 @@ fun SearchScreen(
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
                                             AsyncImage(
-                                                model = item.artworkUrl,
+                                                model = resizedArtworkUrl(item.artworkUrl, 192),
                                                 contentDescription = item.title,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
@@ -723,7 +743,11 @@ fun SearchScreen(
                             )
                         }
                     }
-                    items(categoryShelf.items.chunked(2), key = { "cat_${it.first().id}_${it.first().title}" }) { pair ->
+                    items(
+                        items = categoryPairs,
+                        key = { "cat_${it.first().id}_${it.first().title}" },
+                        contentType = { "category_pair" },
+                    ) { pair ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -860,7 +884,7 @@ private fun SearchResultEntityRowContent(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AsyncImage(
-            model = item.artworkUrl,
+            model = resizedArtworkUrl(item.artworkUrl, 192),
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -1027,7 +1051,7 @@ private fun RecentSearchRowContent(
         ) {
             if (item.artworkUrl.isNotBlank()) {
                 AsyncImage(
-                    model = item.artworkUrl,
+                    model = resizedArtworkUrl(item.artworkUrl, 192),
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

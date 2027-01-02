@@ -61,25 +61,61 @@ import androidx.tv.material3.ModalNavigationDrawer
 import androidx.tv.material3.NavigationDrawerItem
 import androidx.tv.material3.NavigationDrawerItemDefaults
 import androidx.tv.material3.Text
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.rememberDrawerState
 import coil.compose.AsyncImage
 import com.amuseic.app.bridge.AmuseicUiState
 import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.bridge.LockupUi
 import com.amuseic.app.bridge.NavTab
+import com.amuseic.app.bridge.NowPlayingUi
 import com.amuseic.app.bridge.TrackUi
 import com.amuseic.app.bridge.isMusicVideoKind
+import com.amuseic.app.bridge.resizedArtworkUrl
 import com.amuseic.app.ui.components.AmuseicIcons
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+private data class TvShellSlice(
+    val currentRoute: String,
+    val currentTab: NavTab,
+    val canGoBack: Boolean,
+    val canExitSearch: Boolean,
+    val isAuthenticated: Boolean,
+    val userAvatarUrl: String,
+    val userDisplayName: String,
+    val nowPlaying: NowPlayingUi?,
+    val reducedMotion: Boolean,
+)
+
+private fun AmuseicUiState.toTvShellSlice(): TvShellSlice {
+    val cleanRoute = currentRoute.substringBefore("?").trimEnd('/')
+    return TvShellSlice(
+        currentRoute = currentRoute,
+        currentTab = currentTab,
+        canGoBack = canGoBack,
+        canExitSearch = currentTab == NavTab.Search &&
+            cleanRoute == "/search" &&
+            (isSearchActive || activeSearchRoute != null || searchQuery.isNotBlank()),
+        isAuthenticated = isAuthenticated,
+        userAvatarUrl = userAvatarUrl,
+        userDisplayName = userDisplayName,
+        nowPlaying = nowPlaying,
+        reducedMotion = settings.reducedMotion,
+    )
+}
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun TvNavigationShell(
-    state: AmuseicUiState,
     viewModel: AmuseicViewModel,
     content: @Composable () -> Unit,
     overlays: @Composable () -> Unit,
 ) {
+    val shellState by remember(viewModel) {
+        viewModel.uiState.map { it.toTvShellSlice() }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = viewModel.uiState.value.toTvShellSlice())
     val palette = LocalTvPalette.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val contentFocusRequester = remember { FocusRequester() }
@@ -92,30 +128,28 @@ internal fun TvNavigationShell(
         contentFocusEpoch++
     }
 
-    val cleanRoute = state.currentRoute.substringBefore("?").trimEnd('/')
+    val cleanRoute = shellState.currentRoute.substringBefore("?").trimEnd('/')
     val isSettingsRoute = cleanRoute == "/settings" || cleanRoute.startsWith("/settings/")
-    val nowPlaying = state.nowPlaying
+    val nowPlaying = shellState.nowPlaying
     val isVideoActive = nowPlaying != null &&
         (nowPlaying.videoUrl.isNotBlank() || (nowPlaying.isVideo && nowPlaying.isLoading))
     val isNowPlayingOpen = nowPlaying?.isExpanded == true && !isVideoActive
     val isDrawerOpen = drawerState.currentValue == DrawerValue.Open
-    val canExitSearch = state.currentTab == NavTab.Search &&
-        cleanRoute == "/search" &&
-        (state.isSearchActive || state.activeSearchRoute != null || state.searchQuery.isNotBlank())
+    val canExitSearch = shellState.canExitSearch
 
-    LaunchedEffect(state.isAuthenticated) {
-        if (state.isAuthenticated) {
+    LaunchedEffect(shellState.isAuthenticated) {
+        if (shellState.isAuthenticated) {
             viewModel.loadPins()
         }
     }
 
-    LaunchedEffect(state.currentTab) {
-        if (state.currentTab == NavTab.Search) {
+    LaunchedEffect(shellState.currentTab) {
+        if (shellState.currentTab == NavTab.Search) {
             viewModel.prefetchRoute("/search")
         }
     }
 
-    LaunchedEffect(state.currentRoute, state.currentTab, contentFocusEpoch, isVideoActive, isNowPlayingOpen) {
+    LaunchedEffect(shellState.currentRoute, shellState.currentTab, contentFocusEpoch, isVideoActive, isNowPlayingOpen) {
         if (!isVideoActive && !isNowPlayingOpen) {
             drawerState.setValue(DrawerValue.Closed)
             withFrameNanos { }
@@ -135,22 +169,15 @@ internal fun TvNavigationShell(
         }
     }
 
-    LaunchedEffect(state.statusMessage) {
-        if (state.statusMessage != null) {
-            delay(3200L)
-            viewModel.dismissStatusMessage()
-        }
-    }
-
     BackHandler(
-        enabled = isNowPlayingOpen || isDrawerOpen || state.canGoBack || canExitSearch || state.currentTab != NavTab.Home,
+        enabled = isNowPlayingOpen || isDrawerOpen || shellState.canGoBack || canExitSearch || shellState.currentTab != NavTab.Home,
     ) {
         when {
             isNowPlayingOpen -> viewModel.setPlayerExpanded(false)
             isDrawerOpen -> closeDrawerAndFocusContent()
-            state.canGoBack -> viewModel.goBack()
+            shellState.canGoBack -> viewModel.goBack()
             canExitSearch -> viewModel.exitSearch()
-            state.currentTab != NavTab.Home -> viewModel.selectTab(NavTab.Home)
+            shellState.currentTab != NavTab.Home -> viewModel.selectTab(NavTab.Home)
         }
     }
 
@@ -222,9 +249,9 @@ internal fun TvNavigationShell(
                             colors = drawerItemColors,
                             shape = drawerItemShape,
                             leadingContent = {
-                                if (state.userAvatarUrl.isNotBlank()) {
+                                if (shellState.userAvatarUrl.isNotBlank()) {
                                     AsyncImage(
-                                        model = state.userAvatarUrl,
+                                        model = resizedArtworkUrl(shellState.userAvatarUrl, 192),
                                         contentDescription = "Account",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
@@ -238,7 +265,7 @@ internal fun TvNavigationShell(
                             supportingContent = if (drawerValue == DrawerValue.Open) {
                                 {
                                     Text(
-                                        text = if (state.isAuthenticated) "Account & Profile" else "Sign in",
+                                        text = if (shellState.isAuthenticated) "Account & Profile" else "Sign in",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -247,8 +274,8 @@ internal fun TvNavigationShell(
                             },
                         ) {
                             Text(
-                                text = if (state.isAuthenticated) {
-                                    state.userDisplayName.ifBlank { "Account" }
+                                text = if (shellState.isAuthenticated) {
+                                    shellState.userDisplayName.ifBlank { "Account" }
                                 } else {
                                     "Sign In"
                                 },
@@ -259,15 +286,17 @@ internal fun TvNavigationShell(
 
                         Spacer(Modifier.weight(1f))
 
-                        val navItems = listOf(
-                            Triple(NavTab.Search, AmuseicIcons.SearchFilled, AmuseicIcons.SearchOutlined),
-                            Triple(NavTab.Home, AmuseicIcons.HomeFilled, AmuseicIcons.HomeOutlined),
-                            Triple(NavTab.New, AmuseicIcons.NewFilled, AmuseicIcons.NewOutlined),
-                            Triple(NavTab.Radio, AmuseicIcons.RadioFilled, AmuseicIcons.RadioOutlined),
-                            Triple(NavTab.Library, AmuseicIcons.LibraryFilled, AmuseicIcons.LibraryOutlined),
-                        )
+                        val navItems = remember {
+                            listOf(
+                                Triple(NavTab.Search, AmuseicIcons.SearchFilled, AmuseicIcons.SearchOutlined),
+                                Triple(NavTab.Home, AmuseicIcons.HomeFilled, AmuseicIcons.HomeOutlined),
+                                Triple(NavTab.New, AmuseicIcons.NewFilled, AmuseicIcons.NewOutlined),
+                                Triple(NavTab.Radio, AmuseicIcons.RadioFilled, AmuseicIcons.RadioOutlined),
+                                Triple(NavTab.Library, AmuseicIcons.LibraryFilled, AmuseicIcons.LibraryOutlined),
+                            )
+                        }
                         navItems.forEach { (tab, filledIcon, outlinedIcon) ->
-                            val selected = !isSettingsRoute && state.currentTab == tab
+                            val selected = !isSettingsRoute && shellState.currentTab == tab
                             NavigationDrawerItem(
                                 selected = selected,
                                 onClick = {
@@ -311,7 +340,7 @@ internal fun TvNavigationShell(
                                     leadingContent = {
                                         if (nowPlaying.track.artworkUrl.isNotBlank()) {
                                             AsyncImage(
-                                                model = nowPlaying.track.artworkUrl,
+                                                model = resizedArtworkUrl(nowPlaying.track.artworkUrl, 192),
                                                 contentDescription = "Now Playing",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
@@ -364,9 +393,9 @@ internal fun TvNavigationShell(
                         .focusRestorer()
                         .focusGroup(),
                 ) {
-                    val reducedMotion = state.settings.reducedMotion
+                    val reducedMotion = shellState.reducedMotion
                     AnimatedContent(
-                        targetState = state.currentRoute,
+                        targetState = shellState.currentRoute,
                         transitionSpec = {
                             if (reducedMotion) {
                                 EnterTransition.None togetherWith ExitTransition.None
@@ -394,141 +423,181 @@ internal fun TvNavigationShell(
         overlays()
 
         selectedLockupMenu?.let { item ->
-            val targetId = item.id.ifBlank { item.catalogId }
-            val kind = item.kind.lowercase()
-            val isSong = kind == "songs" || kind == "library-songs"
-            val isVideo = isMusicVideoKind(kind)
-            val isStation = kind == "stations" || item.routePath.startsWith("/station/")
-            val isAlbumOrPlaylist = kind == "albums" ||
-                kind == "library-albums" ||
-                kind == "playlists" ||
-                kind == "library-playlists"
-            val isArtist = kind == "artists" || kind == "library-artists"
-            val cachedTracks = item.routePath
-                .takeIf { it.isNotBlank() }
-                ?.let { state.pages[it]?.tracks }
-                .orEmpty()
-            val trackObj = if ((isSong || isVideo) && targetId.isNotBlank()) {
-                TrackUi(
-                    id = targetId,
-                    kind = item.kind.ifBlank { "songs" },
-                    title = item.title,
-                    artist = item.subtitle,
-                    album = "",
-                    artworkUrl = item.artworkUrl,
-                    durationMs = 0L,
-                    bgColor = item.bgColor,
-                    isExplicit = item.isExplicit,
-                    catalogId = item.catalogId,
-                    inLibrary = item.inLibrary,
-                    isFavorited = item.isFavorited,
-                )
-            } else {
-                null
-            }
-            val isPinned = targetId.isNotBlank() && state.pins.any { it.id == targetId }
-            TvLockupOptionsDialog(
+            TvSelectedLockupDialogHost(
                 item = item,
-                isPinned = isPinned,
+                viewModel = viewModel,
                 onDismiss = { selectedLockupMenu = null },
-                onOpen = item.routePath.takeIf { it.isNotBlank() }?.let { route ->
-                    { viewModel.navigateTo(route) }
-                },
-                onPlayNow = when {
-                    isVideo -> ({ viewModel.playMusicVideo(item) })
-                    trackObj != null -> ({ viewModel.playTrack(trackObj) })
-                    isStation && targetId.isNotBlank() -> ({ viewModel.playStation(targetId, item.title) })
-                    isAlbumOrPlaylist && targetId.isNotBlank() -> ({
-                        viewModel.playContainer(item.kind, targetId, shuffled = false)
-                    })
-                    else -> null
-                },
-                onShuffle = if (isAlbumOrPlaylist && targetId.isNotBlank()) {
-                    { viewModel.playContainer(item.kind, targetId, shuffled = true) }
-                } else {
-                    null
-                },
-                onPlayNext = when {
-                    trackObj != null -> ({ viewModel.playNext(trackObj) })
-                    isAlbumOrPlaylist && cachedTracks.isNotEmpty() -> ({ viewModel.playNextBatch(cachedTracks) })
-                    else -> null
-                },
-                onPlayLater = when {
-                    trackObj != null -> ({ viewModel.playLater(trackObj) })
-                    isAlbumOrPlaylist && cachedTracks.isNotEmpty() -> ({ viewModel.playLaterBatch(cachedTracks) })
-                    else -> null
-                },
-                onAddToPlaylist = trackObj?.let { t -> { viewModel.openPlaylistPicker(t) } },
-                onToggleFavorite = if (targetId.isNotBlank() && (isSong || isVideo || isAlbumOrPlaylist || isArtist)) {
-                    { viewModel.toggleFavorite(item.kind, targetId, item.isFavorited) }
-                } else {
-                    null
-                },
-                onToggleLibrary = if (targetId.isNotBlank() && (isSong || isVideo || isAlbumOrPlaylist)) {
-                    {
-                        if (item.inLibrary) {
-                            viewModel.removeFromLibrary(item.kind, targetId)
-                        } else {
-                            viewModel.addToLibrary(item.kind, targetId)
-                        }
-                    }
-                } else {
-                    null
-                },
-                onTogglePin = if (state.isAuthenticated && targetId.isNotBlank() && (isAlbumOrPlaylist || isArtist)) {
-                    { viewModel.togglePin(targetId) }
-                } else {
-                    null
-                },
-                onDownload = when {
-                    trackObj != null -> ({ viewModel.downloadTracks(listOf(trackObj)) })
-                    isAlbumOrPlaylist && targetId.isNotBlank() -> ({ viewModel.downloadContainer(item.kind, targetId) })
-                    else -> null
-                },
-                onCreateStation = if (targetId.isNotBlank() && (isSong || isAlbumOrPlaylist || isArtist)) {
-                    { viewModel.createStation(targetId, item.kind) }
-                } else {
-                    null
-                },
-                onSuggestLess = if (targetId.isNotBlank() && (isSong || isAlbumOrPlaylist || isArtist)) {
-                    { viewModel.suggestLess(item.kind, targetId) }
-                } else {
-                    null
-                },
             )
         }
 
-        val status = state.statusMessage
-        val reducedMotion = state.settings.reducedMotion
-        AnimatedVisibility(
-            visible = !status.isNullOrBlank(),
-            enter = if (reducedMotion) fadeIn() else fadeIn(tween(200)) + slideInVertically(tween(220)) { -it },
-            exit = if (reducedMotion) fadeOut() else fadeOut(tween(160)) + slideOutVertically(tween(180)) { -it },
+        TvStatusToastHost(
+            viewModel = viewModel,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 20.dp, end = TvMetrics.ScreenHorizontalPadding),
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(TvShapes.Pill)
-                    .background(palette.surfaceHigh.copy(alpha = 0.96f))
-                    .border(1.dp, palette.primary.copy(alpha = 0.45f), TvShapes.Pill)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = AmuseicIcons.Info,
-                    contentDescription = null,
-                    tint = palette.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = status.orEmpty(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.onSurface,
-                )
+        )
+    }
+}
+
+@Composable
+private fun TvSelectedLockupDialogHost(
+    item: LockupUi,
+    viewModel: AmuseicViewModel,
+    onDismiss: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val targetId = item.id.ifBlank { item.catalogId }
+    val kind = item.kind.lowercase()
+    val isSong = kind == "songs" || kind == "library-songs"
+    val isVideo = isMusicVideoKind(kind)
+    val isStation = kind == "stations" || item.routePath.startsWith("/station/")
+    val isAlbumOrPlaylist = kind == "albums" ||
+        kind == "library-albums" ||
+        kind == "playlists" ||
+        kind == "library-playlists"
+    val isArtist = kind == "artists" || kind == "library-artists"
+    val cachedTracks = item.routePath
+        .takeIf { it.isNotBlank() }
+        ?.let { state.pages[it]?.tracks }
+        .orEmpty()
+    val trackObj = if ((isSong || isVideo) && targetId.isNotBlank()) {
+        TrackUi(
+            id = targetId,
+            kind = item.kind.ifBlank { "songs" },
+            title = item.title,
+            artist = item.subtitle,
+            album = "",
+            artworkUrl = item.artworkUrl,
+            durationMs = 0L,
+            bgColor = item.bgColor,
+            isExplicit = item.isExplicit,
+            catalogId = item.catalogId,
+            inLibrary = item.inLibrary,
+            isFavorited = item.isFavorited,
+        )
+    } else {
+        null
+    }
+    val isPinned = targetId.isNotBlank() && state.pins.any { it.id == targetId }
+    TvLockupOptionsDialog(
+        item = item,
+        isPinned = isPinned,
+        onDismiss = onDismiss,
+        onOpen = item.routePath.takeIf { it.isNotBlank() }?.let { route ->
+            { viewModel.navigateTo(route) }
+        },
+        onPlayNow = when {
+            isVideo -> ({ viewModel.playMusicVideo(item) })
+            trackObj != null -> ({ viewModel.playTrack(trackObj) })
+            isStation && targetId.isNotBlank() -> ({ viewModel.playStation(targetId, item.title) })
+            isAlbumOrPlaylist && targetId.isNotBlank() -> ({
+                viewModel.playContainer(item.kind, targetId, shuffled = false)
+            })
+            else -> null
+        },
+        onShuffle = if (isAlbumOrPlaylist && targetId.isNotBlank()) {
+            { viewModel.playContainer(item.kind, targetId, shuffled = true) }
+        } else {
+            null
+        },
+        onPlayNext = when {
+            trackObj != null -> ({ viewModel.playNext(trackObj) })
+            isAlbumOrPlaylist && cachedTracks.isNotEmpty() -> ({ viewModel.playNextBatch(cachedTracks) })
+            else -> null
+        },
+        onPlayLater = when {
+            trackObj != null -> ({ viewModel.playLater(trackObj) })
+            isAlbumOrPlaylist && cachedTracks.isNotEmpty() -> ({ viewModel.playLaterBatch(cachedTracks) })
+            else -> null
+        },
+        onAddToPlaylist = trackObj?.let { t -> { viewModel.openPlaylistPicker(t) } },
+        onToggleFavorite = if (targetId.isNotBlank() && (isSong || isVideo || isAlbumOrPlaylist || isArtist)) {
+            { viewModel.toggleFavorite(item.kind, targetId, item.isFavorited) }
+        } else {
+            null
+        },
+        onToggleLibrary = if (targetId.isNotBlank() && (isSong || isVideo || isAlbumOrPlaylist)) {
+            {
+                if (item.inLibrary) {
+                    viewModel.removeFromLibrary(item.kind, targetId)
+                } else {
+                    viewModel.addToLibrary(item.kind, targetId)
+                }
             }
+        } else {
+            null
+        },
+        onTogglePin = if (state.isAuthenticated && targetId.isNotBlank() && (isAlbumOrPlaylist || isArtist)) {
+            { viewModel.togglePin(targetId) }
+        } else {
+            null
+        },
+        onDownload = when {
+            trackObj != null -> ({ viewModel.downloadTracks(listOf(trackObj)) })
+            isAlbumOrPlaylist && targetId.isNotBlank() -> ({ viewModel.downloadContainer(item.kind, targetId) })
+            else -> null
+        },
+        onCreateStation = if (targetId.isNotBlank() && (isSong || isAlbumOrPlaylist || isArtist)) {
+            { viewModel.createStation(targetId, item.kind) }
+        } else {
+            null
+        },
+        onSuggestLess = if (targetId.isNotBlank() && (isSong || isAlbumOrPlaylist || isArtist)) {
+            { viewModel.suggestLess(item.kind, targetId) }
+        } else {
+            null
+        },
+    )
+}
+
+@Composable
+private fun TvStatusToastHost(
+    viewModel: AmuseicViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val toastState by remember(viewModel) {
+        viewModel.uiState
+            .map { it.statusMessage to it.settings.reducedMotion }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = viewModel.uiState.value.let { it.statusMessage to it.settings.reducedMotion },
+    )
+    val (status, reducedMotion) = toastState
+    val palette = LocalTvPalette.current
+
+    LaunchedEffect(status) {
+        if (status != null) {
+            delay(3200L)
+            viewModel.dismissStatusMessage()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = !status.isNullOrBlank(),
+        enter = if (reducedMotion) fadeIn() else fadeIn(tween(200)) + slideInVertically(tween(220)) { -it },
+        exit = if (reducedMotion) fadeOut() else fadeOut(tween(160)) + slideOutVertically(tween(180)) { -it },
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(TvShapes.Pill)
+                .background(palette.surfaceHigh.copy(alpha = 0.96f))
+                .border(1.dp, palette.primary.copy(alpha = 0.45f), TvShapes.Pill)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = AmuseicIcons.Info,
+                contentDescription = null,
+                tint = palette.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = status.orEmpty(),
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.onSurface,
+            )
         }
     }
 }

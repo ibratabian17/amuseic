@@ -383,7 +383,6 @@ val AmuseicTypography = Typography(
         lineHeight = 16.sp,
         letterSpacing = 0.5.sp,
     ),
-    // Material 3 Expressive Emphasized Type Scale
     displayLargeEmphasized = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.ExtraBold,
@@ -491,7 +490,6 @@ val AmuseicTypography = Typography(
     ),
 )
 
-// Official Material 3 Expressive Shape Scale (8 corner tokens: 4..48dp)
 private val AmuseicShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
     small = RoundedCornerShape(8.dp),
@@ -503,7 +501,6 @@ private val AmuseicShapes = Shapes(
     extraExtraLarge = RoundedCornerShape(48.dp),
 )
 
-// Exact OKLCH ambient page background adaptation ported from `Theme.qml`.
 object AmuseicColorMath {
     private fun srgbToLinear(c: Double): Double =
         if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)

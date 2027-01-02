@@ -231,6 +231,7 @@ fun LibraryScreen(
     val colors = LocalAmuseicColors.current
     val colorScheme = MaterialTheme.colorScheme
     val recentItems = page?.shelves?.firstOrNull()?.items.orEmpty()
+    val recentPairs = remember(recentItems) { recentItems.chunked(2) }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val collapseRangePx = with(density) { 56.dp.toPx() }
@@ -303,8 +304,9 @@ fun LibraryScreen(
                         modifier = Modifier.padding(horizontal = HorizontalGutter),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        val shownPins = pins.take(9)
-                        shownPins.chunked(3).forEachIndexed { rowIdx, rowPins ->
+                        val shownPins = remember(pins) { pins.take(9) }
+                        val pinRows = remember(shownPins) { shownPins.chunked(3) }
+                        pinRows.forEachIndexed { rowIdx, rowPins ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -577,7 +579,11 @@ fun LibraryScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                 }
 
-                items(recentItems.chunked(2)) { pair ->
+                items(
+                    items = recentPairs,
+                    key = { pair -> "recent_${pair.first().id}_${pair.first().title}_${pair.last().id}" },
+                    contentType = { "recent_pair" },
+                ) { pair ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

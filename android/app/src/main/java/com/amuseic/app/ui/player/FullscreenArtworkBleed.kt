@@ -55,8 +55,6 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 
-// Ported from Metrolist FullscreenArtworkBleed.kt.
-
 private val BLUR_RADII = floatArrayOf(
     0f, 1f, 2f, 3.5f, 5.5f, 8f, 11f, 15f, 20f, 27f, 36f, 48f, 63f, 82f, 105f, 135f, 170f, 210f, 250f,
 )
@@ -541,8 +539,7 @@ private suspend fun softBitmap(
     return pixelsToImageBitmap(rows, width, height - firstRow)
 }
 
-// Concave fade-in along the top of the bleed band: edges start fading in slightly higher while
-// the center dips lower by [concaveLiftRows], avoiding any straight horizontal seam.
+// Concave fade-in along the bleed top so the center dips lower and avoids a straight horizontal seam.
 private fun fadeInTopRowsConcave(
     pixels: IntArray,
     width: Int,
@@ -603,14 +600,18 @@ private fun luminance(argb: Int): Int =
 
 private fun bleedTone(art: IntArray): Int {
     if (art.isEmpty()) return 0xFF14141C.toInt()
-    val byLuminance = art.sortedBy(::luminance)
+    val packed = LongArray(art.size) { i ->
+        val pixel = art[i]
+        (luminance(pixel).toLong() shl 32) or (pixel.toLong() and 0xFFFFFFFFL)
+    }
+    java.util.Arrays.sort(packed)
     val from = (art.size * SHADOW_LOW).toInt()
     val to = max((art.size * SHADOW_HIGH).toInt(), from + 1).coerceAtMost(art.size)
     var red = 0L
     var green = 0L
     var blue = 0L
     for (i in from until to) {
-        val pixel = byLuminance[i]
+        val pixel = packed[i].toInt()
         red += (pixel shr 16) and 0xFF
         green += (pixel shr 8) and 0xFF
         blue += pixel and 0xFF
@@ -634,8 +635,7 @@ private fun bleedTone(art: IntArray): Int {
 }
 
 /**
- * Mirrors and stretches the bottom 18% rows of the cover downward to [height] using Catmull-Rom
- * interpolation so the seam below the cover is completely continuous.
+ * Mirrors and stretches the bottom 18% of the cover downward using Catmull-Rom interpolation.
  */
 private fun bleedCanvas(
     art: IntArray,

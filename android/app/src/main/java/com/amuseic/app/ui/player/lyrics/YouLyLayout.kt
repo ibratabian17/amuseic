@@ -304,7 +304,7 @@ internal fun measureYouLySongLayout(
         fontWeight = FontWeight.SemiBold,
     )
 
-    // Preserve trailing space advance on Android TextMeasurer using NBSP (\u00A0), matching Metrolist.
+    // Preserve trailing space advance on Android TextMeasurer using NBSP (\u00A0).
     val spaceWidthMain = measureTextWidth(textMeasurer, "\u00A0", mainStyleLtr)
     val spaceWidthBg = measureTextWidth(textMeasurer, "\u00A0", bgStyleLtr)
     val spaceWidthSub = measureTextWidth(textMeasurer, "\u00A0", subStyle)
@@ -934,7 +934,7 @@ private fun layoutTrackSyllables(
         val rubyW = rubyMeasured?.size?.width?.toFloat() ?: 0f
         val rubyH = rubyMeasured?.size?.height?.toFloat() ?: 0f
         val cellW = max(w, rubyW)
-        // Match lyrics.css .lyrics-syllable-wrap.has-translit: align-items: start (left for LTR, end/right for RTL).
+        // Align start (left for LTR, right for RTL) when paired with transliteration.
         val mainOffX = if (isRtl && cellW > w) cellW - w else 0f
         val rubyOffX = if (isRtl && cellW > rubyW) cellW - rubyW else 0f
         val h = if (rubyMeasured != null) mainH + rubyGapPx + rubyH else mainH
@@ -1132,7 +1132,7 @@ private fun layoutTrackSyllables(
         rowY += rowH
     }
 
-    // Compute track lineEndTime matching lyricsRenderer.js:6039-6049 (including +500ms CJK tail)
+    // Include +500ms tail on split-script (CJK) lines so sweep/glow doesn't cut off early.
     var trackLineStart = lineStartMs
     var trackLineEnd = lineStartMs
     for (box in allBoxes) {
@@ -1153,7 +1153,6 @@ private fun layoutTrackSyllables(
     }
     val totalFadeDurationMs = max(1.0, trackLineEnd - trackLineStart)
 
-    // Precompute 1:1 JS RowSweepTimeline + spring-damper filter for every visual row
     val timelines = ArrayList<RowSweepTimeline>(rowBoxLists.size)
     for (r in rowBoxLists.indices) {
         val rowBoxes = rowBoxLists[r]
@@ -1179,7 +1178,7 @@ private fun layoutTrackSyllables(
         )
     }
 
-    // Precompute whole-track growable word groups across ALL rows so multi-syllable/wrapped words share one center
+    // Group growable words across rows so multi-syllable wrapped words share one center.
     val growGroups = HashMap<Int, GrowableWordGroup>()
     if (!lightweight && !isBackground && !isPronunciation) {
         val groupChars = HashMap<Int, ArrayList<Pair<Int, Double>>>()
@@ -1234,10 +1233,7 @@ private fun layoutTrackSyllables(
 }
 
 /**
- * Lays out main (or background) lyrics paired with inline per-syllable ruby/romanization
- * as two aligned MeasuredTrackLayout instances (mainTrack + rubyTrack), preserving trailing
- * spaces in romanization, merging split CJK pieces under one ruby wrap, and giving rubyTrack
- * the exact same RowSweepTimeline + spring-damper wipe pipeline as mainTrack.
+ * Lays out lyrics with inline per-syllable ruby/romanization as aligned mainTrack + rubyTrack pairs.
  */
 private fun layoutMainWithInlineRuby(
     syllables: List<YouLyTimedSyllable>,
@@ -1418,7 +1414,7 @@ private fun layoutMainWithInlineRuby(
 
     if (rawMembers.isEmpty()) return EmptyTrackLayout to EmptyTrackLayout
 
-    // Merge split CJK pieces sharing origSylIdx into one RubyWrap (matching YouLyLyricsView.qml:1170-1185).
+    // Merge split CJK pieces sharing origSylIdx into one RubyWrap.
     val wraps = ArrayList<RubyWrap>(rawMembers.size)
     var iMember = 0
     while (iMember < rawMembers.size) {
@@ -1675,7 +1671,6 @@ private fun layoutMainWithInlineRuby(
         runningY += rowTotalH
     }
 
-    // Main track timelines
     var mainLineStart = lineStartMs
     var mainLineEnd = lineStartMs
     for (box in allMainBoxes) {
@@ -1718,7 +1713,6 @@ private fun layoutMainWithInlineRuby(
         )
     }
 
-    // Ruby track timelines (identical RowSweepTimeline + spring-damper pipeline as mainTrack)
     var rubyLineStart = lineStartMs
     var rubyLineEnd = lineStartMs
     for (box in allRubyBoxes) {
@@ -1819,8 +1813,7 @@ private fun layoutMainWithInlineRuby(
 }
 
 /**
- * Interleaves visual rows of main RTL/bidi lyrics with their corresponding romanization subrows,
- * matching LyricsPlusRenderer._layoutAllRtlVisualRowRomanizations & YouLyLyricsView.qml rtlSubrowRepeater.
+ * Interleaves visual rows of main RTL/bidi lyrics with their corresponding romanization subrows.
  */
 private fun layoutInterleavedRtlTracks(
     mainSyllables: List<YouLyTimedSyllable>,
@@ -2104,10 +2097,6 @@ private data class SweepPiece(
     val isPronunciation: Boolean,
 )
 
-/**
- * 1:1 port of LyricsPlusRenderer._flattenSegments + _buildRowSweepTimeline + _applySpringToRowTimeline
- * (reference/YouLyPlusEngine/lyricsRenderer.js:5066-5280).
- */
 private fun buildRowSweepTimeline(
     rowIndex: Int,
     boxes: List<MeasuredSyllableBox>,
