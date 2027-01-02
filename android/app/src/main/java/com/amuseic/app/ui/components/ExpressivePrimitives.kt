@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import com.amuseic.app.ui.theme.LocalReducedMotion
+import com.amuseic.app.ui.theme.tvFocusHighlight
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -140,17 +141,20 @@ fun ExpressiveSegmentedCard(
             animationSpec = if (reducedMotion) snap() else motionScheme.fastSpatialSpec(),
             label = "segCardBottomCorner",
         )
+        val cardShape = RoundedCornerShape(
+            topStart = topCorner,
+            topEnd = topCorner,
+            bottomStart = bottomCorner,
+            bottomEnd = bottomCorner,
+        )
         Surface(
             onClick = onClick,
             interactionSource = interaction,
-            shape = RoundedCornerShape(
-                topStart = topCorner,
-                topEnd = topCorner,
-                bottomStart = bottomCorner,
-                bottomEnd = bottomCorner,
-            ),
+            shape = cardShape,
             color = animatedBg,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .tvFocusHighlight(cardShape, focusedScale = 1.015f),
         ) {
             content()
         }

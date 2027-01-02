@@ -23,6 +23,7 @@ ANDROID_DPI=""
 ANDROID_MIRROR=0
 ANDROID_APK_ONLY=0
 ANDROID_NO_BUILD=0
+SCRCPY_ARGS=()
 EXTRA_ARGS=()
 
 # ---------------------------------------------------------------------------
@@ -76,6 +77,7 @@ Options:
   --mirror               Mirror the physical Android screen instead of creating a virtual display
   --apk-only             Skip Rust JNI rebuild during 'run --target=android'
   --no-build             Skip building and only install/launch the existing APK
+  --scrcpy-args=<args>   Extra arguments passed only to scrcpy (repeatable)
   -h, --help             Show this help message
 
 Environment:
@@ -183,6 +185,22 @@ while [[ $# -gt 0 ]]; do
         --no-build)
             ANDROID_NO_BUILD=1
             shift
+            ;;
+        --scrcpy-args=*)
+            _scrcpy_val="${1#*=}"
+            if [[ -n "${_scrcpy_val}" ]]; then
+                read -r -a _scrcpy_parsed <<< "${_scrcpy_val}" || true
+                SCRCPY_ARGS+=("${_scrcpy_parsed[@]}")
+            fi
+            shift
+            ;;
+        --scrcpy-args)
+            [[ $# -ge 2 ]] || die "--scrcpy-args requires a value"
+            if [[ -n "$2" ]]; then
+                read -r -a _scrcpy_parsed <<< "$2" || true
+                SCRCPY_ARGS+=("${_scrcpy_parsed[@]}")
+            fi
+            shift 2
             ;;
         -h|--help)
             usage
@@ -731,7 +749,7 @@ cmd_run_android() {
         fi
         info "Launching AMuseic (${ANDROID_LAYOUT}) and mirroring ${serial}..."
         "${adb_bin}" -s "${serial}" shell am start -W -n "${activity}" --es amuseic_ui_mode "${ANDROID_LAYOUT}"
-        scrcpy -s "${serial}" --window-title "AMuseic (${ANDROID_LAYOUT})" ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &
+        scrcpy -s "${serial}" --window-title "AMuseic (${ANDROID_LAYOUT})" ${SCRCPY_ARGS[@]+"${SCRCPY_ARGS[@]}"} ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &
         scrcpy_pid=$!
         wait "${scrcpy_pid}" || true
         cleanup_android_run
@@ -746,6 +764,7 @@ cmd_run_android() {
         scrcpy -s "${serial}" \
             --new-display="${display_spec}" \
             --window-title "AMuseic (tv ${display_spec})" \
+            ${SCRCPY_ARGS[@]+"${SCRCPY_ARGS[@]}"} \
             ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &
         scrcpy_pid=$!
 
@@ -782,6 +801,7 @@ cmd_run_android() {
         --new-display="${display_spec}" \
         --start-app="${pkg}" \
         --window-title "AMuseic (${ANDROID_LAYOUT} ${display_spec})" \
+        ${SCRCPY_ARGS[@]+"${SCRCPY_ARGS[@]}"} \
         ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} &
     scrcpy_pid=$!
     wait "${scrcpy_pid}" || true

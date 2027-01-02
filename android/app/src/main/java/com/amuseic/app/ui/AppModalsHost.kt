@@ -8,6 +8,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.amuseic.app.bridge.AmuseicUiState
 import com.amuseic.app.bridge.AmuseicViewModel
+import com.amuseic.app.tv.TvAccountMoreDialog
+import com.amuseic.app.tv.TvArtistBioDialog
+import com.amuseic.app.tv.TvCastDialog
+import com.amuseic.app.tv.TvFindFriendsDialog
+import com.amuseic.app.tv.TvMaxPinsDialog
+import com.amuseic.app.tv.TvMusicVideoPlayerOverlay
+import com.amuseic.app.tv.TvPlaylistPickerDialog
+import com.amuseic.app.tv.TvSignInDialog
+import com.amuseic.app.tv.TvTrackOptionsDialog
 import com.amuseic.app.ui.components.CastPickerSheet
 import com.amuseic.app.ui.components.CollaborationSheet
 import com.amuseic.app.ui.components.EditSongInfoDialog
@@ -22,6 +31,7 @@ import com.amuseic.app.ui.components.PlaylistPickerSheet
 import com.amuseic.app.ui.components.SignInSheet
 import com.amuseic.app.ui.components.TrackActionSheet
 import com.amuseic.app.ui.player.MusicVideoPlayerOverlay
+import com.amuseic.app.ui.theme.LocalIsTv
 
 @Composable
 internal fun AppModalsHost(
@@ -29,121 +39,219 @@ internal fun AppModalsHost(
     viewModel: AmuseicViewModel,
     context: Context,
 ) {
+    val isTv = LocalIsTv.current
     val nowPlaying = state.nowPlaying
+
     if (state.showMoreSheet) {
-        MoreSheet(
-            isAuthenticated = state.isAuthenticated,
-            userDisplayName = state.userDisplayName,
-            userHandle = state.userHandle,
-            userAvatarUrl = state.userAvatarUrl,
-            syncStage = state.syncStage,
-            onDismiss = { viewModel.setMoreSheetVisible(false) },
-            onOpenProfileClick = { viewModel.navigateTo("/profile/me") },
-            onFindFriendsClick = { viewModel.setFindFriendsSheetVisible(true) },
-            onSignInClick = { viewModel.setSignInSheetVisible(true) },
-            onSignOutClick = viewModel::signOut,
-            onOpenSettingsClick = { viewModel.navigateTo("/settings") },
-            onRefreshClick = viewModel::refreshCurrentRoute,
-            onSyncLibraryClick = viewModel::requestLibrarySync,
-        )
+        if (isTv) {
+            TvAccountMoreDialog(
+                isAuthenticated = state.isAuthenticated,
+                userDisplayName = state.userDisplayName,
+                userHandle = state.userHandle,
+                userAvatarUrl = state.userAvatarUrl,
+                syncStage = state.syncStage,
+                onDismiss = { viewModel.setMoreSheetVisible(false) },
+                onOpenProfile = { viewModel.navigateTo("/profile/me") },
+                onFindFriends = { viewModel.setFindFriendsSheetVisible(true) },
+                onOpenSettings = { viewModel.navigateTo("/settings") },
+                onRefresh = viewModel::refreshCurrentRoute,
+                onSyncLibrary = viewModel::requestLibrarySync,
+                onSignIn = { viewModel.setSignInSheetVisible(true) },
+                onSignOut = viewModel::signOut,
+            )
+        } else {
+            MoreSheet(
+                isAuthenticated = state.isAuthenticated,
+                userDisplayName = state.userDisplayName,
+                userHandle = state.userHandle,
+                userAvatarUrl = state.userAvatarUrl,
+                syncStage = state.syncStage,
+                onDismiss = { viewModel.setMoreSheetVisible(false) },
+                onOpenProfileClick = { viewModel.navigateTo("/profile/me") },
+                onFindFriendsClick = { viewModel.setFindFriendsSheetVisible(true) },
+                onSignInClick = { viewModel.setSignInSheetVisible(true) },
+                onSignOutClick = viewModel::signOut,
+                onOpenSettingsClick = { viewModel.navigateTo("/settings") },
+                onRefreshClick = viewModel::refreshCurrentRoute,
+                onSyncLibraryClick = viewModel::requestLibrarySync,
+            )
+        }
     }
 
     if (state.showSignInSheet) {
-        SignInSheet(
-            busy = state.authBusy,
-            needs2fa = state.authNeeds2fa,
-            error = state.authError,
-            onDismiss = { viewModel.setSignInSheetVisible(false) },
-            onSignInAppleAccount = viewModel::signInAppleAccount,
-            onSubmit2fa = viewModel::submitAppleAccount2fa,
-            onCancel2fa = viewModel::cancelAppleAccount2fa,
-            onImportUserToken = viewModel::importUserToken,
-        )
+        if (isTv) {
+            TvSignInDialog(
+                state = state,
+                onDismiss = { viewModel.setSignInSheetVisible(false) },
+                onSignInAppleAccount = viewModel::signInAppleAccount,
+                onSubmit2fa = viewModel::submitAppleAccount2fa,
+                onCancel2fa = viewModel::cancelAppleAccount2fa,
+                onImportToken = viewModel::importUserToken,
+            )
+        } else {
+            SignInSheet(
+                busy = state.authBusy,
+                needs2fa = state.authNeeds2fa,
+                error = state.authError,
+                onDismiss = { viewModel.setSignInSheetVisible(false) },
+                onSignInAppleAccount = viewModel::signInAppleAccount,
+                onSubmit2fa = viewModel::submitAppleAccount2fa,
+                onCancel2fa = viewModel::cancelAppleAccount2fa,
+                onImportUserToken = viewModel::importUserToken,
+            )
+        }
     }
 
     val menuTrack = state.selectedTrackMenu
     if (menuTrack != null) {
         val menuPlaylistId = state.selectedTrackMenuPlaylistId
-        TrackActionSheet(
-            track = menuTrack,
-            isDownloaded = viewModel.isTrackDownloaded(menuTrack),
-            onDismiss = viewModel::dismissTrackMenu,
-            onPlayNext = { viewModel.playNext(menuTrack) },
-            onPlayLater = { viewModel.playLater(menuTrack) },
-            onCreateStation = { viewModel.createStation(menuTrack.id, menuTrack.kind) },
-            onAddToPlaylist = {
-                if (state.isAuthenticated) {
-                    viewModel.openPlaylistPicker(menuTrack)
+        val isDownloaded = viewModel.isTrackDownloaded(menuTrack)
+        if (isTv) {
+            TvTrackOptionsDialog(
+                track = menuTrack,
+                isDownloaded = isDownloaded,
+                onDismiss = viewModel::dismissTrackMenu,
+                onPlayNow = { viewModel.playTrack(menuTrack) },
+                onPlayNext = { viewModel.playNext(menuTrack) },
+                onPlayLater = { viewModel.playLater(menuTrack) },
+                onAddToPlaylist = {
+                    if (state.isAuthenticated) viewModel.openPlaylistPicker(menuTrack)
+                    else viewModel.setSignInSheetVisible(true)
+                },
+                onToggleFavorite = { viewModel.toggleFavorite(menuTrack.kind, menuTrack.id, menuTrack.isFavorited) },
+                onToggleLibrary = {
+                    if (menuTrack.inLibrary) viewModel.removeFromLibrary(menuTrack.kind, menuTrack.id)
+                    else viewModel.addToLibrary(menuTrack.kind, menuTrack.id)
+                },
+                onToggleDownload = {
+                    if (isDownloaded) {
+                        val ids = listOfNotNull(
+                            menuTrack.id.takeIf { it.isNotBlank() },
+                            menuTrack.catalogId.takeIf { it.isNotBlank() },
+                        ).distinct()
+                        viewModel.removeOfflineDownloads(ids)
+                    } else {
+                        viewModel.downloadTracks(listOf(menuTrack))
+                    }
+                },
+                onGoToAlbum = if (viewModel.canNavigateToAlbum(menuTrack)) {
+                    {
+                        viewModel.setPlayerExpanded(false)
+                        viewModel.navigateToAlbum(menuTrack)
+                    }
                 } else {
-                    viewModel.setSignInSheetVisible(true)
-                }
-            },
-            onDownload = { viewModel.downloadTracks(listOf(menuTrack)) },
-            onRemoveDownload = {
-                val ids = listOfNotNull(
-                    menuTrack.id.takeIf { it.isNotBlank() },
-                    menuTrack.catalogId.takeIf { it.isNotBlank() },
-                ).distinct()
-                viewModel.removeOfflineDownloads(ids)
-            },
-            onRemoveFromPlaylist = menuPlaylistId?.let { pid ->
-                { viewModel.removeFromPlaylist(pid, listOf(menuTrack.id)) }
-            },
-            onToggleFavorite = {
-                viewModel.toggleFavorite(menuTrack.kind, menuTrack.id, menuTrack.isFavorited)
-            },
-            onSuggestLess = {
-                viewModel.suggestLess(menuTrack.kind, menuTrack.id)
-            },
-            onAddToLibrary = { viewModel.addToLibrary(menuTrack.kind, menuTrack.id) },
-            onRemoveFromLibrary = { viewModel.removeFromLibrary(menuTrack.kind, menuTrack.id) },
-            onGoToAlbum = if (viewModel.canNavigateToAlbum(menuTrack)) {
-                { viewModel.navigateToAlbum(menuTrack) }
-            } else {
-                null
-            },
-            onGoToArtist = if (viewModel.canNavigateToArtist(menuTrack)) {
-                { viewModel.navigateToArtist(menuTrack) }
-            } else {
-                null
-            },
-            onViewCredits = menuTrack.id.takeIf { it.isNotBlank() }?.let { trackId ->
-                {
-                    viewModel.setPlayerExpanded(false)
-                    viewModel.navigateTo("/credits/$trackId")
-                }
-            },
-            onEditSongInfo = if (state.isAuthenticated && menuTrack.id.isNotBlank()) {
-                { viewModel.openEditSongInfo(menuTrack) }
-            } else {
-                null
-            },
-            onShare = menuTrack.shareUrl.takeIf { it.isNotBlank() }?.let { url ->
-                { shareUrl(context, menuTrack.title, url) }
-            },
-        )
+                    null
+                },
+                onGoToArtist = if (viewModel.canNavigateToArtist(menuTrack)) {
+                    {
+                        viewModel.setPlayerExpanded(false)
+                        viewModel.navigateToArtist(menuTrack)
+                    }
+                } else {
+                    null
+                },
+                onViewCredits = menuTrack.id.takeIf { it.isNotBlank() }?.let { trackId ->
+                    {
+                        viewModel.setPlayerExpanded(false)
+                        viewModel.navigateTo("/credits/$trackId")
+                    }
+                },
+                onCreateStation = { viewModel.createStation(menuTrack.id, menuTrack.kind) },
+                onSuggestLess = { viewModel.suggestLess(menuTrack.kind, menuTrack.id) },
+            )
+        } else {
+            TrackActionSheet(
+                track = menuTrack,
+                isDownloaded = isDownloaded,
+                onDismiss = viewModel::dismissTrackMenu,
+                onPlayNext = { viewModel.playNext(menuTrack) },
+                onPlayLater = { viewModel.playLater(menuTrack) },
+                onCreateStation = { viewModel.createStation(menuTrack.id, menuTrack.kind) },
+                onAddToPlaylist = {
+                    if (state.isAuthenticated) {
+                        viewModel.openPlaylistPicker(menuTrack)
+                    } else {
+                        viewModel.setSignInSheetVisible(true)
+                    }
+                },
+                onDownload = { viewModel.downloadTracks(listOf(menuTrack)) },
+                onRemoveDownload = {
+                    val ids = listOfNotNull(
+                        menuTrack.id.takeIf { it.isNotBlank() },
+                        menuTrack.catalogId.takeIf { it.isNotBlank() },
+                    ).distinct()
+                    viewModel.removeOfflineDownloads(ids)
+                },
+                onRemoveFromPlaylist = menuPlaylistId?.let { pid ->
+                    { viewModel.removeFromPlaylist(pid, listOf(menuTrack.id)) }
+                },
+                onToggleFavorite = {
+                    viewModel.toggleFavorite(menuTrack.kind, menuTrack.id, menuTrack.isFavorited)
+                },
+                onSuggestLess = {
+                    viewModel.suggestLess(menuTrack.kind, menuTrack.id)
+                },
+                onAddToLibrary = { viewModel.addToLibrary(menuTrack.kind, menuTrack.id) },
+                onRemoveFromLibrary = { viewModel.removeFromLibrary(menuTrack.kind, menuTrack.id) },
+                onGoToAlbum = if (viewModel.canNavigateToAlbum(menuTrack)) {
+                    { viewModel.navigateToAlbum(menuTrack) }
+                } else {
+                    null
+                },
+                onGoToArtist = if (viewModel.canNavigateToArtist(menuTrack)) {
+                    { viewModel.navigateToArtist(menuTrack) }
+                } else {
+                    null
+                },
+                onViewCredits = menuTrack.id.takeIf { it.isNotBlank() }?.let { trackId ->
+                    {
+                        viewModel.setPlayerExpanded(false)
+                        viewModel.navigateTo("/credits/$trackId")
+                    }
+                },
+                onEditSongInfo = if (state.isAuthenticated && menuTrack.id.isNotBlank()) {
+                    { viewModel.openEditSongInfo(menuTrack) }
+                } else {
+                    null
+                },
+                onShare = menuTrack.shareUrl.takeIf { it.isNotBlank() }?.let { url ->
+                    { shareUrl(context, menuTrack.title, url) }
+                },
+            )
+        }
     }
 
     if (state.showCastSheet) {
-        CastPickerSheet(
-            cast = state.cast,
-            castTvVisuals = state.settings.castTvVisuals,
-            castTvPreset = state.settings.castTvPreset,
-            castTvBitrateKbps = state.settings.castTvBitrateKbps,
-            onUpdateCastTvSettings = { visuals, preset, bitrate ->
-                viewModel.updateSettings(
-                    castTvVisuals = visuals,
-                    castTvPreset = preset,
-                    castTvBitrateKbps = bitrate,
-                )
-            },
-            onDismiss = { viewModel.setCastSheetVisible(false) },
-            onScan = viewModel::scanCastDevices,
-            onConnectDevice = viewModel::connectCastDevice,
-            onConnectManual = viewModel::connectCastManual,
-            onDisconnect = viewModel::disconnectCast,
-            onSetVolume = viewModel::setCastVolume,
-        )
+        if (isTv) {
+            TvCastDialog(
+                cast = state.cast,
+                onScan = viewModel::scanCastDevices,
+                onConnect = viewModel::connectCastDevice,
+                onDisconnect = viewModel::disconnectCast,
+                onSetVolume = viewModel::setCastVolume,
+                onDismiss = { viewModel.setCastSheetVisible(false) },
+            )
+        } else {
+            CastPickerSheet(
+                cast = state.cast,
+                castTvVisuals = state.settings.castTvVisuals,
+                castTvPreset = state.settings.castTvPreset,
+                castTvBitrateKbps = state.settings.castTvBitrateKbps,
+                onUpdateCastTvSettings = { visuals, preset, bitrate ->
+                    viewModel.updateSettings(
+                        castTvVisuals = visuals,
+                        castTvPreset = preset,
+                        castTvBitrateKbps = bitrate,
+                    )
+                },
+                onDismiss = { viewModel.setCastSheetVisible(false) },
+                onScan = viewModel::scanCastDevices,
+                onConnectDevice = viewModel::connectCastDevice,
+                onConnectManual = viewModel::connectCastManual,
+                onDisconnect = viewModel::disconnectCast,
+                onSetVolume = viewModel::setCastVolume,
+            )
+        }
     }
 
     if (state.showEditSongDialog) {
@@ -210,33 +318,57 @@ internal fun AppModalsHost(
     }
 
     if (nowPlaying != null && (nowPlaying.videoUrl.isNotBlank() || (nowPlaying.isVideo && nowPlaying.isLoading))) {
-        MusicVideoPlayerOverlay(
-            nowPlaying = nowPlaying,
-            ccLanguage = state.settings.videoCcLanguage,
-            onSelectCcLanguage = { lang -> viewModel.updateSettings(videoCcLanguage = lang) },
-            onSyncProgress = viewModel::syncVideoProgress,
-            onSyncPlaying = viewModel::syncVideoPlaying,
-            onVideoEnded = viewModel::reportVideoEnded,
-            onPrevious = viewModel::previousTrack,
-            onNext = viewModel::nextTrack,
-            onRetry = { viewModel.playTrack(nowPlaying.track, state.queue) },
-            onClose = viewModel::closeVideo,
-        )
+        if (isTv) {
+            TvMusicVideoPlayerOverlay(
+                nowPlaying = nowPlaying,
+                ccLanguage = state.settings.videoCcLanguage,
+                onSelectCcLanguage = { lang -> viewModel.updateSettings(videoCcLanguage = lang) },
+                onSyncProgress = viewModel::syncVideoProgress,
+                onSyncPlaying = viewModel::syncVideoPlaying,
+                onVideoEnded = viewModel::reportVideoEnded,
+                onPrevious = viewModel::previousTrack,
+                onNext = viewModel::nextTrack,
+                onRetry = { viewModel.playTrack(nowPlaying.track, state.queue) },
+                onClose = viewModel::closeVideo,
+            )
+        } else {
+            MusicVideoPlayerOverlay(
+                nowPlaying = nowPlaying,
+                ccLanguage = state.settings.videoCcLanguage,
+                onSelectCcLanguage = { lang -> viewModel.updateSettings(videoCcLanguage = lang) },
+                onSyncProgress = viewModel::syncVideoProgress,
+                onSyncPlaying = viewModel::syncVideoPlaying,
+                onVideoEnded = viewModel::reportVideoEnded,
+                onPrevious = viewModel::previousTrack,
+                onNext = viewModel::nextTrack,
+                onRetry = { viewModel.playTrack(nowPlaying.track, state.queue) },
+                onClose = viewModel::closeVideo,
+            )
+        }
     }
 
     val pickerTrack = state.playlistPickerTrack
     if (pickerTrack != null) {
         val playlistsPage = state.pages["/library/all-playlists"]
         val playlists = playlistsPage?.shelves?.flatMap { it.items }.orEmpty()
-        PlaylistPickerSheet(
-            playlists = playlists,
-            loading = state.loadingRoutes.contains("/library/all-playlists"),
-            onDismiss = viewModel::dismissPlaylistPicker,
-            onNewPlaylistClick = { viewModel.setNewPlaylistDialogVisible(true) },
-            onSelectPlaylist = { playlistId ->
-                viewModel.addToPlaylist(playlistId, pickerTrack)
-            },
-        )
+        if (isTv) {
+            TvPlaylistPickerDialog(
+                playlists = playlists,
+                loading = state.loadingRoutes.contains("/library/all-playlists"),
+                onSelectPlaylist = { playlistId -> viewModel.addToPlaylist(playlistId, pickerTrack) },
+                onDismiss = viewModel::dismissPlaylistPicker,
+            )
+        } else {
+            PlaylistPickerSheet(
+                playlists = playlists,
+                loading = state.loadingRoutes.contains("/library/all-playlists"),
+                onDismiss = viewModel::dismissPlaylistPicker,
+                onNewPlaylistClick = { viewModel.setNewPlaylistDialogVisible(true) },
+                onSelectPlaylist = { playlistId ->
+                    viewModel.addToPlaylist(playlistId, pickerTrack)
+                },
+            )
+        }
     }
 
     if (state.showNewPlaylistDialog) {
@@ -254,24 +386,42 @@ internal fun AppModalsHost(
     }
 
     if (state.showFindFriendsSheet) {
-        FindFriendsSheet(
-            query = state.socialSearchQuery,
-            results = state.socialSearchResults,
-            loading = state.socialSearchLoading,
-            onQueryChange = viewModel::searchSocialProfiles,
-            onProfileClick = { profile ->
-                viewModel.setFindFriendsSheetVisible(false)
-                viewModel.navigateTo("/profile/${profile.id}")
-            },
-            onFollowToggle = { profile ->
-                if (profile.isFollowing) {
-                    viewModel.unfollowProfile(profile.id)
-                } else {
-                    viewModel.followProfile(profile.id)
-                }
-            },
-            onDismiss = { viewModel.setFindFriendsSheetVisible(false) },
-        )
+        if (isTv) {
+            TvFindFriendsDialog(
+                query = state.socialSearchQuery,
+                results = state.socialSearchResults,
+                loading = state.socialSearchLoading,
+                onQueryChange = viewModel::searchSocialProfiles,
+                onOpenProfile = { profile ->
+                    viewModel.setFindFriendsSheetVisible(false)
+                    viewModel.navigateTo("/profile/${profile.id}")
+                },
+                onToggleFollow = { profile ->
+                    if (profile.isFollowing) viewModel.unfollowProfile(profile.id)
+                    else viewModel.followProfile(profile.id)
+                },
+                onDismiss = { viewModel.setFindFriendsSheetVisible(false) },
+            )
+        } else {
+            FindFriendsSheet(
+                query = state.socialSearchQuery,
+                results = state.socialSearchResults,
+                loading = state.socialSearchLoading,
+                onQueryChange = viewModel::searchSocialProfiles,
+                onProfileClick = { profile ->
+                    viewModel.setFindFriendsSheetVisible(false)
+                    viewModel.navigateTo("/profile/${profile.id}")
+                },
+                onFollowToggle = { profile ->
+                    if (profile.isFollowing) {
+                        viewModel.unfollowProfile(profile.id)
+                    } else {
+                        viewModel.followProfile(profile.id)
+                    }
+                },
+                onDismiss = { viewModel.setFindFriendsSheetVisible(false) },
+            )
+        }
     }
 
     val collabId = state.collabSheetPlaylistId
@@ -305,30 +455,42 @@ internal fun AppModalsHost(
     }
 
     if (state.showMaxPinsDialog) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissMaxPinsDialog,
-            title = { Text("Maximum Pins Reached") },
-            text = { Text("You can pin up to 6 items in your library. Unpin an existing item before pinning a new one.") },
-            confirmButton = {
-                TextButton(onClick = viewModel::dismissMaxPinsDialog) {
-                    Text("OK")
-                }
-            },
-        )
+        if (isTv) {
+            TvMaxPinsDialog(onDismiss = viewModel::dismissMaxPinsDialog)
+        } else {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissMaxPinsDialog,
+                title = { Text("Maximum Pins Reached") },
+                text = { Text("You can pin up to 6 items in your library. Unpin an existing item before pinning a new one.") },
+                confirmButton = {
+                    TextButton(onClick = viewModel::dismissMaxPinsDialog) {
+                        Text("OK")
+                    }
+                },
+            )
+        }
     }
 
     val bioTitle = state.artistBioModalTitle
     val bioBody = state.artistBioModalBody
     if (bioTitle.isNotBlank() || bioBody.isNotBlank()) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissArtistBio,
-            title = { Text(bioTitle.ifBlank { "About" }) },
-            text = { Text(bioBody) },
-            confirmButton = {
-                TextButton(onClick = viewModel::dismissArtistBio) {
-                    Text("Close")
-                }
-            },
-        )
+        if (isTv) {
+            TvArtistBioDialog(
+                title = bioTitle.ifBlank { "About" },
+                body = bioBody,
+                onDismiss = viewModel::dismissArtistBio,
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissArtistBio,
+                title = { Text(bioTitle.ifBlank { "About" }) },
+                text = { Text(bioBody) },
+                confirmButton = {
+                    TextButton(onClick = viewModel::dismissArtistBio) {
+                        Text("Close")
+                    }
+                },
+            )
+        }
     }
 }

@@ -61,9 +61,11 @@ import com.amuseic.app.ui.components.AdaptiveNavigationRail
 import com.amuseic.app.ui.components.FloatingMiniPlayer
 import com.amuseic.app.ui.components.FloatingNavBar
 import com.amuseic.app.ui.components.TopMobileHeader
+import com.amuseic.app.tv.TvNavigationShell
 import com.amuseic.app.ui.motion.AmuseicMotion
 import com.amuseic.app.ui.theme.AmuseicColorMath
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -74,6 +76,52 @@ fun AmuseicApp(viewModel: AmuseicViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalAmuseicColors.current
     val context = LocalContext.current
+
+    if (LocalIsTv.current) {
+        LaunchedEffect(state.isAuthenticated) {
+            if (state.isAuthenticated) {
+                viewModel.loadPins()
+            }
+        }
+        TvNavigationShell(
+            state = state,
+            viewModel = viewModel,
+            content = {
+                RouteScreenContent(
+                    route = state.currentRoute,
+                    state = state,
+                    viewModel = viewModel,
+                    context = context,
+                    onCollapseFractionChange = {},
+                )
+            },
+            overlays = {
+                PlayerOverlayHost(
+                    state = state,
+                    viewModel = viewModel,
+                    isPlayerExpanded = state.nowPlaying?.isExpanded == true,
+                    isDraggingPlayer = false,
+                    expandP = if (state.nowPlaying?.isExpanded == true) 1f else 0f,
+                    rootMaxWidth = 0.dp,
+                    rootWidthPx = 0f,
+                    rootHeightPx = 0f,
+                    miniPlayerRect = Rect.Zero,
+                    miniArtworkRect = Rect.Zero,
+                    fullArtworkRect = Rect.Zero,
+                    onFullArtworkBoundsChanged = {},
+                    onCollapseDragStart = {},
+                    onCollapseDrag = {},
+                    onCollapseDragEnd = {},
+                )
+                AppModalsHost(
+                    state = state,
+                    viewModel = viewModel,
+                    context = context,
+                )
+            },
+        )
+        return
+    }
     val density = LocalDensity.current
     val snackbarHostState = remember { SnackbarHostState() }
     val saveableStateHolder = rememberSaveableStateHolder()

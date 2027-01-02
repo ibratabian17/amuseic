@@ -121,6 +121,7 @@ import com.amuseic.app.ui.components.ShelfSection
 import com.amuseic.app.ui.components.SquareArtworkTile
 import com.amuseic.app.ui.theme.LocalAmuseicColors
 import com.amuseic.app.ui.theme.LocalReducedMotion
+import com.amuseic.app.ui.theme.tvFocusHighlight
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -546,6 +547,7 @@ internal fun TrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusHighlight(MaterialTheme.shapes.large, focusedScale = 1.015f)
             .clip(MaterialTheme.shapes.large)
             .background(activeBg)
             .heightIn(min = if (showTrackNumber) 56.dp else 64.dp)

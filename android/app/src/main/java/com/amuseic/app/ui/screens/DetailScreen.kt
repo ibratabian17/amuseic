@@ -130,8 +130,10 @@ import com.amuseic.app.ui.components.PLAYLIST_COVER_SLIDES
 import com.amuseic.app.ui.components.PlaylistCoverPresetArtwork
 import com.amuseic.app.ui.components.ShelfSection
 import com.amuseic.app.ui.components.derivePlaylistCoverPalette
+import com.amuseic.app.tv.TvDetailScreen
 import com.amuseic.app.ui.theme.AmuseicColorMath
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
 import com.amuseic.app.ui.theme.LocalReducedMotion
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -219,8 +221,46 @@ fun DetailScreen(
     onDownloadContainer: (kind: String, id: String) -> Unit = { _, _ -> },
     onRemoveContainerDownloads: (trackIds: List<String>) -> Unit = {},
     onShare: (title: String, url: String) -> Unit,
+    onBack: () -> Unit = {},
+    onOpenBio: (title: String, bio: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
+    if (LocalIsTv.current) {
+        TvDetailScreen(
+            page = page,
+            isLoading = loading,
+            error = error,
+            currentTrackId = currentTrackId,
+            downloadedTrackIds = downloadedTrackIds,
+            isPinned = isPinned,
+            ambientPageTint = ambientPageTint,
+            animatedArtEnabled = animatedArt,
+            onBack = onBack,
+            onRetry = onRetry,
+            onArtistClick = onArtistClick,
+            onPlayAll = onPlayAll,
+            onPlayShuffled = onPlayShuffled,
+            onPlayContainer = onPlayContainer,
+            onPlayTrack = onTrackClick,
+            onOpenTrackMenu = onTrackMoreClick,
+            onToggleFavorite = onToggleFavorite,
+            onToggleLibrary = { kind, id, currentlyInLibrary ->
+                if (currentlyInLibrary) onRemoveFromLibrary(kind, id) else onAddToLibrary(kind, id)
+            },
+            onTogglePin = onTogglePin,
+            onDownloadContainer = onDownloadContainer,
+            onRemoveContainerDownloads = onRemoveContainerDownloads,
+            onFollowProfile = onFollowProfile,
+            onUnfollowProfile = onUnfollowProfile,
+            onCancelFollowRequest = onCancelFollowRequest,
+            onAcceptFollowRequest = onAcceptFollowRequest,
+            onRejectFollowRequest = onRejectFollowRequest,
+            onOpenBio = onOpenBio,
+            onOpenLockup = onItemClick,
+            onSeeAll = onSeeAllClick,
+        )
+        return
+    }
     val colors = LocalAmuseicColors.current
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current

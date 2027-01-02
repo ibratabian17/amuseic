@@ -56,8 +56,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.amuseic.app.R
+import com.amuseic.app.bridge.AmuseicUiState
+import com.amuseic.app.bridge.AmuseicViewModel
 import com.amuseic.app.bridge.SettingsUi
+import com.amuseic.app.tv.TvSettingsScreen
 import com.amuseic.app.ui.amuseicString
+import com.amuseic.app.ui.theme.LocalIsTv
 import com.amuseic.app.ui.components.AmuseicIcons
 import com.amuseic.app.ui.components.ExpressiveSegmentedCard
 import kotlin.math.abs
@@ -107,8 +111,18 @@ fun EqualizerScreen(
     settings: SettingsUi,
     onUpdateEq: (EqPatch) -> Unit,
     onCollapseFractionChange: (Float) -> Unit = {},
+    tvState: AmuseicUiState? = null,
+    tvViewModel: AmuseicViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalIsTv.current && tvState != null && tvViewModel != null) {
+        TvSettingsScreen(
+            state = tvState,
+            viewModel = tvViewModel,
+            initialCategory = "equalizer",
+        )
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val bands = if (settings.eqBands.size == 10) settings.eqBands else List(10) { 0f }
     var showPresetPicker by remember { mutableStateOf(false) }

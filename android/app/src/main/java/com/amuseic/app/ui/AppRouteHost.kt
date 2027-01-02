@@ -68,6 +68,8 @@ internal fun RouteScreenContent(
                 onItemClick = { item ->
                     if (com.amuseic.app.bridge.isMusicVideoKind(item.kind) && (item.id.isNotBlank() || item.catalogId.isNotBlank())) {
                         viewModel.playMusicVideo(item)
+                    } else if ((item.kind == "stations" || item.kind == "radio-stations") && item.id.isNotBlank()) {
+                        viewModel.playStation(item.id, item.title)
                     } else if (item.routePath.isNotBlank()) {
                         viewModel.navigateTo(item.routePath)
                     }
@@ -114,6 +116,8 @@ internal fun RouteScreenContent(
                 onDownloadContainer = viewModel::downloadContainer,
                 onRemoveContainerDownloads = viewModel::removeContainerOfflineDownloads,
                 onShare = { title, url -> shareUrl(context, title, url) },
+                onBack = viewModel::goBack,
+                onOpenBio = viewModel::openArtistBio,
             )
         }
 
@@ -141,6 +145,8 @@ internal fun RouteScreenContent(
                     eqMonoDownmix = patch.monoDownmix,
                 )
             },
+            tvState = state,
+            tvViewModel = viewModel,
         )
 
         cleanRoute == "/settings" || cleanRoute.startsWith("/settings/") -> {
@@ -253,6 +259,8 @@ internal fun RouteScreenContent(
                 onClearAllDownloadsClick = viewModel::clearAllOfflineDownloads,
                 onResetSettingsDefaultsClick = viewModel::resetSettingsDefaults,
                 onCollapseFractionChange = onCollapseFractionChange,
+                tvState = state,
+                tvViewModel = viewModel,
             )
         }
 
@@ -278,6 +286,8 @@ internal fun RouteScreenContent(
             onItemClick = { item ->
                 if (com.amuseic.app.bridge.isMusicVideoKind(item.kind) && (item.id.isNotBlank() || item.catalogId.isNotBlank())) {
                     viewModel.playMusicVideo(item)
+                } else if ((item.kind == "stations" || item.kind == "radio-stations") && item.id.isNotBlank()) {
+                    viewModel.playStation(item.id, item.title)
                 } else if (item.routePath.isNotBlank()) {
                     viewModel.navigateTo(item.routePath)
                 }
@@ -292,6 +302,8 @@ internal fun RouteScreenContent(
             },
             onUpdatePinAction = viewModel::updatePinAction,
             onUnpin = viewModel::togglePin,
+            tvState = state,
+            tvViewModel = viewModel,
         )
 
         cleanRoute == "/search" -> SearchScreen(
@@ -325,6 +337,8 @@ internal fun RouteScreenContent(
                 viewModel.recordRecentSearchLockup(item)
                 if (com.amuseic.app.bridge.isMusicVideoKind(item.kind) && (item.id.isNotBlank() || item.catalogId.isNotBlank())) {
                     viewModel.playMusicVideo(item)
+                } else if ((item.kind == "stations" || item.kind == "radio-stations") && item.id.isNotBlank()) {
+                    viewModel.playStation(item.id, item.title)
                 } else if (item.routePath.isNotBlank()) {
                     viewModel.navigateTo(item.routePath)
                 }
@@ -341,6 +355,7 @@ internal fun RouteScreenContent(
             },
             animatedArt = state.settings.animatedArt,
             reducedMotion = state.settings.reducedMotion,
+            downloadedTrackIds = state.downloadedTrackIds,
         )
 
         else -> CatalogTabScreen(
@@ -366,6 +381,8 @@ internal fun RouteScreenContent(
             onItemClick = { item ->
                 if (com.amuseic.app.bridge.isMusicVideoKind(item.kind) && (item.id.isNotBlank() || item.catalogId.isNotBlank())) {
                     viewModel.playMusicVideo(item)
+                } else if ((item.kind == "stations" || item.kind == "radio-stations") && item.id.isNotBlank()) {
+                    viewModel.playStation(item.id, item.title)
                 } else if (item.routePath.isNotBlank()) {
                     viewModel.navigateTo(item.routePath)
                 }
@@ -421,6 +438,7 @@ internal fun RouteScreenContent(
             onConcertFilterChange = viewModel::applyConcertFilter,
             animatedArt = state.settings.animatedArt,
             reducedMotion = state.settings.reducedMotion,
+            downloadedTrackIds = state.downloadedTrackIds,
         )
     }
 }

@@ -41,6 +41,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (intent?.getStringExtra("amuseic_ui_mode")?.equals("tv", ignoreCase = true) == true) {
+            startActivity(Intent(this, com.amuseic.app.tv.TvMainActivity::class.java).apply {
+                data = intent.data
+            })
+            finish()
+            return
+        }
+
         enableEdgeToEdge()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

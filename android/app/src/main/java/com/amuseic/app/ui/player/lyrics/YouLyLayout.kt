@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
@@ -137,6 +138,7 @@ internal data class MeasuredLineLayout(
     val bgRomanizedRightAligned: Boolean,
     val bgTranslatedRightAligned: Boolean,
     val bgHeightPx: Float,
+    val bgWrapPadPx: Float = 0f,
     val bgTrack: MeasuredTrackLayout,
     val bgRubyTrack: MeasuredTrackLayout = EmptyTrackLayout,
     val bgTranslitTrack: MeasuredTrackLayout,
@@ -197,6 +199,9 @@ internal fun measureYouLySongLayout(
     showTransliteration: Boolean,
     isSynced: Boolean,
     lightweight: Boolean,
+    anchorTopRatio: Float = YOULY_ANCHOR_TOP_RATIO,
+    lineSpacingDp: Dp = YOULY_BETWEEN_LINE_SPACING_DP,
+    bgSpacingDp: Dp = YOULY_BG_MARGIN_TOP_DP,
 ): MeasuredSongLayout {
     val safeWidth = max(1f, viewportWidthPx)
     val safeHeight = max(1f, viewportHeightPx)
@@ -208,16 +213,21 @@ internal fun measureYouLySongLayout(
     val innerPadBottomPx = round(with(density) { YOULY_INNER_PAD_BOTTOM_DP.toPx() })
     val baseSidePadPx = containerMarginHorizPx + innerPadHorizPx
 
-    val scrollPaddingTopPx = max(0f, round(safeHeight * YOULY_ANCHOR_TOP_RATIO) - innerPadTopPx)
+    val scrollPaddingTopPx = max(0f, round(safeHeight * anchorTopRatio) - innerPadTopPx)
     val linesColumnTopPx = if (isPlainTextMode) {
         round(with(density) { YOULY_STATIC_TOP_MARGIN_DP.toPx() })
     } else {
         scrollPaddingTopPx
     }
     val lineBetweenSpacingPx = if (isPlainTextMode) {
-        max(0f, round(with(density) { YOULY_STATIC_BETWEEN_LINE_SPACING_DP.toPx() }) - innerPadTopPx - innerPadBottomPx)
+        val staticSpacingDp = if (lineSpacingDp == YOULY_BETWEEN_LINE_SPACING_DP) {
+            YOULY_STATIC_BETWEEN_LINE_SPACING_DP
+        } else {
+            lineSpacingDp + 6.dp
+        }
+        max(0f, round(with(density) { staticSpacingDp.toPx() }) - innerPadTopPx - innerPadBottomPx)
     } else {
-        max(0f, round(with(density) { YOULY_BETWEEN_LINE_SPACING_DP.toPx() }) - innerPadTopPx - innerPadBottomPx)
+        max(0f, round(with(density) { lineSpacingDp.toPx() }) - innerPadTopPx - innerPadBottomPx)
     }
 
     val containerWidthPx = max(40f, safeWidth - containerMarginHorizPx * 2f)
@@ -757,7 +767,7 @@ internal fun measureYouLySongLayout(
             0f
         }
 
-        val bgWrapPadPx = round(with(density) { YOULY_BG_MARGIN_TOP_DP.toPx() })
+        val bgWrapPadPx = round(with(density) { bgSpacingDp.toPx() })
         val bgContentH = bgTrack.totalHeightPx + bgTranslitTrack.totalHeightPx + bgRomanizedHeightPx + bgTranslatedHeightPx
         val bgHeightPx = if (bgContentH > 0f) bgContentH + bgWrapPadPx else 0f
 
@@ -797,6 +807,7 @@ internal fun measureYouLySongLayout(
                 bgRomanizedRightAligned = bgRomanizedRightAligned,
                 bgTranslatedRightAligned = bgTranslatedRightAligned,
                 bgHeightPx = bgHeightPx,
+                bgWrapPadPx = bgWrapPadPx,
                 bgTrack = bgTrack,
                 bgRubyTrack = bgRubyTrack,
                 bgTranslitTrack = bgTranslitTrack,

@@ -119,7 +119,9 @@ import com.amuseic.app.ui.components.ExpressiveSegmentedCard
 import com.amuseic.app.ui.components.FloatingTopBarAccountButton
 import com.amuseic.app.ui.components.ShelfSection
 import com.amuseic.app.ui.components.SquareArtworkTile
+import com.amuseic.app.tv.TvCatalogScreen
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
 import com.amuseic.app.ui.theme.LocalReducedMotion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
@@ -231,10 +233,34 @@ fun CatalogTabScreen(
     onConcertFilterChange: (geoHash: String, locName: String, datePreset: String, genreId: String) -> Unit = { _, _, _, _ -> },
     animatedArt: Boolean = true,
     reducedMotion: Boolean = false,
+    downloadedTrackIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
+    if (LocalIsTv.current) {
+        TvCatalogScreen(
+            title = fallbackTitle,
+            page = page,
+            isLoading = loading,
+            error = error,
+            showSignInCard = showSignInCard,
+            currentTrackId = currentTrackId,
+            downloadedTrackIds = downloadedTrackIds,
+            animatedArtEnabled = animatedArt,
+            onRetry = onRetry,
+            onSignInClick = onSignInClick,
+            onBrowseNewClick = onBrowseNewClick,
+            onOpenLockup = onItemClick,
+            onSeeAll = onSeeAllClick,
+            onPlayAll = { tracks -> onPlayAll?.invoke(tracks) },
+            onPlayShuffled = { tracks -> onPlayShuffled?.invoke(tracks) },
+            onPlayTrack = onTrackClick,
+            onOpenTrackMenu = onTrackMoreClick,
+        )
+        return
+    }
     val colors = LocalAmuseicColors.current
     val colorScheme = MaterialTheme.colorScheme
+    val gridCols = 2
     val cleanRoute = route.substringBefore("?").trimEnd('/')
     val isRootTab = cleanRoute == "/home" || cleanRoute == "/new" || cleanRoute == "/radio"
     val isCharts = cleanRoute == "/charts"
@@ -756,21 +782,21 @@ fun CatalogTabScreen(
                                 modifier = Modifier.padding(horizontal = HorizontalGutter),
                             )
                         }
-                        items(groupItems.chunked(2), key = { "${bucket}_${it.first().id}" }) { pair ->
+                        items(groupItems.chunked(gridCols), key = { "${bucket}_${it.first().id}" }) { rowItems ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = HorizontalGutter),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                for (item in pair) {
+                                for (item in rowItems) {
                                     SquareArtworkTile(
                                         item = item,
                                         onClick = { onItemClick(item) },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
-                                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                repeat(gridCols - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -1034,21 +1060,21 @@ fun CatalogTabScreen(
                             }
                         }
                         if (shelf.items.isNotEmpty()) {
-                            items(shelf.items.chunked(2), key = { "${shelf.id}_${it.first().id}_${it.first().title}" }) { pair ->
+                            items(shelf.items.chunked(gridCols), key = { "${shelf.id}_${it.first().id}_${it.first().title}" }) { rowItems ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = HorizontalGutter),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    for (item in pair) {
+                                    for (item in rowItems) {
                                         SquareArtworkTile(
                                             item = item,
                                             onClick = { onItemClick(item) },
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
-                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                    repeat(gridCols - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
                                 }
                             }
                         } else if (shelf.tracks.isNotEmpty()) {

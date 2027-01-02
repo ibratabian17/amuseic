@@ -119,7 +119,9 @@ import com.amuseic.app.ui.components.ExpressiveSegmentedCard
 import com.amuseic.app.ui.components.FloatingTopBarAccountButton
 import com.amuseic.app.ui.components.ShelfSection
 import com.amuseic.app.ui.components.SquareArtworkTile
+import com.amuseic.app.tv.TvSearchScreen
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
 import com.amuseic.app.ui.theme.LocalReducedMotion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
@@ -163,8 +165,35 @@ fun SearchScreen(
     onPlayStation: ((LockupUi) -> Unit)? = null,
     animatedArt: Boolean = true,
     reducedMotion: Boolean = false,
+    downloadedTrackIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
+    if (LocalIsTv.current) {
+        TvSearchScreen(
+            query = query,
+            scope = scope,
+            suggestions = suggestions,
+            recentItems = recentSearchItems,
+            landingPage = landingPage,
+            resultsPage = resultsPage,
+            isLoading = loading,
+            currentTrackId = currentTrackId,
+            downloadedTrackIds = downloadedTrackIds,
+            onQueryChange = onQueryChange,
+            onSubmit = onSubmit,
+            onExitSearch = onExitSearch,
+            onScopeChange = onScopeChange,
+            onSelectSuggestion = onSuggestionClick,
+            onActivateRecent = onRecentItemClick,
+            onRemoveRecent = onRemoveRecentItem,
+            onClearRecent = onClearRecentSearches,
+            onOpenLockup = onItemClick,
+            onSeeAll = onSeeAllClick,
+            onPlayTrack = onTrackClick,
+            onOpenTrackMenu = onTrackMoreClick,
+        )
+        return
+    }
     val colors = LocalAmuseicColors.current
     val colorScheme = MaterialTheme.colorScheme
     val keyboardController = LocalSoftwareKeyboardController.current

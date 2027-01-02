@@ -119,7 +119,11 @@ import com.amuseic.app.ui.components.ExpressiveSegmentedCard
 import com.amuseic.app.ui.components.FloatingTopBarAccountButton
 import com.amuseic.app.ui.components.ShelfSection
 import com.amuseic.app.ui.components.SquareArtworkTile
+import com.amuseic.app.bridge.AmuseicUiState
+import com.amuseic.app.bridge.AmuseicViewModel
+import com.amuseic.app.tv.TvLibraryScreen
 import com.amuseic.app.ui.theme.LocalAmuseicColors
+import com.amuseic.app.ui.theme.LocalIsTv
 import com.amuseic.app.ui.theme.LocalReducedMotion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
@@ -167,8 +171,63 @@ fun LibraryScreen(
     onMovePin: (id: String, toIndex: Int) -> Unit = { _, _ -> },
     onUpdatePinAction: (id: String, action: String) -> Unit = { _, _ -> },
     onUnpin: (String) -> Unit = {},
+    tvState: AmuseicUiState? = null,
+    tvViewModel: AmuseicViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalIsTv.current && tvState != null && tvViewModel != null) {
+        TvLibraryScreen(
+            isAuthenticated = tvState.isAuthenticated,
+            pages = tvState.pages,
+            loadingRoutes = tvState.loadingRoutes,
+            pins = tvState.pins,
+            playbackHistory = tvState.playbackHistory,
+            downloadedTrackIds = tvState.downloadedTrackIds,
+            settings = tvState.settings,
+            syncStage = tvState.syncStage,
+            currentTrackId = tvState.nowPlaying?.track?.id,
+            librarySongsHasMore = tvState.librarySongsHasMore,
+            librarySongsLoadingMore = tvState.librarySongsLoadingMore,
+            librarySongsSortKey = tvState.librarySongsSortKey,
+            librarySongsSortAsc = tvState.librarySongsSortAsc,
+            onSignInClick = onSignInClick,
+            onPrefetchRoute = tvViewModel::prefetchRoute,
+            onSync = tvViewModel::requestLibrarySync,
+            onPlayLibrarySongsShuffled = { tvViewModel.playLibrarySongsShuffled("Songs") },
+            onCycleSongsSort = {
+                val nextKey = when (tvState.librarySongsSortKey) {
+                    "title" -> "artist"
+                    "artist" -> "album"
+                    "album" -> "dateAdded"
+                    else -> "title"
+                }
+                tvViewModel.loadLibrarySongsWindow(0, nextKey, nextKey != "dateAdded")
+            },
+            onCycleAlbumsSort = {
+                val nextKey = when (tvState.settings.albumsSortKey) {
+                    "title" -> "artist"
+                    "artist" -> "date_added"
+                    else -> "title"
+                }
+                tvViewModel.updateSettings(albumsSortKey = nextKey, albumsSortAsc = nextKey != "date_added")
+            },
+            onLoadMoreSongs = {
+                tvViewModel.loadLibrarySongsWindow(
+                    offset = tvState.pages["/library/songs"]?.tracks?.size ?: 0,
+                    sortKey = tvState.librarySongsSortKey,
+                    ascending = tvState.librarySongsSortAsc,
+                )
+            },
+            onPlayAll = tvViewModel::playAll,
+            onPlayShuffled = tvViewModel::playShuffled,
+            onPinClick = onPinClick,
+            onNavigate = onCategoryClick,
+            onOpenLockup = onItemClick,
+            onPlayTrack = tvViewModel::playTrack,
+            onOpenTrackMenu = { track -> tvViewModel.openTrackMenu(track, null) },
+        )
+        return
+    }
     val colors = LocalAmuseicColors.current
     val colorScheme = MaterialTheme.colorScheme
     val recentItems = page?.shelves?.firstOrNull()?.items.orEmpty()

@@ -217,6 +217,10 @@ fun LyricsView(
     lyricsLargerTextMode: String = "lyrics",
     lyricsCompactPronunciation: Boolean = true,
     lyricsPronounceLatinWords: Boolean = true,
+    anchorTopRatio: Float = YOULY_ANCHOR_TOP_RATIO,
+    lineSpacingDp: Dp = YOULY_BETWEEN_LINE_SPACING_DP,
+    bgSpacingDp: Dp = YOULY_BG_MARGIN_TOP_DP,
+    interactive: Boolean = true,
 ) {
     val engine = remember { YouLyEngine() }
     val textMeasurer = rememberTextMeasurer(cacheSize = 384)
@@ -400,6 +404,9 @@ fun LyricsView(
             showTransliteration,
             lyricsSynced,
             reducedMotion,
+            anchorTopRatio,
+            lineSpacingDp,
+            bgSpacingDp,
         ) {
             measureYouLySongLayout(
                 assembled = currentAssembled,
@@ -413,6 +420,9 @@ fun LyricsView(
                 showTransliteration = showTransliteration,
                 isSynced = lyricsSynced,
                 lightweight = reducedMotion,
+                anchorTopRatio = anchorTopRatio,
+                lineSpacingDp = lineSpacingDp,
+                bgSpacingDp = bgSpacingDp,
             )
         }
 
@@ -443,7 +453,7 @@ fun LyricsView(
             ).coerceAtMost(maxHeight)
         val keepAliveZonePx = with(density) { keepAliveZoneDp.roundToPx() }
         val innerPadTopPx = with(density) { YOULY_INNER_PAD_TOP_DP.roundToPx() }
-        val anchorTopPx = ((viewportHeightPx * YOULY_ANCHOR_TOP_RATIO).roundToInt() - innerPadTopPx).coerceAtLeast(0)
+        val anchorTopPx = ((viewportHeightPx * anchorTopRatio).roundToInt() - innerPadTopPx).coerceAtLeast(0)
         val topPaddingDp = if (songLayout.isPlainTextMode) {
             YOULY_STATIC_TOP_MARGIN_DP + keepAliveZoneDp
         } else {
@@ -453,7 +463,7 @@ fun LyricsView(
         val bottomPaddingDp = if (songLayout.isPlainTextMode) {
             bottomTailDp + keepAliveZoneDp
         } else {
-            with(density) { (viewportHeightPx * (1f - YOULY_ANCHOR_TOP_RATIO)).toDp() }
+            with(density) { (viewportHeightPx * (1f - anchorTopRatio)).toDp() }
                 .coerceAtLeast(bottomTailDp) + keepAliveZoneDp
         }
 
@@ -834,6 +844,7 @@ fun LyricsView(
 
         LazyColumn(
             state = lazyListState,
+            userScrollEnabled = interactive,
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(nestedScrollConnection)
@@ -948,6 +959,7 @@ fun LyricsView(
                             largerTextMode = lyricsLargerTextMode,
                             compactPronunciation = lyricsCompactPronunciation,
                             pronounceLatinWords = lyricsPronounceLatinWords,
+                            interactive = interactive,
                             onSeekLine = onSeekThisLine,
                         )
                     }
@@ -1010,11 +1022,11 @@ fun LyricsView(
                             ),
                         )
                     }
-                    val sourceText = remember(providedByLabel, syncedByLabel, effectiveSource, lyricsSourceUrl, lyricsCurator, lyricsCuratorUrl, linkStyles) {
+                    val sourceText = remember(providedByLabel, syncedByLabel, effectiveSource, lyricsSourceUrl, lyricsCurator, lyricsCuratorUrl, linkStyles, interactive) {
                         buildAnnotatedString {
                             append(providedByLabel)
                             append(" ")
-                            if (lyricsSourceUrl.isNotBlank()) {
+                            if (interactive && lyricsSourceUrl.isNotBlank()) {
                                 withLink(LinkAnnotation.Url(url = lyricsSourceUrl, styles = linkStyles)) {
                                     append(effectiveSource)
                                 }
@@ -1025,7 +1037,7 @@ fun LyricsView(
                                 append(" (")
                                 append(syncedByLabel.trimEnd())
                                 append(" ")
-                                if (lyricsCuratorUrl.isNotBlank()) {
+                                if (interactive && lyricsCuratorUrl.isNotBlank()) {
                                     withLink(LinkAnnotation.Url(url = lyricsCuratorUrl, styles = linkStyles)) {
                                         append(lyricsCurator)
                                     }
@@ -1206,6 +1218,7 @@ private fun YouLyLyricLineItem(
     largerTextMode: String = "lyrics",
     compactPronunciation: Boolean = true,
     pronounceLatinWords: Boolean = true,
+    interactive: Boolean = true,
     onSeekLine: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1299,22 +1312,30 @@ private fun YouLyLyricLineItem(
                 bottom = lineGapBottomDp,
             )
             .heightIn(min = lineCardMinHeightDp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onSeekLine,
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onSeekLine,
+                    )
+                } else {
+                    Modifier
+                },
             ),
     ) {
         // Ripple clipped to 16dp rounded corners (bg_lyrics_line_ripple.xml) without clipping text/glow overflow.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(RoundedCornerShape(YOULY_RIPPLE_CORNER_RADIUS_DP))
-                .indication(
-                    interactionSource = interactionSource,
-                    indication = ripple(color = Color.White.copy(alpha = 0.16f)),
-                ),
-        )
+        if (interactive) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(YOULY_RIPPLE_CORNER_RADIUS_DP))
+                    .indication(
+                        interactionSource = interactionSource,
+                        indication = ripple(color = Color.White.copy(alpha = 0.16f)),
+                    ),
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1598,7 +1619,11 @@ private fun YouLyBackgroundBlock(
     val lineIdx = lineLayout.line.index
     val bgFontSizePx = round(fontSizePx * YOULY_SECONDARY_TEXT_RATIO)
     val bgSubFontSizePx = max(10f, round(fontSizePx * 0.6f * 0.6f))
-    val bgWrapPadDp = YOULY_BG_MARGIN_TOP_DP
+    val bgWrapPadDp = if (lineLayout.bgWrapPadPx > 0f) {
+        with(density) { lineLayout.bgWrapPadPx.toDp() }
+    } else {
+        YOULY_BG_MARGIN_TOP_DP
+    }
 
     Column(
         modifier = Modifier

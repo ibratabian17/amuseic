@@ -671,12 +671,16 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
 
     private val _positionMs = MutableStateFlow(0L)
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+    @Volatile private var seekGraceUntilMs: Long = 0L
     private var suppressVideoUntilInactive: Boolean = false
+    private var lastSnapshotResyncMs: Long = 0L
+    private var lastTickTrackId: String = ""
+    private var lastTickPosMs: Long = -1L
 
     init {
-        val initialRaw = AmuseicEngineNative.pollEventsJson()
-        if (initialRaw.length > 2) {
-            applyEventsJson(initialRaw)
+        val cachedSticky = AmuseicEngineNative.cachedStickyEventsJson()
+        if (cachedSticky.length > 2) {
+            applyEventsJson(cachedSticky)
         }
         startEventPolling()
         observeSleepTimer()
@@ -818,6 +822,10 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
 
     fun refreshCurrentRoute() {
         loadRoute(_uiState.value.effectiveRoute, force = true)
+    }
+
+    fun prefetchRoute(path: String) {
+        loadRoute(path)
     }
 
     fun setSearchActive(active: Boolean) {
@@ -1195,6 +1203,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
 
     fun playTrack(track: TrackUi, contextQueue: List<TrackUi> = emptyList()) {
         suppressVideoUntilInactive = false
+        seekGraceUntilMs = 0L
         val nextQueue = if (contextQueue.isNotEmpty()) contextQueue else listOf(track)
         val startIdx = nextQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         val trackIsVideo = isMusicVideoKind(track.kind)
@@ -1241,6 +1250,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
 
     fun playAll(tracks: List<TrackUi>) {
         suppressVideoUntilInactive = false
+        seekGraceUntilMs = 0L
         val firstIdx = tracks.indexOfFirst { !it.isUnavailable }
         if (firstIdx < 0) return
         val firstPlayable = tracks[firstIdx]
@@ -1288,6 +1298,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun playShuffled(tracks: List<TrackUi>) {
+        seekGraceUntilMs = 0L
         val playable = tracks.filter { !it.isUnavailable }
         if (playable.isEmpty()) return
         val first = playable.first()
@@ -1330,7 +1341,51 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
 
     fun playQueueIndex(index: Int) {
         if (index < 0) return
+        suppressVideoUntilInactive = false
+        seekGraceUntilMs = 0L
+        val targetTrack = _uiState.value.queue.getOrNull(index)
+        _positionMs.value = 0L
         AmuseicEngineNative.dispatchCommand("""{"type":"playQueueIndex","index":$index}""")
+        if (targetTrack != null) {
+            val trackIsVideo = isMusicVideoKind(targetTrack.kind)
+            _uiState.update { state ->
+                val existing = state.nowPlaying
+                val sameTrack = existing?.track?.id == targetTrack.id
+                state.copy(
+                    nowPlaying = (existing ?: NowPlayingUi(
+                        track = targetTrack,
+                        showTranslation = state.settings.lyricsShowTranslation,
+                        showTransliteration = state.settings.lyricsShowTransliteration,
+                    )).copy(
+                        track = targetTrack,
+                        isPlaying = false,
+                        isLoading = true,
+                        positionMs = 0L,
+                        isExpanded = if (trackIsVideo) false else (existing?.isExpanded ?: false),
+                        lyricsSongId = if (sameTrack) existing.lyricsSongId else "",
+                        lyricsLoading = if (sameTrack) existing.lyricsLoading else true,
+                        lyricsSynced = if (sameTrack) existing.lyricsSynced else false,
+                        hasTranslations = if (sameTrack) existing.hasTranslations else false,
+                        hasTransliterations = if (sameTrack) existing.hasTransliterations else false,
+                        lyricsProvider = if (sameTrack) existing.lyricsProvider else "",
+                        lyricsSource = if (sameTrack) existing.lyricsSource else "",
+                        lyricsSourceUrl = if (sameTrack) existing.lyricsSourceUrl else "",
+                        lyricsCurator = if (sameTrack) existing.lyricsCurator else "",
+                        lyricsCuratorUrl = if (sameTrack) existing.lyricsCuratorUrl else "",
+                        lyricsSongwriters = if (sameTrack) existing.lyricsSongwriters else emptyList(),
+                        lyricsLines = if (sameTrack) existing.lyricsLines else emptyList(),
+                        youlyPayloadJson = if (sameTrack) existing.youlyPayloadJson else "",
+                        squareVideoUrl = if (sameTrack) existing.squareVideoUrl else "",
+                        tallVideoUrl = if (sameTrack) existing.tallVideoUrl else "",
+                        heroArtworkUrl = if (sameTrack) existing.heroArtworkUrl else "",
+                        isVideo = trackIsVideo,
+                        videoUrl = if (sameTrack && trackIsVideo) existing.videoUrl else "",
+                        videoSubtitlesJson = if (sameTrack && trackIsVideo) existing.videoSubtitlesJson else "",
+                        videoAudioTracksJson = if (sameTrack && trackIsVideo) existing.videoAudioTracksJson else "",
+                    ),
+                )
+            }
+        }
     }
 
     fun moveQueueItem(fromIndex: Int, toSlot: Int) {
@@ -1448,6 +1503,8 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
 
     fun seekMs(positionMs: Long) {
         val clamped = positionMs.coerceAtLeast(0L)
+        seekGraceUntilMs = android.os.SystemClock.elapsedRealtime() + 450L
+        _positionMs.value = clamped
         AmuseicEngineNative.dispatchCommand("""{"type":"seekMs","position_ms":$clamped}""")
         _uiState.update { state ->
             val current = state.nowPlaying ?: return@update state
@@ -1610,6 +1667,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     fun playContainer(kind: String, id: String, shuffled: Boolean = false) {
         if (id.isBlank()) return
         suppressVideoUntilInactive = false
+        seekGraceUntilMs = 0L
         val normalizedKind = if (kind.equals("music-video", ignoreCase = true)) "music-videos" else kind
         val payload = buildJsonObject {
             put("type", "playContainer")
@@ -3315,16 +3373,20 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun nextTrack() {
+        seekGraceUntilMs = 0L
         AmuseicEngineNative.dispatchCommand("""{"type":"nextTrack"}""")
     }
 
     fun previousTrack() {
+        seekGraceUntilMs = 0L
         AmuseicEngineNative.dispatchCommand("""{"type":"previousTrack"}""")
     }
 
     fun seekToFraction(fraction: Float) {
         val current = _uiState.value.nowPlaying ?: return
         val targetMs = (current.track.durationMs * fraction.coerceIn(0f, 1f)).toLong()
+        seekGraceUntilMs = android.os.SystemClock.elapsedRealtime() + 450L
+        _positionMs.value = targetMs
         AmuseicEngineNative.dispatchCommand("""{"type":"seekMs","position_ms":$targetMs}""")
         _uiState.update { state ->
             state.copy(nowPlaying = current.copy(positionMs = targetMs))
@@ -3665,22 +3727,20 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
 
     private fun startEventPolling() {
         viewModelScope.launch {
-            while (isActive) {
-                val raw = AmuseicEngineNative.pollEventsJson()
+            AmuseicEngineNative.eventsFlow.collect { raw ->
                 if (raw.length > 2) {
                     applyEventsJson(raw)
                 }
-                delay(150L)
             }
         }
     }
 
     private fun applyEventsJson(raw: String) {
         var shouldReloadCurrentRoute = false
-        runCatching {
-            val array = json.parseToJsonElement(raw).jsonArray
-            for (el in array) {
-                val obj = el.jsonObject
+        val array = runCatching { json.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return
+        for (el in array) {
+            runCatching {
+                val obj = el as? JsonObject ?: return@runCatching
                 when (obj["type"]?.jsonPrimitive?.content) {
                     "authChanged" -> {
                         val auth = obj["authenticated"]?.jsonPrimitive?.booleanOrNull ?: false
@@ -3721,7 +3781,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                         }
                     }
                     "playbackSnapshot" -> {
-                        val snap = obj["snapshot"] as? JsonObject ?: continue
+                        val snap = obj["snapshot"] as? JsonObject ?: return@runCatching
                         val hasTrack = snap.bool("has_track")
                         val title = snap.str("track_title")
                         val notice = snap.str("status_notice")
@@ -3729,7 +3789,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             lastStatusNotice = notice
                             _uiState.update { it.copy(statusMessage = notice) }
                         }
-                        if (!hasTrack || title.isBlank()) continue
+                        if (!hasTrack || title.isBlank()) return@runCatching
                         val isPlaying = snap.bool("is_playing")
                         val isLoading = snap.bool("is_loading")
                         val isPreview = snap.bool("is_preview")
@@ -3744,8 +3804,16 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             else -> RepeatMode.Off
                         }
                         val artUrl = resolveArtworkUrl(snap.str("track_artwork_url"), 480)
+                        val trackId = snap.str("track_id")
+                        val existingTrack = _uiState.value.nowPlaying?.takeIf {
+                            it.track.id == trackId ||
+                                (it.track.catalogId.isNotEmpty() && it.track.catalogId == trackId)
+                        }?.track
+                        val trackCatalogId = snap.str("track_catalog_id").ifBlank {
+                            existingTrack?.catalogId.orEmpty()
+                        }
                         val track = TrackUi(
-                            id = snap.str("track_id"),
+                            id = trackId,
                             kind = snap.str("track_kind").ifEmpty { "songs" },
                             title = title,
                             artist = snap.str("track_artist"),
@@ -3757,14 +3825,13 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             artistId = snap.str("track_artist_id"),
                             albumId = snap.str("track_album_id"),
                             artistCatalogId = snap.str("track_artist_catalog_id").ifBlank {
-                                _uiState.value.nowPlaying?.takeIf { it.track.id == snap.str("track_id") }?.track?.artistCatalogId.orEmpty()
+                                existingTrack?.artistCatalogId.orEmpty()
                             },
                             albumCatalogId = snap.str("track_album_catalog_id").ifBlank {
-                                _uiState.value.nowPlaying?.takeIf { it.track.id == snap.str("track_id") }?.track?.albumCatalogId.orEmpty()
+                                existingTrack?.albumCatalogId.orEmpty()
                             },
-                            isFavorited = _uiState.value.nowPlaying?.let {
-                                if (it.track.id == snap.str("track_id")) it.track.isFavorited else false
-                            } ?: false,
+                            catalogId = trackCatalogId,
+                            isFavorited = existingTrack?.isFavorited ?: false,
                         )
                         val parsedQueue = (snap["queue"] as? JsonArray)
                             ?.mapNotNull { parseTrack(it) }
@@ -3790,10 +3857,26 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                         val effectiveVideoUrl = if (suppressVideoUntilInactive) "" else rawVideoUrl
                         val effectiveVideoSubs = if (suppressVideoUntilInactive) "" else rawVideoSubs
                         val effectiveVideoAudios = if (suppressVideoUntilInactive) "" else rawVideoAudios
-                        _positionMs.value = posMs
+                        val sameTrackBeforeUpdate = existingTrack != null
+                        if (!sameTrackBeforeUpdate) {
+                            seekGraceUntilMs = 0L
+                            lastTickTrackId = ""
+                            lastTickPosMs = -1L
+                        }
+                        val effectivePosMs = if (sameTrackBeforeUpdate && android.os.SystemClock.elapsedRealtime() < seekGraceUntilMs) {
+                            _positionMs.value
+                        } else {
+                            posMs
+                        }
+                        _positionMs.value = effectivePosMs
                         _uiState.update { state ->
                             val existing = state.nowPlaying
-                            val sameTrack = existing?.track?.id == track.id
+                            val sameTrack = existing != null && (
+                                existing.track.id == track.id ||
+                                    (track.catalogId.isNotEmpty() && existing.track.catalogId == track.catalogId) ||
+                                    (existing.track.catalogId.isNotEmpty() && existing.track.catalogId == track.id) ||
+                                    (track.catalogId.isNotEmpty() && existing.track.id == track.catalogId)
+                                )
                             val updated = (existing ?: NowPlayingUi(
                                 track = track,
                                 showTranslation = state.settings.lyricsShowTranslation,
@@ -3805,7 +3888,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                                 isPreview = isPreview,
                                 audioBadge = audioBadge,
                                 audioDetail = audioDetail,
-                                positionMs = posMs,
+                                positionMs = effectivePosMs,
                                 shuffleEnabled = shuffled,
                                 repeatMode = repeat,
                                 autoplayEnabled = autoplay,
@@ -3847,7 +3930,7 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                             album = track.album,
                             artworkUrl = track.artworkUrl,
                             isPlaying = isPlaying,
-                            positionMs = posMs,
+                            positionMs = effectivePosMs,
                             durationMs = durMs,
                             volume = volume,
                             trackId = track.id,
@@ -3862,18 +3945,60 @@ class AmuseicViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                     "positionTick" -> {
-                        val posMs = obj["position_ms"]?.jsonPrimitive?.longOrNull ?: continue
+                        val posMs = obj["position_ms"]?.jsonPrimitive?.longOrNull ?: return@runCatching
                         val durMs = obj["duration_ms"]?.jsonPrimitive?.longOrNull ?: 0L
-                        _positionMs.value = posMs
-                        val curTrackDur = _uiState.value.nowPlaying?.track?.durationMs ?: 0L
-                        if (durMs > 0L && curTrackDur != durMs) {
+                        val tickTrackId = obj.str("track_id")
+                        val cur = _uiState.value.nowPlaying
+                        val matchesCurTrack = tickTrackId.isBlank() ||
+                            cur == null ||
+                            cur.track.id.isBlank() ||
+                            cur.track.id == tickTrackId ||
+                            (cur.track.catalogId.isNotBlank() && cur.track.catalogId == tickTrackId)
+                        if (!matchesCurTrack) {
+                            val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                            if (nowElapsed - lastSnapshotResyncMs >= 1000L) {
+                                lastSnapshotResyncMs = nowElapsed
+                                AmuseicEngineNative.dispatchCommand("""{"type":"syncPlaybackSnapshot"}""")
+                            }
+                            return@runCatching
+                        }
+                        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                        if (nowElapsed >= seekGraceUntilMs) {
+                            _positionMs.value = posMs
+                        }
+                        val effectiveTickId = tickTrackId.ifBlank { cur?.track?.id.orEmpty() }
+                        val isAdvancing = posMs > 0L && effectiveTickId == lastTickTrackId && posMs != lastTickPosMs
+                        lastTickTrackId = effectiveTickId
+                        lastTickPosMs = posMs
+                        val needsDurationUpdate = durMs > 0L && (cur?.track?.durationMs ?: 0L) != durMs
+                        val needsPlayHeal = cur != null && isAdvancing && (cur.isLoading || !cur.isPlaying)
+                        if (needsDurationUpdate || needsPlayHeal) {
                             _uiState.update { state ->
-                                val cur = state.nowPlaying ?: return@update state
+                                val active = state.nowPlaying ?: return@update state
+                                val matchesActive = tickTrackId.isBlank() ||
+                                    active.track.id.isBlank() ||
+                                    active.track.id == tickTrackId ||
+                                    (active.track.catalogId.isNotBlank() && active.track.catalogId == tickTrackId)
+                                if (!matchesActive) {
+                                    return@update state
+                                }
                                 state.copy(
-                                    nowPlaying = cur.copy(
-                                        track = cur.track.copy(durationMs = durMs),
+                                    nowPlaying = active.copy(
+                                        track = if (durMs > 0L && active.track.durationMs != durMs) {
+                                            active.track.copy(durationMs = durMs)
+                                        } else {
+                                            active.track
+                                        },
+                                        isLoading = if (needsPlayHeal) false else active.isLoading,
+                                        isPlaying = if (needsPlayHeal) true else active.isPlaying,
                                     ),
                                 )
+                            }
+                        }
+                        if (cur != null && isAdvancing && (cur.isLoading || cur.lyricsLoading)) {
+                            if (nowElapsed - lastSnapshotResyncMs >= 2000L) {
+                                lastSnapshotResyncMs = nowElapsed
+                                AmuseicEngineNative.dispatchCommand("""{"type":"syncPlaybackSnapshot"}""")
                             }
                         }
                     }
